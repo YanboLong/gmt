@@ -1,0 +1,10 @@
+{
+    "python.defaultInterpreterPath": "/home/xxx/anaconda3/envs/beyondmimic/bin/python",
+    "python.terminal.activateEnvironment": true,
+    "python.analysis.extraPaths": [
+        "/home/xxx/workspace/whole_body_tracking/source/whole_body_tracking",
+        "/home/xxx/workspace/IsaacLabv21/source/isaaclab"
+    ],
+    "python.analysis.autoImportCompletions": true,
+    "python.analysis.indexing": true
+}
