@@ -299,6 +299,8 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
                 log[k] = np.stack(log[k], axis=0)
             # 打印log中的各个字段的形状
             for k, v in log.items():
+                if k in ["fps"]:
+                    continue
                 print(f"{k}: {v.shape}")
             out_file = args_cli.input_file.split(".csv")[0] + ".npz"
             print(f"[INFO]: Saving motion to {out_file}")

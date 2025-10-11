@@ -11,7 +11,7 @@ python scripts/rsl_rl/train.py --task=Tracking-Flat-G1-Wo-State-Estimation-v0 \
 
 python scripts/rsl_rl/play.py --task=Tracking-Flat-G1-Wo-State-Estimation-v0 \
 --motion_file ./example/dance1_subject2.npz \
---load_run 2025-10-10_16-14-47_g1_dance  --checkpoint model_29500 --num_envs=2 
+--load_run 2025-10-10_16-14-47_g1_dance  --checkpoint model_29500 --num_envs=2
 
 # 5. sim2sim
 python scripts/sim2sim_g1.py

@@ -50,6 +50,9 @@ import os
 import torch
 from datetime import datetime
 
+
+from rsl_rl.runners import OnPolicyRunner
+
 from isaaclab.envs import (
     DirectMARLEnv,
     DirectMARLEnvCfg,
