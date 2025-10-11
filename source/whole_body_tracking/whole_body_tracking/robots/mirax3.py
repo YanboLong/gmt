@@ -22,11 +22,11 @@ DAMPING_7520_14 = 2.0 * DAMPING_RATIO * ARMATURE_7520_14 * NATURAL_FREQ
 DAMPING_7520_22 = 2.0 * DAMPING_RATIO * ARMATURE_7520_22 * NATURAL_FREQ
 DAMPING_4010 = 2.0 * DAMPING_RATIO * ARMATURE_4010 * NATURAL_FREQ
 
-G1_CYLINDER_CFG = ArticulationCfg(
+MIRAX3_CYLINDER_CFG = ArticulationCfg(
     spawn=sim_utils.UrdfFileCfg(
         fix_base=False,
         replace_cylinders_with_capsules=True,
-        asset_path=f"{ASSET_DIR}/mirax3/urdf/mirax3/main.urdf",
+        asset_path=f"{ASSET_DIR}/mirax_description/mirax3/mirax3.urdf",
         activate_contact_sensors=True,
         rigid_props=sim_utils.RigidBodyPropertiesCfg(
             disable_gravity=False,
@@ -45,7 +45,7 @@ G1_CYLINDER_CFG = ArticulationCfg(
         ),
     ),
     init_state=ArticulationCfg.InitialStateCfg(
-        pos=(0.0, 0.0, 0.76),
+        pos=(0.0, 0.0, 0.78),
         joint_pos={
             ".*_hip_pitch_joint": -0.24,
             "left_hip_yaw_joint": -0.12,
@@ -168,8 +168,8 @@ G1_CYLINDER_CFG = ArticulationCfg(
     },
 )
 
-G1_ACTION_SCALE = {}
-for a in G1_CYLINDER_CFG.actuators.values():
+MIRAX3_ACTION_SCALE = {}
+for a in MIRAX3_CYLINDER_CFG.actuators.values():
     e = a.effort_limit_sim
     s = a.stiffness
     names = a.joint_names_expr
@@ -179,4 +179,4 @@ for a in G1_CYLINDER_CFG.actuators.values():
         s = {n: s for n in names}
     for n in names:
         if n in e and n in s and s[n]:
-            G1_ACTION_SCALE[n] = 0.25 * e[n] / s[n]
+            MIRAX3_ACTION_SCALE[n] = 0.25 * e[n] / s[n]

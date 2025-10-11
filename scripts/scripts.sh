@@ -1,13 +1,25 @@
 # 1. Convert CSV to NPZ
 python scripts/csv_to_npz.py --input_file ./example/dance1_subject2.csv --input_fps 30 --headless
 
+#  convert PKL to NPZ
+python scripts/pkl_to_npz.py --input_file ./example/12_04_poses_processed.pkl --input_fps 30 --headless
+
 # 2. Replay NPZ
- python scripts/replay_npz.py --motion_file=./example/dance1_subject2.npz
+python scripts/replay_npz.py --motion_file=./example/dance1_subject2.npz
+
+python scripts/replay_npz.py --motion_file=./example/12_04_poses_processed.npz --robot=mirax3
 
 # 3. Train RL Policy
 python scripts/rsl_rl/train.py --task=Tracking-Flat-G1-Wo-State-Estimation-v0 \
 --motion_file ./example/dance1_subject2.npz \
---headless --logger tensorboard --run_name g1_dance
+--logger tensorboard --run_name g1_dance --num_envs=128
+--headless 
+
+python scripts/rsl_rl/train.py --task=Tracking-Flat-MIRAX3-Wo-State-Estimation-v0 \
+--motion_file ./example/12_04_poses_processed.npz \
+--headless --logger tensorboard --run_name mirax3_taichi
+-num_envs=128
+
 
 python scripts/rsl_rl/play.py --task=Tracking-Flat-G1-Wo-State-Estimation-v0 \
 --motion_file ./example/dance1_subject2.npz \

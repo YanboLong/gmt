@@ -95,7 +95,10 @@ class MotionLoader:
         self.current_idx = 0
         self.device = device
         self.frame_range = frame_range
-        self._load_motion()
+        if motion_file.endswith(".csv"):
+            self._load_motion()
+        elif motion_file.endswith(".pkl"):
+            self._load_motion_pkl()
         self._interpolate_motion()
         self._compute_velocities()
 
@@ -119,6 +122,27 @@ class MotionLoader:
         self.motion_dof_poss_input = motion[:, 7:]
 
         self.input_frames = motion.shape[0]
+        self.duration = (self.input_frames - 1) * self.input_dt
+        print(f"Motion loaded ({self.motion_file}), duration: {self.duration} sec, frames: {self.input_frames}")
+    
+    def _load_motion_pkl(self):
+        """Loads the motion from the pkl file."""
+        import joblib
+        motion_id = 0
+        # 保证motion_file以.pkl结尾
+        if not self.motion_file.endswith(".pkl"):
+            raise ValueError("motion_file must be a .pkl file")
+        
+        motion_data = joblib.load(self.motion_file)
+        motion_data_keys = list(motion_data.keys())
+        curr_motion_key = motion_data_keys[motion_id]
+        curr_motion = motion_data[curr_motion_key]
+        self.motion_base_poss_input = torch.from_numpy(curr_motion["root_trans_offset"]).to(torch.float32).to(self.device)
+        self.motion_base_rots_input = torch.from_numpy(curr_motion["root_rot"]).to(torch.float32).to(self.device)
+        self.motion_base_rots_input = self.motion_base_rots_input[:, [3, 0, 1, 2]]  # convert to wxyz
+        self.motion_dof_poss_input = torch.from_numpy(curr_motion["dof"]).to(torch.float32).to(self.device)
+
+        self.input_frames = self.motion_base_poss_input.shape[0]
         self.duration = (self.input_frames - 1) * self.input_dt
         print(f"Motion loaded ({self.motion_file}), duration: {self.duration} sec, frames: {self.input_frames}")
 
