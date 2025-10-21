@@ -143,6 +143,7 @@ class ObservationsCfg:
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
         joint_pos = ObsTerm(func=mdp.joint_pos_rel)
         joint_vel = ObsTerm(func=mdp.joint_vel_rel)
+        joint_default_pos = ObsTerm(func=mdp.robot_joint_default_pos, params={"command_name": "motion"})
         actions = ObsTerm(func=mdp.last_action)
 
     # observation groups
@@ -167,12 +168,57 @@ class EventCfg:
         },
     )
 
-    add_joint_default_pos = EventTerm(
-        func=mdp.randomize_joint_default_pos,
+    add_base_mass=EventTerm(
+        func=mdp.randomize_rigid_body_mass, 
         mode="startup",
         params={
-            "asset_cfg": SceneEntityCfg("robot", joint_names=[".*"]),
+            "asset_cfg": SceneEntityCfg("robot", body_names=["base_link", "torso_link"]),
+            "mass_distribution_params": (-2.0, 5.0),
+            "operation": "add",
+        },
+    )
+
+    rand_link_mass=EventTerm(
+        func=mdp.randomize_rigid_body_mass, 
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
+            "mass_distribution_params": (0.95, 1.05),
+            "operation": "scale",
+        },
+    )
+
+    rand_joint_parameter=EventTerm(
+        func=mdp.randomize_joint_parameters, mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", joint_names=".*"),
+            "armature_distribution_params": (0.01, 0.1),
+            "friction_distribution_params": (0.01, 0.03),
+            "operation" : "abs",
+        },
+    )
+
+    add_joint_default_pos = EventTerm(
+        func=mdp.randomize_joint_default_pos_start,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", 
+            joint_names=[".*"]),
             "pos_distribution_params": (-0.01, 0.01),
+            "operation": "add",
+        },
+    )
+
+    add_joint_default_pos_ankle = EventTerm(
+        func=mdp.randomize_joint_default_pos_reset,
+        mode="reset",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", 
+            joint_names=[
+                ".*_ankle_pitch_joint", 
+                ".*_ankle_roll_joint"
+            ]),
+            "pos_distribution_params": (-0.03, 0.03),
             "operation": "add",
         },
     )
@@ -182,7 +228,7 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names="torso_link"),
-            "com_range": {"x": (-0.025, 0.025), "y": (-0.05, 0.05), "z": (-0.05, 0.05)},
+            "com_range": {"x": (-0.05, 0.05), "y": (-0.05, 0.05), "z": (-0.05, 0.05)},
         },
     )
 
@@ -243,7 +289,7 @@ class RewardsCfg:
                 "contact_forces",
                 body_names=[
                     # r"^(?!left_ankle_roll_link$)(?!right_ankle_roll_link$)(?!left_wrist_yaw_link$)(?!right_wrist_yaw_link$).+$"
-                    r"^(?!left_ankle_roll_link$)(?!right_ankle_roll_link$)(?!left_wrist_pitch_link$)(?!right_wrist_pitch_link$).+$"
+                    r"^(?!left_ankle_roll_link$)(?!right_ankle_roll_link$)(?!left_rubber_hand$)(?!right_rubber_hand$).+$"
                 ],
             ),
             "threshold": 1.0,

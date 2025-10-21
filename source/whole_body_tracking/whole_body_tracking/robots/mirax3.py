@@ -2,6 +2,7 @@ import isaaclab.sim as sim_utils
 from isaaclab.actuators import ImplicitActuatorCfg
 from isaaclab.assets.articulation import ArticulationCfg
 
+from whole_body_tracking.robots.actuator import DelayedImplicitActuatorCfg, SmoothIdealPDActuatorCfg
 from whole_body_tracking.assets import ASSET_DIR
 
 ARMATURE_5020 = 0.003609725
@@ -61,7 +62,7 @@ MIRAX3_CYLINDER_CFG = ArticulationCfg(
     ),
     soft_joint_pos_limit_factor=0.9,
     actuators={
-        "legs": ImplicitActuatorCfg(
+        "legs": SmoothIdealPDActuatorCfg(
             joint_names_expr=[
                 ".*_hip_pitch_joint",
                 ".*_hip_roll_joint",
@@ -69,8 +70,8 @@ MIRAX3_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint",
             ],
             effort_limit_sim={
-                ".*_hip_pitch_joint": 150.0,
-                ".*_hip_roll_joint": 90.0,
+                ".*_hip_pitch_joint": 130.0,
+                ".*_hip_roll_joint": 70.0,
                 ".*_hip_yaw_joint": 60.0,
                 ".*_knee_joint": 130.0,
             },
@@ -81,41 +82,53 @@ MIRAX3_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint": 15.0,
             },
             stiffness={
-                ".*_hip_pitch_joint": STIFFNESS_7520_22,
-                ".*_hip_roll_joint": STIFFNESS_7520_22,
-                ".*_hip_yaw_joint": STIFFNESS_7520_14,
-                ".*_knee_joint": STIFFNESS_7520_22,
+                ".*_hip_pitch_joint": 120,
+                ".*_hip_roll_joint": 120,
+                ".*_hip_yaw_joint": 80,
+                ".*_knee_joint": 140,
             },
             damping={
-                ".*_hip_pitch_joint": DAMPING_7520_22,
-                ".*_hip_roll_joint": DAMPING_7520_22,
-                ".*_hip_yaw_joint": DAMPING_7520_14,
-                ".*_knee_joint": DAMPING_7520_22,
+                ".*_hip_pitch_joint": 6,
+                ".*_hip_roll_joint": 6,
+                ".*_hip_yaw_joint": 4,
+                ".*_knee_joint": 7,
             },
             armature={
-                ".*_hip_pitch_joint": ARMATURE_7520_14,
-                ".*_hip_roll_joint": ARMATURE_7520_22,
-                ".*_hip_yaw_joint": ARMATURE_7520_14,
-                ".*_knee_joint": ARMATURE_7520_22,
+                ".*_hip_pitch_joint": 0.03,
+                ".*_hip_roll_joint": 0.03,
+                ".*_hip_yaw_joint": 0.03,
+                ".*_knee_joint": 0.03,
             },
+            min_delay_sec=0.005,
+            max_delay_sec=0.03,
+            control_period=0.005,
         ),
-        "feet": ImplicitActuatorCfg(
-            effort_limit_sim=30.0,
+        "feet": SmoothIdealPDActuatorCfg(
+            effort_limit_sim=50.0,
             velocity_limit_sim=8.0,
             joint_names_expr=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
-            stiffness=2.0 * STIFFNESS_5020,
-            damping=2.0 * DAMPING_5020,
-            armature=2.0 * ARMATURE_5020,
+            stiffness=40,
+            damping=2,
+            armature=0.05,
+            min_delay_sec=0.005,
+            max_delay_sec=0.03,
+            control_period=0.005,
         ),
-        "waist_yaw": ImplicitActuatorCfg(
+        "waist_yaw": SmoothIdealPDActuatorCfg(
             effort_limit_sim=60,
             velocity_limit_sim=3.0,
             joint_names_expr=["waist_yaw_joint"],
-            stiffness=STIFFNESS_7520_14,
-            damping=DAMPING_7520_14,
-            armature=ARMATURE_7520_14,
+            stiffness=100,
+            damping=10,
+            armature=0.05,
+            min_delay_sec=0.2,
+            max_delay_sec=0.4,
+            control_period=0.005,
         ),
-        "arms": ImplicitActuatorCfg(
+        "arms": SmoothIdealPDActuatorCfg(
+            min_delay_sec=0.2,
+            max_delay_sec=0.4,
+            control_period=0.005,
             joint_names_expr=[
                 ".*_shoulder_pitch_joint",
                 ".*_shoulder_roll_joint",
@@ -129,8 +142,8 @@ MIRAX3_CYLINDER_CFG = ArticulationCfg(
                 ".*_shoulder_roll_joint": 25.0,
                 ".*_shoulder_yaw_joint": 25.0,
                 ".*_elbow_pitch_joint": 25.0,
-                ".*_elbow_yaw_joint": 25.0,
-                ".*_wrist_pitch_joint": 25.0,
+                ".*_elbow_yaw_joint": 5.0,
+                ".*_wrist_pitch_joint": 5.0,
             },
             velocity_limit_sim={
                 ".*_shoulder_pitch_joint": 3.0,
@@ -141,28 +154,28 @@ MIRAX3_CYLINDER_CFG = ArticulationCfg(
                 ".*_wrist_pitch_joint": 3.0,
             },
             stiffness={
-                ".*_shoulder_pitch_joint": STIFFNESS_5020,
-                ".*_shoulder_roll_joint": STIFFNESS_5020,
-                ".*_shoulder_yaw_joint": STIFFNESS_5020,
-                ".*_elbow_pitch_joint": STIFFNESS_5020,
-                ".*_elbow_yaw_joint": STIFFNESS_5020,
-                ".*_wrist_pitch_joint": STIFFNESS_5020,
+                ".*_shoulder_pitch_joint": 20,
+                ".*_shoulder_roll_joint": 20,
+                ".*_shoulder_yaw_joint": 20,
+                ".*_elbow_pitch_joint": 20,
+                ".*_elbow_yaw_joint": 10,
+                ".*_wrist_pitch_joint": 10,
             },
             damping={
-                ".*_shoulder_pitch_joint": DAMPING_5020,
-                ".*_shoulder_roll_joint": DAMPING_5020,
-                ".*_shoulder_yaw_joint": DAMPING_5020,
-                ".*_elbow_pitch_joint": DAMPING_5020,
-                ".*_elbow_yaw_joint": DAMPING_5020,
-                ".*_wrist_pitch_joint": DAMPING_5020,
+                ".*_shoulder_pitch_joint": 2,
+                ".*_shoulder_roll_joint": 2,
+                ".*_shoulder_yaw_joint": 2,
+                ".*_elbow_pitch_joint": 2,
+                ".*_elbow_yaw_joint": 1,
+                ".*_wrist_pitch_joint": 1,
             },
             armature={
-                ".*_shoulder_pitch_joint": ARMATURE_5020,
-                ".*_shoulder_roll_joint": ARMATURE_5020,
-                ".*_shoulder_yaw_joint": ARMATURE_5020,
-                ".*_elbow_pitch_joint": ARMATURE_5020,
-                ".*_elbow_yaw_joint": ARMATURE_5020,    
-                ".*_wrist_pitch_joint": ARMATURE_5020,
+                ".*_shoulder_pitch_joint": 0.03,
+                ".*_shoulder_roll_joint": 0.03,
+                ".*_shoulder_yaw_joint": 0.03,
+                ".*_elbow_pitch_joint": 0.03,
+                ".*_elbow_yaw_joint": 0.03,    
+                ".*_wrist_pitch_joint": 0.03,
             },
         ),
     },
