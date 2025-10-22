@@ -5,9 +5,9 @@ python scripts/csv_to_npz.py --input_file ./example/dance1_subject2.csv --input_
 python scripts/pkl_to_npz.py --input_file ./example/12_04_poses_processed.pkl --input_fps 30 --headless
 
 # 2. Replay NPZ
-python scripts/replay_npz.py --motion_file=./example/dance1_subject2.npz
+python scripts/replay_npz.py --motion_file=./example/mirax3_gmr_qinghaiyao_v3.npz
 
-python scripts/replay_npz.py --motion_file=./example/12_04_poses_processed.npz --robot=mirax3
+python scripts/replay_npz.py --motion_file=./example/mirax3_gmr_qinghaiyao_v3.npz --robot=mirax3
 
 # 3. Train RL Policy
 python scripts/rsl_rl/train.py --task=Tracking-Flat-G1-Wo-State-Estimation-v0 \
@@ -21,8 +21,8 @@ python scripts/rsl_rl/train.py --task=Tracking-Flat-MIRAX3-Wo-State-Estimation-v
 -num_envs=128
 
 python scripts/rsl_rl/train.py --task=Tracking-Flat-MIRAX3-Wo-State-Estimation-v0 \
---motion_file ./example/mirax3_gmr_qinghaiyao_v2.npz \
---headless --logger tensorboard --run_name mirax3_qinghaiyaov2_delay
+--motion_file ./example/mirax3_gmr_qinghaiyao_v3.npz \
+--headless --logger tensorboard --run_name mirax3_qinghaiyaov3_8192
 
 
 python scripts/rsl_rl/play.py --task=Tracking-Flat-G1-Wo-State-Estimation-v0 \
