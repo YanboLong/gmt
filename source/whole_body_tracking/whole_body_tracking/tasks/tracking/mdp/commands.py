@@ -250,6 +250,46 @@ class MotionCommand(CommandTerm):
             return
         self._adaptive_sampling(env_ids)
 
+         # Determine which environments should use initial state sampling
+
+        use_initial_state = torch.rand(len(env_ids), device=self.device) < self.cfg.initial_state_sampling_prob
+
+        initial_state_env_ids = torch.tensor([env_ids[i] for i in range(len(env_ids)) if use_initial_state[i]], 
+                                           device=self.device, dtype=torch.long)
+
+        normal_env_ids = torch.tensor([env_ids[i] for i in range(len(env_ids)) if not use_initial_state[i]], 
+                                    device=self.device, dtype=torch.long)
+
+
+
+        # Set time_steps to 0 for environments using initial state sampling
+
+        if len(initial_state_env_ids) > 0:
+
+            self.time_steps[initial_state_env_ids] = 0
+
+
+
+        # Process normal environments with motion randomization
+
+        if len(normal_env_ids) > 0:
+
+            self._resample_normal_command(normal_env_ids)
+
+        
+
+        # Process initial state environments
+
+        if len(initial_state_env_ids) > 0:
+
+            self._resample_initial_state_command(initial_state_env_ids)
+
+
+
+    def _resample_normal_command(self, env_ids: torch.Tensor):
+
+        """Resample command with motion randomization for normal environments."""
+
         root_pos = self.body_pos_w[:, 0].clone()
         root_ori = self.body_quat_w[:, 0].clone()
         root_lin_vel = self.body_lin_vel_w[:, 0].clone()
@@ -280,6 +320,94 @@ class MotionCommand(CommandTerm):
             torch.cat([root_pos[env_ids], root_ori[env_ids], root_lin_vel[env_ids], root_ang_vel[env_ids]], dim=-1),
             env_ids=env_ids,
         )
+    def _resample_initial_state_command(self, env_ids: torch.Tensor):
+
+        """Resample command from robot's initial state with noise."""
+
+        # Start from robot's default initial state (from mirax3.py init_state)
+
+        root_pos = torch.zeros((len(env_ids), 3), device=self.device)
+
+        root_pos[:, 2] = 0.78  # Default height from mirax3.py
+
+        
+
+        root_ori = torch.zeros((len(env_ids), 4), device=self.device)
+
+        root_ori[:, 0] = 1.0  # Identity quaternion [w, x, y, z]
+
+        
+
+        root_lin_vel = torch.zeros((len(env_ids), 3), device=self.device)
+
+        root_ang_vel = torch.zeros((len(env_ids), 3), device=self.device)
+
+
+
+        # Use robot's default joint positions from initial state
+
+        joint_pos = self.robot.data.default_joint_pos[env_ids].clone()
+
+        joint_vel = torch.zeros_like(joint_pos)
+
+
+
+        # Add noise to the initial state
+
+        # Apply pose randomization
+
+        range_list = [self.cfg.pose_range.get(key, (0.0, 0.0)) for key in ["x", "y", "z", "roll", "pitch", "yaw"]]
+
+        ranges = torch.tensor(range_list, device=self.device)
+
+        rand_samples = sample_uniform(ranges[:, 0], ranges[:, 1], (len(env_ids), 6), device=self.device)
+
+        root_pos += rand_samples[:, 0:3]
+
+        orientations_delta = quat_from_euler_xyz(rand_samples[:, 3], rand_samples[:, 4], rand_samples[:, 5])
+
+        root_ori = quat_mul(orientations_delta, root_ori)
+
+        
+
+        # Apply velocity randomization
+
+        range_list = [self.cfg.velocity_range.get(key, (0.0, 0.0)) for key in ["x", "y", "z", "roll", "pitch", "yaw"]]
+
+        ranges = torch.tensor(range_list, device=self.device)
+
+        rand_samples = sample_uniform(ranges[:, 0], ranges[:, 1], (len(env_ids), 6), device=self.device)
+
+        root_lin_vel += rand_samples[:, :3]
+
+        root_ang_vel += rand_samples[:, 3:]
+
+
+
+        # Apply joint position randomization
+
+        joint_pos += sample_uniform(*self.cfg.joint_position_range, joint_pos.shape, joint_pos.device)
+
+        soft_joint_pos_limits = self.robot.data.soft_joint_pos_limits[env_ids]
+
+        joint_pos = torch.clip(
+
+            joint_pos, soft_joint_pos_limits[:, :, 0], soft_joint_pos_limits[:, :, 1]
+
+        )
+
+
+
+        self.robot.write_joint_state_to_sim(joint_pos, joint_vel, env_ids=env_ids)
+
+        self.robot.write_root_state_to_sim(
+
+            torch.cat([root_pos, root_ori, root_lin_vel, root_ang_vel], dim=-1),
+
+            env_ids=env_ids,
+
+        )
+
 
     def _update_command(self):
         self.time_steps += 1
@@ -374,6 +502,9 @@ class MotionCommandCfg(CommandTermCfg):
     adaptive_lambda: float = 0.8
     adaptive_uniform_ratio: float = 0.1
     adaptive_alpha: float = 0.001
+
+     # Initial state sampling parameters
+    initial_state_sampling_prob: float = 0.1  # Probability to sample from initial state
 
     anchor_visualizer_cfg: VisualizationMarkersCfg = FRAME_MARKER_CFG.replace(prim_path="/Visuals/Command/pose")
     anchor_visualizer_cfg.markers["frame"].scale = (0.2, 0.2, 0.2)

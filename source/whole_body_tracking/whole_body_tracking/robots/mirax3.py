@@ -125,59 +125,144 @@ MIRAX3_CYLINDER_CFG = ArticulationCfg(
             max_delay_sec=0.4,
             control_period=0.005,
         ),
-        "arms": SmoothIdealPDActuatorCfg(
-            min_delay_sec=0.2,
-            max_delay_sec=0.4,
-            control_period=0.005,
+        "arms1": DelayedImplicitActuatorCfg(
             joint_names_expr=[
                 ".*_shoulder_pitch_joint",
                 ".*_shoulder_roll_joint",
                 ".*_shoulder_yaw_joint",
-                ".*_elbow_pitch_joint",
-                ".*_elbow_yaw_joint",
-                ".*_wrist_pitch_joint",
             ],
             effort_limit_sim={
                 ".*_shoulder_pitch_joint": 25.0,
                 ".*_shoulder_roll_joint": 25.0,
                 ".*_shoulder_yaw_joint": 25.0,
-                ".*_elbow_pitch_joint": 25.0,
-                ".*_elbow_yaw_joint": 5.0,
-                ".*_wrist_pitch_joint": 5.0,
             },
             velocity_limit_sim={
                 ".*_shoulder_pitch_joint": 3.0,
                 ".*_shoulder_roll_joint": 3.0,
                 ".*_shoulder_yaw_joint": 3.0,
-                ".*_elbow_pitch_joint": 3.0,
-                ".*_elbow_yaw_joint": 3.0,
-                ".*_wrist_pitch_joint": 3.0,
             },
             stiffness={
                 ".*_shoulder_pitch_joint": 20,
                 ".*_shoulder_roll_joint": 20,
                 ".*_shoulder_yaw_joint": 20,
-                ".*_elbow_pitch_joint": 20,
-                ".*_elbow_yaw_joint": 10,
-                ".*_wrist_pitch_joint": 10,
             },
             damping={
                 ".*_shoulder_pitch_joint": 2,
                 ".*_shoulder_roll_joint": 2,
                 ".*_shoulder_yaw_joint": 2,
-                ".*_elbow_pitch_joint": 2,
-                ".*_elbow_yaw_joint": 1,
-                ".*_wrist_pitch_joint": 1,
             },
             armature={
                 ".*_shoulder_pitch_joint": 0.03,
                 ".*_shoulder_roll_joint": 0.03,
                 ".*_shoulder_yaw_joint": 0.03,
+            },
+            min_delay = 40,
+            max_delay = 80,
+        ),
+        "arms2": DelayedImplicitActuatorCfg(
+            joint_names_expr=[
+                ".*_elbow_pitch_joint",
+                ".*_elbow_yaw_joint",
+                ".*_wrist_pitch_joint",
+            ],
+            effort_limit_sim={
+                ".*_elbow_pitch_joint": 25.0,
+                ".*_elbow_yaw_joint": 5.0,
+                ".*_wrist_pitch_joint": 5.0,
+            },
+            velocity_limit_sim={
+                ".*_elbow_pitch_joint": 3.0,
+                ".*_elbow_yaw_joint": 3.0,
+                ".*_wrist_pitch_joint": 3.0,
+            },
+            stiffness={
+                ".*_elbow_pitch_joint": 20,
+                ".*_elbow_yaw_joint": 10,
+                ".*_wrist_pitch_joint": 10,
+            },
+            damping={
+                ".*_elbow_pitch_joint": 2,
+                ".*_elbow_yaw_joint": 1,
+                ".*_wrist_pitch_joint": 1,
+            },
+            armature={
                 ".*_elbow_pitch_joint": 0.03,
                 ".*_elbow_yaw_joint": 0.03,    
                 ".*_wrist_pitch_joint": 0.03,
             },
+            min_delay = 12,
+            max_delay = 28,
         ),
+        # "arms1": SmoothIdealPDActuatorCfg(
+        #     min_delay_sec=0.2,
+        #     max_delay_sec=0.4,
+        #     control_period=0.005,
+        #     joint_names_expr=[
+        #         ".*_shoulder_pitch_joint",
+        #         ".*_shoulder_roll_joint",
+        #         ".*_shoulder_yaw_joint",
+        #     ],
+        #     effort_limit_sim={
+        #         ".*_shoulder_pitch_joint": 25.0,
+        #         ".*_shoulder_roll_joint": 25.0,
+        #         ".*_shoulder_yaw_joint": 25.0,
+        #     },
+        #     velocity_limit_sim={
+        #         ".*_shoulder_pitch_joint": 3.0,
+        #         ".*_shoulder_roll_joint": 3.0,
+        #         ".*_shoulder_yaw_joint": 3.0,
+        #     },
+        #     stiffness={
+        #         ".*_shoulder_pitch_joint": 20,
+        #         ".*_shoulder_roll_joint": 20,
+        #         ".*_shoulder_yaw_joint": 20,
+        #     },
+        #     damping={
+        #         ".*_shoulder_pitch_joint": 2,
+        #         ".*_shoulder_roll_joint": 2,
+        #         ".*_shoulder_yaw_joint": 2,
+        #     },
+        #     armature={
+        #         ".*_shoulder_pitch_joint": 0.03,
+        #         ".*_shoulder_roll_joint": 0.03,
+        #         ".*_shoulder_yaw_joint": 0.03,
+        #     },
+        # ),
+        # "arms2": SmoothIdealPDActuatorCfg(
+        #     min_delay_sec=0.08,
+        #     max_delay_sec=0.14,
+        #     control_period=0.005,
+        #     joint_names_expr=[
+        #         ".*_elbow_pitch_joint",
+        #         ".*_elbow_yaw_joint",
+        #         ".*_wrist_pitch_joint",
+        #     ],
+        #     effort_limit_sim={
+        #         ".*_elbow_pitch_joint": 25.0,
+        #         ".*_elbow_yaw_joint": 5.0,
+        #         ".*_wrist_pitch_joint": 5.0,
+        #     },
+        #     velocity_limit_sim={
+        #         ".*_elbow_pitch_joint": 3.0,
+        #         ".*_elbow_yaw_joint": 3.0,
+        #         ".*_wrist_pitch_joint": 3.0,
+        #     },
+        #     stiffness={
+        #         ".*_elbow_pitch_joint": 20,
+        #         ".*_elbow_yaw_joint": 10,
+        #         ".*_wrist_pitch_joint": 10,
+        #     },
+        #     damping={
+        #         ".*_elbow_pitch_joint": 2,
+        #         ".*_elbow_yaw_joint": 1,
+        #         ".*_wrist_pitch_joint": 1,
+        #     },
+        #     armature={
+        #         ".*_elbow_pitch_joint": 0.03,
+        #         ".*_elbow_yaw_joint": 0.03,    
+        #         ".*_wrist_pitch_joint": 0.03,
+        #     },
+        # ),
     },
 )
 
