@@ -194,8 +194,10 @@ MIRAX3_CYLINDER_CFG = ArticulationCfg(
         #     max_delay = 28,
         # ),
         "arms1": SmoothIdealPDActuatorCfg(
-            min_delay_sec=0.2,
-            max_delay_sec=0.4,
+            # min_delay_sec=0.2,
+            # max_delay_sec=0.4,
+            min_delay_sec=0.15,
+            max_delay_sec=0.3,
             control_period=0.005,
             joint_names_expr=[
                 ".*_shoulder_pitch_joint",
@@ -229,8 +231,10 @@ MIRAX3_CYLINDER_CFG = ArticulationCfg(
             },
         ),
         "arms2": SmoothIdealPDActuatorCfg(
-            min_delay_sec=0.08,
-            max_delay_sec=0.14,
+            # min_delay_sec=0.08,
+            # max_delay_sec=0.14,
+            min_delay_sec=0.1,
+            max_delay_sec=0.3,
             control_period=0.005,
             joint_names_expr=[
                 ".*_elbow_pitch_joint",
