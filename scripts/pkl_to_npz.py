@@ -30,6 +30,7 @@ parser.add_argument(
 )
 # parser.add_argument("--output_name", type=str, required=True, help="The name of the motion npz file.")
 parser.add_argument("--output_fps", type=int, default=50, help="The fps of the output motion.")
+parser.add_argument("--robot", type=str, default="g1", help="The robot to use.")
 
 # append AppLauncher cli args
 AppLauncher.add_app_launcher_args(parser)
@@ -57,6 +58,7 @@ from isaaclab.utils.math import axis_angle_from_quat, quat_conjugate, quat_mul, 
 ##
 from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
 from whole_body_tracking.robots.mirax3 import MIRAX3_CYLINDER_CFG
+from whole_body_tracking.robots.mirox1 import MIROX1_CYLINDER_CFG
 
 
 @configclass
@@ -74,10 +76,15 @@ class ReplayMotionsSceneCfg(InteractiveSceneCfg):
             texture_file=f"{ISAAC_NUCLEUS_DIR}/Materials/Textures/Skies/PolyHaven/kloofendal_43d_clear_puresky_4k.hdr",
         ),
     )
-
+    if args_cli.robot == "mirax3":
+        # articulation
+        robot: ArticulationCfg = MIRAX3_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+    elif args_cli.robot == "mirox1":
+        # articulation
+        robot: ArticulationCfg = MIROX1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+    elif args_cli.robot == "g1":
     # articulation
-    # robot: ArticulationCfg = G1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
-    robot: ArticulationCfg = MIRAX3_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+        robot: ArticulationCfg = G1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
 
 
 class MotionLoader:
@@ -195,9 +202,12 @@ class MotionLoader:
         self.motion_base_rots_input = self.motion_base_rots_input[:, [3, 0, 1, 2]]  # convert to wxyz
         self.motion_dof_poss_input = torch.from_numpy(curr_motion["dof"]).to(torch.float32).to(self.device)
 
+        self.joint_names = curr_motion["joint_list"]
         self.input_frames = self.motion_base_poss_input.shape[0]
+        self.input_fps = curr_motion["fps"]
+        self.input_dt = 1.0 / self.input_fps
         self.duration = (self.input_frames - 1) * self.input_dt
-        print(f"Motion loaded ({self.motion_file}), duration: {self.duration} sec, frames: {self.input_frames}")
+        print(f"Motion loaded ({self.motion_file}), duration: {self.duration} sec, frames: {self.input_frames} fps: {self.input_fps}")
 
     def _interpolate_motion(self):
         """Interpolates the motion to the output fps."""
@@ -292,7 +302,7 @@ class MotionLoader:
         return state, reset_flag
 
 
-def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joint_names: list[str]):
+def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
     """Runs the simulation loop."""
     # Load motion
     motion = MotionLoader(
@@ -305,7 +315,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
 
     # Extract scene entities
     robot = scene["robot"]
-    robot_joint_indexes = robot.find_joints(joint_names, preserve_order=True)[0]
+    robot_joint_indexes = robot.find_joints(motion.joint_names, preserve_order=True)[0]
 
     # ------- data logger -------------------------------------------------------
     log = {
@@ -412,34 +422,7 @@ def main():
     # Run the simulator
     run_simulator(
         sim,
-        scene,
-        joint_names=[
-            "left_hip_pitch_joint",
-            "left_hip_roll_joint",
-            "left_hip_yaw_joint",
-            "left_knee_joint",
-            "left_ankle_pitch_joint",
-            "left_ankle_roll_joint",
-            "right_hip_pitch_joint",
-            "right_hip_roll_joint",
-            "right_hip_yaw_joint",
-            "right_knee_joint",
-            "right_ankle_pitch_joint",
-            "right_ankle_roll_joint",
-            "waist_yaw_joint",
-            "left_shoulder_pitch_joint",
-            "left_shoulder_roll_joint",
-            "left_shoulder_yaw_joint",
-            "left_elbow_pitch_joint",
-            "left_elbow_yaw_joint",
-            "left_wrist_pitch_joint",
-            "right_shoulder_pitch_joint",
-            "right_shoulder_roll_joint",
-            "right_shoulder_yaw_joint",
-            "right_elbow_pitch_joint",
-            "right_elbow_yaw_joint",
-            "right_wrist_pitch_joint",
-        ],
+        scene
     )
 
 

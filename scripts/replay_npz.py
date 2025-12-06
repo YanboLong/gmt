@@ -43,6 +43,7 @@ from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR
 ##
 from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
 from whole_body_tracking.robots.mirax3 import MIRAX3_CYLINDER_CFG
+from whole_body_tracking.robots.mirox1 import MIROX1_CYLINDER_CFG
 from whole_body_tracking.tasks.tracking.mdp import MotionLoader
 
 
@@ -62,6 +63,9 @@ class ReplayMotionsSceneCfg(InteractiveSceneCfg):
     if args_cli.robot == "mirax3":
         # articulation
         robot: ArticulationCfg = MIRAX3_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+    elif args_cli.robot == "mirox1":
+        # articulation
+        robot: ArticulationCfg = MIROX1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
     elif args_cli.robot == "g1":
     # articulation
         robot: ArticulationCfg = G1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")

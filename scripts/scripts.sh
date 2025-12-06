@@ -20,9 +20,13 @@ python scripts/rsl_rl/train.py --task=Tracking-Flat-MIRAX3-Wo-State-Estimation-v
 --headless --logger tensorboard --run_name mirax3_taichi
 -num_envs=128
 
-python scripts/rsl_rl/train.py --task=Tracking-Flat-MIRAX3-Wo-State-Estimation-v0 \
---motion_file ./example/mirax3_gmr_qinghaiyao_v3.npz \
---headless --logger tensorboard --run_name mirax3_qinghaiyaov3_12288
+python scripts/rsl_rl/train.py --task=Tracking-Flat-MIROX1-Wo-State-Estimation-v0 \
+--motion_file ./example/mirox1_run/mirox1_run_3m.npz \
+--logger tensorboard --run_name mirox1_run_3m \
+--num_envs=4096 --headless
+
+python scripts/rsl_rl/play.py --task=Tracking-Flat-MIROX1-Wo-State-Estimation-v0 \
+--motion_file ./example/mirox1_run.npz --load_run 2025-12-05_14-08-10_mirox1_run  --num_envs=2
 
 
 python scripts/rsl_rl/play.py --task=Tracking-Flat-G1-Wo-State-Estimation-v0 \

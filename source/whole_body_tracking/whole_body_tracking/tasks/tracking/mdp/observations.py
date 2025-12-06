@@ -31,7 +31,7 @@ def robot_anchor_ang_vel_w(env: ManagerBasedEnv, command_name: str) -> torch.Ten
 
 def robot_body_pos_b(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
-
+    # print(f"robot_body_pos_b: {command.cfg.body_names}")
     num_bodies = len(command.cfg.body_names)
     pos_b, _ = subtract_frame_transforms(
         command.robot_anchor_pos_w[:, None, :].repeat(1, num_bodies, 1),
@@ -47,6 +47,7 @@ def robot_body_ori_b(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
 
     num_bodies = len(command.cfg.body_names)
+    # print(f"robot_body_ori_b: {command.cfg.body_names}")
     _, ori_b = subtract_frame_transforms(
         command.robot_anchor_pos_w[:, None, :].repeat(1, num_bodies, 1),
         command.robot_anchor_quat_w[:, None, :].repeat(1, num_bodies, 1),
@@ -59,7 +60,7 @@ def robot_body_ori_b(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
 
 def motion_anchor_pos_b(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
-
+    # print(f"motion_anchor_pos_b: {command.cfg.body_names}")
     pos, _ = subtract_frame_transforms(
         command.robot_anchor_pos_w,
         command.robot_anchor_quat_w,
@@ -72,7 +73,7 @@ def motion_anchor_pos_b(env: ManagerBasedEnv, command_name: str) -> torch.Tensor
 
 def motion_anchor_ori_b(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
-
+    # print(f"motion_anchor_ori_b: {command.cfg.body_names}")
     _, ori = subtract_frame_transforms(
         command.robot_anchor_pos_w,
         command.robot_anchor_quat_w,
