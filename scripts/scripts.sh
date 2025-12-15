@@ -26,7 +26,7 @@ python scripts/rsl_rl/train.py --task=Tracking-Flat-MIROX1-Wo-State-Estimation-v
 --num_envs=4096 --headless
 
 python scripts/rsl_rl/play.py --task=Tracking-Flat-MIROX1-Wo-State-Estimation-v0 \
---motion_file ./example/mirox1_run.npz --load_run 2025-12-05_14-08-10_mirox1_run  --num_envs=2
+--motion_file ./example/mirox1_run.npz --load_run 2025-12-05_14-08-10_mirox1_run  --num_envs=2 2025-12-10_21-44-07_mirox1-1_run_3m
 
 
 python scripts/rsl_rl/play.py --task=Tracking-Flat-G1-Wo-State-Estimation-v0 \
