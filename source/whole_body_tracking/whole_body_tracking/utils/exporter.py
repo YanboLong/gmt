@@ -33,12 +33,14 @@ class _OnnxMotionPolicyExporter(_OnnxPolicyExporter):
         super().__init__(actor_critic, normalizer, verbose)
         cmd: MotionCommand = env.command_manager.get_term("motion")
 
-        self.joint_pos = cmd.motion.joint_pos.to("cpu")
-        self.joint_vel = cmd.motion.joint_vel.to("cpu")
-        self.body_pos_w = cmd.motion.body_pos_w.to("cpu")
-        self.body_quat_w = cmd.motion.body_quat_w.to("cpu")
-        self.body_lin_vel_w = cmd.motion.body_lin_vel_w.to("cpu")
-        self.body_ang_vel_w = cmd.motion.body_ang_vel_w.to("cpu")
+        # 导出时仅使用第一个运动序列
+        motion0 = cmd.motion_loaders[0]
+        self.joint_pos = motion0.joint_pos.to("cpu")
+        self.joint_vel = motion0.joint_vel.to("cpu")
+        self.body_pos_w = motion0.body_pos_w.to("cpu")
+        self.body_quat_w = motion0.body_quat_w.to("cpu")
+        self.body_lin_vel_w = motion0.body_lin_vel_w.to("cpu")
+        self.body_ang_vel_w = motion0.body_ang_vel_w.to("cpu")
         self.time_step_total = self.joint_pos.shape[0]
 
     def forward(self, x, time_step):

@@ -30,6 +30,7 @@ parser.add_argument(
 )
 # parser.add_argument("--output_name", type=str, required=True, help="The name of the motion npz file.")
 parser.add_argument("--output_fps", type=int, default=50, help="The fps of the output motion.")
+parser.add_argument("--output_file", type=str, required=True, help="The path to the output motion npz file.")
 parser.add_argument("--robot", type=str, default="g1", help="The robot to use.")
 
 # append AppLauncher cli args
@@ -106,7 +107,7 @@ class MotionLoader:
         self.frame_range = frame_range
         if motion_file.endswith(".csv"):
             self._load_motion()
-        elif motion_file.endswith(".pkl"):
+        elif motion_file.endswith(".npz"):
             self._load_motion_pkl()
         self._interpolate_motion()
         self._compute_velocities()
@@ -150,20 +151,38 @@ class MotionLoader:
     #     rotations = rotations.cpu().numpy()
     #     return rotations
     
-    def _align_rotations(self, rotations: np.ndarray) -> np.ndarray:
+    def _align_rotations(self, rotations: np.ndarray, poss: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         # 将numpy转为torch tensor
-        rotations = torch.from_numpy(rotations).to(torch.float32).to(self.device)
+        rotations = torch.from_numpy(rotations).to(torch.float32).to(self.device)  # type: ignore
+        poss = torch.from_numpy(poss).to(torch.float32).to(self.device)  # type: ignore
         first_rot = rotations[0]
+        first_pos = poss[0].clone()
 
         # 检查第一帧z轴朝向
         z_axis = torch.tensor([0, 0, 1], dtype=torch.float32, device=self.device)
-        # 用四元数旋转z轴
+        
+        # 用四元数旋转向量 (支持批量)
         def quat_apply(q, v):
-            # q: (4,), v: (3,)
-            qvec = q[1:]
-            uv = torch.cross(qvec, v)
-            uuv = torch.cross(qvec, uv)
-            return v + 2 * (q[0] * uv + uuv)
+            # q: (..., 4), v: (..., 3)
+            qvec = q[..., 1:]
+            uv = torch.cross(qvec, v, dim=-1)
+            uuv = torch.cross(qvec, uv, dim=-1)
+            return v + 2 * (q[..., 0:1] * uv + uuv)
+        
+        # 从四元数提取yaw角 (q: [w, x, y, z])
+        def quat_to_yaw(q):
+            w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
+            yaw = torch.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+            return yaw
+        
+        # 从yaw角创建四元数 (仅绕z轴旋转)
+        def yaw_to_quat(yaw):
+            half_yaw = yaw / 2
+            w = torch.cos(half_yaw)
+            z = torch.sin(half_yaw)
+            zeros = torch.zeros_like(w)
+            return torch.stack([w, zeros, zeros, z], dim=-1)
+        
         z_rot = quat_apply(first_rot, z_axis)
         if z_rot[2] < 0:  # z分量为负，头朝下
             # 生成绕x轴180度的四元数 [w, x, y, z]
@@ -171,36 +190,46 @@ class MotionLoader:
             first_rot = quat_mul(flip_quat, first_rot)
             # 对所有帧补偿
             rotations = quat_mul(flip_quat[None, :], rotations)
+            # 对位置也应用翻转 (绕原点旋转)
+            poss = quat_apply(flip_quat[None, :].expand(poss.shape[0], -1), poss)
+            first_pos = poss[0].clone()
 
-        first_rot_conj = quat_conjugate(first_rot)
+        # 只提取第一帧的yaw角，创建仅yaw的四元数
+        first_yaw = quat_to_yaw(first_rot)
+        first_yaw_quat = yaw_to_quat(first_yaw)
+        first_yaw_conj = quat_conjugate(first_yaw_quat)
 
-        first_rot_conj = first_rot_conj[None, :].expand(rotations.shape[0], -1)
-        rotations = quat_mul(first_rot_conj, rotations)
-        rotations = rotations.cpu().numpy()
-        return rotations
+        # 将位置平移到第一帧为原点，只平移xy，保留z
+        poss = poss - first_pos
+        poss[..., 2] = poss[..., 2] + first_pos[2]
+        
+        # 对位置只应用yaw旋转的逆 (绕z轴旋转)
+        first_yaw_conj_expanded = first_yaw_conj[None, :].expand(poss.shape[0], -1)
+        poss = quat_apply(first_yaw_conj_expanded, poss)
+
+        # 对旋转只应用yaw旋转的逆，保留roll和pitch
+        first_yaw_conj_expanded = first_yaw_conj[None, :].expand(rotations.shape[0], -1)
+        rotations = quat_mul(first_yaw_conj_expanded, rotations)
+        
+        rotations = rotations.cpu().numpy()  # type: ignore
+        poss = poss.cpu().numpy()  # type: ignore
+        return rotations, poss
+        
     def _load_motion_pkl(self):
         """Loads the motion from the pkl file."""
-        import joblib
-        motion_id = 0
-        # 保证motion_file以.pkl结尾
-        if not self.motion_file.endswith(".pkl"):
-            raise ValueError("motion_file must be a .pkl file")
+        skip_frames = 10
+        curr_motion = np.load(self.motion_file, allow_pickle=True)
+
+        poss = curr_motion["root_pos"][skip_frames:-skip_frames].copy()
+        rots = curr_motion["root_rot"][skip_frames:-skip_frames, [3, 0, 1, 2]].copy()
+        dof_pos = curr_motion["dof_pos"][skip_frames:-skip_frames].copy()
+        rots, poss = self._align_rotations(rots, poss)
         
-        motion_data = joblib.load(self.motion_file)
-        motion_data_keys = list(motion_data.keys())
-        curr_motion_key = motion_data_keys[motion_id]
-        curr_motion = motion_data[curr_motion_key]
-        # 将curr_motion的root_trans_offset减去第一个元素
-        # 将curr_motion的root_rot中第一帧与世界坐标系对齐，后续帧与第一帧进行旋转对齐
-        # 转为wxyz
-        # curr_motion["root_rot"] = curr_motion["root_rot"][:, [3, 0, 1, 2]]
-        # curr_motion["root_rot"] = self._align_rotations(curr_motion["root_rot"])
-        curr_motion["root_trans_offset"][:, :2] = curr_motion["root_trans_offset"][:, :2] - curr_motion["root_trans_offset"][0, :2]
-        curr_motion["root_trans_offset"][:, 2] += 0.01
-        self.motion_base_poss_input = torch.from_numpy(curr_motion["root_trans_offset"]).to(torch.float32).to(self.device)
-        self.motion_base_rots_input = torch.from_numpy(curr_motion["root_rot"]).to(torch.float32).to(self.device)
-        self.motion_base_rots_input = self.motion_base_rots_input[:, [3, 0, 1, 2]]  # convert to wxyz
-        self.motion_dof_poss_input = torch.from_numpy(curr_motion["dof"]).to(torch.float32).to(self.device)
+        print(f"FFFF root_pos: {poss[0]}")
+        self.motion_base_poss_input = torch.from_numpy(poss).to(torch.float32).to(self.device)
+        # self.motion_base_poss_input[:150, 2] += 0.12
+        self.motion_base_rots_input = torch.from_numpy(rots).to(torch.float32).to(self.device)
+        self.motion_dof_poss_input = torch.from_numpy(dof_pos).to(torch.float32).to(self.device)
 
         self.joint_names = curr_motion["joint_list"]
         self.input_frames = self.motion_base_poss_input.shape[0]
@@ -242,7 +271,7 @@ class MotionLoader:
         """Spherical linear interpolation between two quaternions."""
         slerped_quats = torch.zeros_like(a)
         for i in range(a.shape[0]):
-            slerped_quats[i] = quat_slerp(a[i], b[i], blend[i])
+            slerped_quats[i] = quat_slerp(a[i], b[i], blend[i])  # type: ignore
         return slerped_quats
 
     def _compute_frame_blend(self, times: torch.Tensor) -> torch.Tensor:
@@ -389,10 +418,10 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
                 if k in ["fps"]:
                     continue
                 print(f"{k}: {v.shape}")
-            out_file = args_cli.input_file.split(".pkl")[0] + ".npz"
+            out_file = args_cli.output_file
             print(f"[INFO]: Saving motion to {out_file}")
             np.savez(out_file, **log)
-
+            return
             # np.savez("/tmp/motion.npz", **log)
 
             # import wandb

@@ -105,5 +105,12 @@
         "/home/wuzl76/Code/Humanoid/IsaacLab_V2.1/source/isaaclab_assets",
         "/home/wuzl76/Code/Humanoid/IsaacLab_V2.1/source/isaaclab_rl",
         "/home/wuzl76/Code/Humanoid/IsaacLab_V2.1/source/isaaclab_mimic"
+    ],
+    "python-envs.pythonProjects": [
+        {
+            "path": "",
+            "envManager": "ms-python.python:conda",
+            "packageManager": "ms-python.python:conda"
+        }
     ]
 }
