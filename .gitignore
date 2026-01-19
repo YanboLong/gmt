@@ -40,4 +40,6 @@ _build
 # *.zarr
 # *.npz
 
+**/data/*
+
 artifacts/

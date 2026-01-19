@@ -73,6 +73,11 @@ def motion_global_body_angular_velocity_error_exp(
     )
     return torch.exp(-error.mean(-1) / std**2)
 
+def motion_joint_position_error_exp(env: ManagerBasedRLEnv, command_name: str, std: float) -> torch.Tensor:
+    command: MotionCommand = env.command_manager.get_term(command_name)
+    error = torch.sum(torch.square(command.joint_pos - command.robot_joint_pos), dim=-1)
+    # print(torch.exp(-error / std**2))
+    return torch.exp(-error / std**2)
 
 def feet_contact_time(env: ManagerBasedRLEnv, sensor_cfg: SceneEntityCfg, threshold: float) -> torch.Tensor:
     contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]

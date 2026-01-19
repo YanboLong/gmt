@@ -85,7 +85,7 @@ class CommandsCfg:
     motion = mdp.MotionCommandCfg(
         asset_name="robot",
         resampling_time_range=(1.0e9, 1.0e9),
-        debug_vis=True,
+        debug_vis=False,
         pose_range={
             "x": (-0.05, 0.05),
             "y": (-0.05, 0.05),
@@ -252,7 +252,7 @@ class RewardsCfg:
     )
     motion_global_anchor_ori = RewTerm(
         func=mdp.motion_global_anchor_orientation_error_exp,
-        weight=0.5,
+        weight=1.0,
         params={"command_name": "motion", "std": 0.4},
     )
     motion_body_pos = RewTerm(
@@ -275,6 +275,12 @@ class RewardsCfg:
         weight=1.0,
         params={"command_name": "motion", "std": 3.14},
     )
+    motion_joint_pos = RewTerm(
+        func=mdp.motion_joint_position_error_exp,
+        weight=1.0,
+        params={"command_name": "motion", "std": 1.0},
+    )
+
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1e-1)
     # action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-2e-1)
     joint_limit = RewTerm(
@@ -312,22 +318,28 @@ class TerminationsCfg:
         func=mdp.bad_anchor_ori,
         params={"asset_cfg": SceneEntityCfg("robot"), "command_name": "motion", "threshold": 0.8},
     )
-    ee_body_pos = DoneTerm(
-        func=mdp.bad_motion_body_pos_z_only,
-        params={
-            "command_name": "motion",
-            "threshold": 0.25,
-            "body_names": [
-                "left_ankle_roll_link",
-                "right_ankle_roll_link",
-                # "left_wrist_yaw_link",
-                # "right_wrist_yaw_link",
-                # mirax3 params
-                "left_hand_link",
-                "right_hand_link",
-            ],
-        },
-    )
+    # foot_body_pos = DoneTerm(
+    #     func=mdp.bad_motion_body_pos_z_only,
+    #     params={
+    #         "command_name": "motion",
+    #         "threshold": 0.25,
+    #         "body_names": [
+    #             "left_ankle_roll_link",
+    #             "right_ankle_roll_link"
+    #         ],
+    #     },
+    # )
+    # hand_body_pos = DoneTerm(
+    #     func=mdp.bad_motion_body_pos_z_only,
+    #     params={
+    #         "command_name": "motion",
+    #         "threshold": 0.4,
+    #         "body_names": [
+    #             "left_wrist_pitch_link",
+    #             "right_wrist_pitch_link"
+    #         ],
+    #     },
+    # )
 
 
 @configclass
