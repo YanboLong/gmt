@@ -104,6 +104,16 @@ class MotionCommand(CommandTerm):
         )
         self.motion_offsets = torch.zeros(self.num_motions + 1, device=self.device, dtype=torch.long)
         self.motion_offsets[1:] = torch.cumsum(self.motion_lengths, dim=0)
+        # 计算 episode 最大步数（timeout）
+        self.max_episode_steps = int(env.max_episode_length)
+        # 有效时长 = min(motion_length, timeout)，用于计算存活比例
+        self.motion_effective_lengths = torch.minimum(
+            self.motion_lengths, 
+            torch.tensor(self.max_episode_steps, device=self.device)
+        )
+        # 按时长计算采样权重：时间长的运动片段采样概率更高
+        self.motion_sample_weights = self.motion_lengths.float() / self.motion_lengths.sum().float()
+        self.adaptive_weights = self.motion_sample_weights.clone()
         # 预先堆叠所有 motion 张量，后续通过 offset+index 一次性 gather，避免循环
         self.motion_tensors = {
             attr: torch.cat([getattr(m, attr) for m in self.motion_loaders], dim=0)
@@ -159,23 +169,49 @@ class MotionCommand(CommandTerm):
         self.metrics["sampling_top1_prob"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["sampling_top1_bin"] = torch.zeros(self.num_envs, device=self.device)
 
+        # 每个运动序列的平均存活时间（滑动平均）- 必须在 _assign_motion 之前初始化
+        self.motion_avg_survival_time = torch.zeros(self.num_motions, device=self.device, dtype=torch.float32)
+        self._motion_metrics_step = 0
+        self.motion_files = motion_files  # 记录文件名用于日志
+
         # 初始为每个环境随机分配一个运动序列
         self._assign_motion(torch.arange(self.num_envs, device=self.device, dtype=torch.long))
         # 初始化缓存
         self._refresh_motion_cache()
 
-        # 每个运动序列的学习质量统计（滑动平均）
-        # 每个运动序列的失败率统计（滑动平均）
-        self.motion_fail_rates = torch.zeros(self.num_motions, device=self.device, dtype=torch.float32)
-        self.motion_fail_counts = torch.zeros(self.num_motions, device=self.device, dtype=torch.float32)
-        # 每个运动序列的平均存活时间（滑动平均）
-        self.motion_avg_survival_time = torch.zeros(self.num_motions, device=self.device, dtype=torch.float32)
-        self._motion_metrics_step = 0
-        self.motion_files = motion_files  # 记录文件名用于日志
-
     @property
     def command(self) -> torch.Tensor:  # TODO Consider again if this is the best observation
         return torch.cat([self.joint_pos, self.joint_vel], dim=1)
+
+    def _get_future_indices(self, num_future: int) -> torch.Tensor:
+        """计算未来帧的全局索引，供多属性复用。"""
+        num_frames = num_future + 1
+        lengths = self.motion_lengths[self.motion_indices]
+        offsets = torch.arange(num_frames, device=self.device)
+        t = torch.minimum(self.time_steps[:, None] + offsets, lengths[:, None] - 1)
+        return self.motion_offsets[self.motion_indices][:, None] + t  # (num_envs, num_frames)
+
+    def get_future_frames(self, attr: str, num_future: int = 4, indices: torch.Tensor | None = None) -> torch.Tensor:
+        """获取当前帧 + 未来 num_future 帧的数据。向量化实现。
+        
+        Args:
+            attr: motion 张量属性名
+            num_future: 未来帧数量
+            indices: 预计算的索引，可复用避免重复计算
+        """
+        if indices is None:
+            indices = self._get_future_indices(num_future)
+        num_frames = indices.shape[1]
+        tensor = self.motion_tensors[attr]
+        frames = tensor[indices.view(-1)].view(self.num_envs, num_frames, *tensor.shape[1:])
+        if attr == "body_pos_w":
+            frames = frames + self._env.scene.env_origins[:, None, None, :]
+        return frames
+
+    def get_future_frames_batch(self, attrs: list[str], num_future: int = 4) -> dict[str, torch.Tensor]:
+        """批量获取多个属性的未来帧，共享索引计算。"""
+        indices = self._get_future_indices(num_future)
+        return {attr: self.get_future_frames(attr, num_future, indices) for attr in attrs}
 
     @property
     def joint_pos(self) -> torch.Tensor:
@@ -237,10 +273,19 @@ class MotionCommand(CommandTerm):
         self._cached_body_ang_vel_w = self.motion_tensors["body_ang_vel_w"][idx]
 
     def _assign_motion(self, env_ids: torch.Tensor):
-        """为指定环境随机选择一个运动序列并重置时间步。"""
+        """为指定环境按时长+学习难度加权随机选择一个运动序列并重置时间步。"""
         if len(env_ids) == 0:
             return
-        rand_idx = torch.randint(len(self.motion_loaders), (len(env_ids),), device=self.device)
+        # 计算存活比例：avg_survival / min(motion_length, timeout)，比例越低学得越差
+        survival_ratio = self.motion_avg_survival_time / self.motion_effective_lengths.float().clamp(min=1)
+        survival_ratio = survival_ratio.clamp(0, 1)  # 限制在 [0, 1]
+        # 学习难度 = 1 - 存活比例，难度越高需要更多采样
+        difficulty = 1 - survival_ratio
+        # adaptive_weight = base_weight * (1 + boost * difficulty)
+        boost = self.cfg.motion_difficulty_boost
+        adaptive_weights = self.motion_sample_weights * (1 + boost * difficulty)
+        self.adaptive_weights = adaptive_weights / adaptive_weights.sum()  # 归一化
+        rand_idx = torch.multinomial(self.adaptive_weights, len(env_ids), replacement=True)
         self.motion_indices[env_ids] = rand_idx
         self.time_steps[env_ids] = 0
 
@@ -316,35 +361,29 @@ class MotionCommand(CommandTerm):
     def _update_motion_stats(self):
         """按序列汇总失败率（终止标记），做滑动平均并可选打印。"""
         self._motion_metrics_step += 1
-        alpha = self.cfg.motion_metrics_alpha
-        unique_ids = torch.unique(self.motion_indices)
-        for motion_idx in unique_ids:
-            mask = self.motion_indices == motion_idx
-            if not torch.any(mask):
-                continue
-            # 失败标记：终止管理器标记为 True 视为失败
-            fails = self._env.termination_manager.terminated[mask].float()
-            fail_rate = fails.mean()
-            self.motion_fail_rates[motion_idx] = alpha * fail_rate + (1 - alpha) * self.motion_fail_rates[motion_idx]
-            # 记录累积失败次数（可用于参考）
-            self.motion_fail_counts[motion_idx] += fails.sum()
 
-        # 可选打印：按失败率从高到低，只打印前 10
+        # 可选打印：按存活比例从低到高（学得最差的排前面）
         if (
             self.cfg.motion_metrics_log_interval > 0
             and self._motion_metrics_step % self.cfg.motion_metrics_log_interval == 0
         ):
-            sorted_indices = torch.argsort(self.motion_avg_survival_time, descending=True)
-            top_k = len(sorted_indices) # min(10, len(sorted_indices))
-            header = f"[MotionStats @ step {self._motion_metrics_step}] Top {top_k} by fail_rate"
+            # 计算存活比例：avg_survival / min(motion_length, timeout)
+            survival_ratio = self.motion_avg_survival_time / self.motion_effective_lengths.float().clamp(min=1)
+            
+            sorted_indices = torch.argsort(self.adaptive_weights, descending=False)  # 从低到高
+            top_k = len(sorted_indices)
+            header = f"[MotionStats @ step {self._motion_metrics_step}] Top {top_k} by difficulty (lowest survival_ratio)"
             print(header)
             for rank, idx in enumerate(sorted_indices[:top_k]):
                 i = int(idx.item())
+                ratio = survival_ratio[i].item()
+                prob = self.adaptive_weights[i].item()
+                eff_len = self.motion_effective_lengths[i].item()
                 line_parts = [
                     f"  #{rank + 1} {Path(self.motion_files[i]).name}",
-                    f"fail_rate={self.motion_fail_rates[i].item():.4f}",
-                    f"avg_survival={self.motion_avg_survival_time[i].item():.1f}",
-                    f"fail_count={self.motion_fail_counts[i].item():.0f}",
+                    f"survival={ratio:.1%}",
+                    f"({self.motion_avg_survival_time[i].item():.0f}/{eff_len:.0f})",
+                    f"sample_prob={prob:.2%}",
                 ]
                 print(" ".join(line_parts))
 
@@ -485,7 +524,21 @@ class MotionCommand(CommandTerm):
         )
     
     def _update_command(self):
-        self.time_steps += 1
+        # 频率抖动：有概率跳过（+0）或快进（+2），模拟不稳定采样
+        if self.cfg.motion_freq_jitter_prob > 0:
+            jitter = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+            rand = torch.rand(self.num_envs, device=self.device)
+            # 一半概率跳过，一半概率快进
+            jitter_mask = rand < self.cfg.motion_freq_jitter_prob
+            jitter[jitter_mask] = torch.where(
+                torch.rand(jitter_mask.sum(), device=self.device) < 0.5,
+                torch.tensor(-1, device=self.device),  # 跳过：本帧不推进
+                torch.tensor(1, device=self.device),   # 快进：推进2帧
+            )
+            self.time_steps += 1 + jitter
+        else:
+            self.time_steps += 1
+        
         motion_lengths = self.motion_lengths[self.motion_indices]
         env_ids = torch.where(self.time_steps >= motion_lengths)[0]
         self._resample_command(env_ids)
@@ -585,6 +638,14 @@ class MotionCommandCfg(CommandTermCfg):
 
     # 初始状态采样比例
     initial_state_sampling_prob: float = 0.1  # Probability to sample from initial state
+    
+    # 频率抖动：模拟不稳定的采样频率
+    motion_freq_jitter_prob: float = 0.5  # 发生抖动的概率（0=禁用）
+
+    # 学习难度对采样权重的提升系数：weight = base * (1 + boost * difficulty)
+    # difficulty = 1 - (avg_survival / effective_length)，越低学得越差
+    # 0 = 只按时长采样，值越大学得差的片段被采样越多
+    motion_difficulty_boost: float = 5.0
 
     # 每个运动序列统计的滑动平均系数（0-1，越大越跟踪近期）
     motion_metrics_alpha: float = 0.05
