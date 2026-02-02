@@ -185,9 +185,8 @@ class MotionCommand(CommandTerm):
 
     def _get_future_indices(self, num_future: int) -> torch.Tensor:
         """计算未来帧的全局索引，供多属性复用。"""
-        num_frames = num_future + 1
         lengths = self.motion_lengths[self.motion_indices]
-        offsets = torch.arange(num_frames, device=self.device)
+        offsets = torch.arange(num_future, device=self.device) + 1
         t = torch.minimum(self.time_steps[:, None] + offsets, lengths[:, None] - 1)
         return self.motion_offsets[self.motion_indices][:, None] + t  # (num_envs, num_frames)
 

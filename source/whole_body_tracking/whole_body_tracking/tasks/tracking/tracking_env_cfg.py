@@ -115,14 +115,14 @@ class ObservationsCfg:
         """Observations for policy group."""
 
         # observation terms (order preserved)
-        # 当前帧 + 未来4帧的 command (joint_pos + joint_vel)
-        command = ObsTerm(func=mdp.command_future, params={"command_name": "motion", "num_future": 4})
+        command = ObsTerm(func=mdp.generated_commands, params={"command_name": "motion"})
+        command_future_joint_pos = ObsTerm(func=mdp.command_future_joint_pos, params={"command_name": "motion", "num_future": 10})
+        motion_anchor_pose_b_future = ObsTerm(func=mdp.motion_anchor_pose_b_future, params={"command_name": "motion", "num_future": 10})
         motion_anchor_pos_b = ObsTerm(
             func=mdp.motion_anchor_pos_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.25, n_max=0.25)
         )
-        # 当前帧 + 未来4帧的 motion anchor orientation
         motion_anchor_ori_b = ObsTerm(
-            func=mdp.motion_anchor_ori_b_future, params={"command_name": "motion", "num_future": 4}, noise=Unoise(n_min=-0.05, n_max=0.05)
+            func=mdp.motion_anchor_ori_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.05, n_max=0.05)
         )
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel, noise=Unoise(n_min=-0.5, n_max=0.5))
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel, noise=Unoise(n_min=-0.2, n_max=0.2))
@@ -137,6 +137,8 @@ class ObservationsCfg:
     @configclass
     class PrivilegedCfg(ObsGroup):
         command = ObsTerm(func=mdp.generated_commands, params={"command_name": "motion"})
+        command_future_joint_pos = ObsTerm(func=mdp.command_future_joint_pos, params={"command_name": "motion", "num_future": 15})
+        motion_anchor_pose_b_future = ObsTerm(func=mdp.motion_anchor_pose_b_future, params={"command_name": "motion", "num_future": 15})
         motion_anchor_pos_b = ObsTerm(func=mdp.motion_anchor_pos_b, params={"command_name": "motion"})
         motion_anchor_ori_b = ObsTerm(func=mdp.motion_anchor_ori_b, params={"command_name": "motion"})
         body_pos = ObsTerm(func=mdp.robot_body_pos_b, params={"command_name": "motion"})
@@ -262,6 +264,15 @@ class RewardsCfg:
         weight=1.0,
         params={"command_name": "motion", "std": 0.3},
     )
+
+    motion_ee_body_pos = RewTerm(
+        func=mdp.motion_relative_body_position_error_exp,
+        weight=1.0,
+        params={"command_name": "motion", "std": 0.1, 
+                "body_names": ["left_ankle_roll_link", "right_ankle_roll_link", 
+                "left_wrist_pitch_link", "right_wrist_pitch_link"]},
+    )
+
     motion_body_ori = RewTerm(
         func=mdp.motion_relative_body_orientation_error_exp,
         weight=1.0,
