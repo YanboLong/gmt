@@ -60,7 +60,7 @@ from isaaclab.utils.math import axis_angle_from_quat, quat_conjugate, quat_mul, 
 from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
 from whole_body_tracking.robots.mirax3 import MIRAX3_CYLINDER_CFG
 from whole_body_tracking.robots.mirox1 import MIROX1_CYLINDER_CFG
-
+from whole_body_tracking.robots.mirax2 import MIRAX2_CYLINDER_CFG
 
 @configclass
 class ReplayMotionsSceneCfg(InteractiveSceneCfg):
@@ -77,7 +77,10 @@ class ReplayMotionsSceneCfg(InteractiveSceneCfg):
             texture_file=f"{ISAAC_NUCLEUS_DIR}/Materials/Textures/Skies/PolyHaven/kloofendal_43d_clear_puresky_4k.hdr",
         ),
     )
-    if args_cli.robot == "mirax3":
+    if args_cli.robot == "mirax2":
+        # articulation
+        robot: ArticulationCfg = MIRAX2_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+    elif args_cli.robot == "mirax3":
         # articulation
         robot: ArticulationCfg = MIRAX3_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
     elif args_cli.robot == "mirox1":

@@ -369,7 +369,7 @@ class MotionCommand(CommandTerm):
             # 计算存活比例：avg_survival / min(motion_length, timeout)
             survival_ratio = self.motion_avg_survival_time / self.motion_effective_lengths.float().clamp(min=1)
             
-            sorted_indices = torch.argsort(self.adaptive_weights, descending=False)  # 从低到高
+            sorted_indices = torch.argsort(self.motion_avg_survival_time, descending=False)  # 从低到高
             top_k = len(sorted_indices)
             header = f"[MotionStats @ step {self._motion_metrics_step}] Top {top_k} by difficulty (lowest survival_ratio)"
             print(header)

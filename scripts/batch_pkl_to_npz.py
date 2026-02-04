@@ -29,7 +29,7 @@ parser.add_argument(
     metavar=("START", "END"),
     help="帧范围：START END（含），仅对 csv 生效",
 )
-parser.add_argument("--robot", type=str, default="g1", choices=["g1", "mirax3", "mirox1"], help="机器人型号")
+parser.add_argument("--robot", type=str, default="g1", choices=["g1", "mirax3", "mirox1", "mirax2"], help="机器人型号")
 parser.add_argument(
     "--overwrite",
     action="store_true",
@@ -52,7 +52,7 @@ from isaaclab.utils.math import axis_angle_from_quat, quat_conjugate, quat_mul, 
 from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
 from whole_body_tracking.robots.mirax3 import MIRAX3_CYLINDER_CFG
 from whole_body_tracking.robots.mirox1 import MIROX1_CYLINDER_CFG
-
+from whole_body_tracking.robots.mirax2 import MIRAX2_CYLINDER_CFG
 
 def collect_inputs(input_dir: Path, exts: Iterable[str]) -> list[Path]:
     files: list[Path] = []
@@ -354,6 +354,8 @@ def main():
         robot_cfg = MIRAX3_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
     elif args_cli.robot == "mirox1":
         robot_cfg = MIROX1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+    elif args_cli.robot == "mirax2":
+        robot_cfg = MIRAX2_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
     else:
         robot_cfg = G1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
 
