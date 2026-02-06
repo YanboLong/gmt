@@ -104,6 +104,58 @@ def command_future_joint_pos(env: ManagerBasedEnv, command_name: str, num_future
     combined = torch.cat([data["joint_pos"]], dim=-1)
     return combined.view(env.num_envs, -1)
 
+def motion_anchor_quat_b_future(env: ManagerBasedEnv, command_name: str, num_future: int = 4) -> torch.Tensor:
+    """返回当前帧 + 未来 num_future 帧的 motion anchor 位置和姿态。
+    
+    位置和姿态都转换到当前帧的坐标系下：
+    - 位置：以当前帧的 x y 为原点，z 高度保留（绝对高度）
+    - 姿态：将当前帧的 yaw 作为 roll 和 pitch 与世界对齐（即只保留 yaw，roll 和 pitch 设为 0）
+    
+    Args:
+        env: 环境管理器
+        command_name: 命令名称
+        num_future: 未来帧数量
+        
+    Returns:
+        展平的位置和姿态张量，形状为 (num_envs, num_frames * (3 + 6))
+        其中每帧包含：位置 (3,) + 旋转矩阵前两行 (6,)
+    """
+    command: MotionCommand = env.command_manager.get_term(command_name)
+    
+    # 批量获取，共享索引计算
+    data = command.get_future_frames_batch(["body_quat_w"], num_future)
+    anchor_quat_future = data["body_quat_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 4)
+    
+    num_frames = anchor_quat_future.shape[1]  # num_future + 1 (包含当前帧)
+    
+    # 获取当前帧（t=0）的位置和姿态作为参考
+    anchor_quat_current = command.anchor_quat_w  # (num_envs, 4)
+    
+    # 扩展维度以匹配未来帧的形状
+    anchor_quat_current = anchor_quat_current[:, None, :]  # (num_envs, 1, 4)
+    
+    # 从当前帧的四元数提取 yaw 角
+    # 创建仅包含 yaw 的四元数（用于对齐）
+    current_yaw_quat = yaw_quat(anchor_quat_current.squeeze(1))  # (num_envs, 4)
+    current_yaw_quat_inv = quat_inv(current_yaw_quat)  # (num_envs, 4)
+    
+    # 扩展维度以匹配未来帧
+    current_yaw_quat_inv_expanded = current_yaw_quat_inv[:, None, :].expand(-1, num_frames, -1)  # (num_envs, num_frames, 4)
+    current_yaw_quat_inv_flat = current_yaw_quat_inv_expanded.reshape(-1, 4)  # (num_envs * num_frames, 4)
+    
+    # 2. 姿态变换：将当前帧的 yaw 作为 roll 和 pitch 与世界对齐
+    # 对每个未来帧的姿态应用当前帧 yaw 的逆旋转
+    anchor_quat_future_flat = anchor_quat_future.reshape(-1, 4)  # (num_envs * num_frames, 4)
+    quat_transformed = quat_mul(current_yaw_quat_inv_flat, anchor_quat_future_flat)  # (num_envs * num_frames, 4)
+    quat_transformed = quat_transformed.view(env.num_envs, num_frames, 4)  # (num_envs, num_frames, 4)
+    
+    # 将四元数转换为旋转矩阵，取前两行
+    mat = matrix_from_quat(quat_transformed)  # (num_envs, num_frames, 3, 3)
+    ori_flat = mat[..., :2, :].reshape(env.num_envs, num_frames, -1)  # (num_envs, num_frames, 6)
+    
+    # 展平输出
+    return ori_flat.reshape(env.num_envs, -1)  # (num_envs, num_frames * 9)
+
 def motion_anchor_pose_b_future(env: ManagerBasedEnv, command_name: str, num_future: int = 4) -> torch.Tensor:
     """返回当前帧 + 未来 num_future 帧的 motion anchor 位置和姿态。
     

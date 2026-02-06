@@ -117,7 +117,7 @@ class ObservationsCfg:
         # observation terms (order preserved)
         command = ObsTerm(func=mdp.generated_commands, params={"command_name": "motion"})
         command_future_joint_pos = ObsTerm(func=mdp.command_future_joint_pos, params={"command_name": "motion", "num_future": 10})
-        motion_anchor_pose_b_future = ObsTerm(func=mdp.motion_anchor_pose_b_future, params={"command_name": "motion", "num_future": 10})
+        motion_anchor_quat_b_future = ObsTerm(func=mdp.motion_anchor_quat_b_future, params={"command_name": "motion", "num_future": 10})
         motion_anchor_pos_b = ObsTerm(
             func=mdp.motion_anchor_pos_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.25, n_max=0.25)
         )
@@ -127,7 +127,7 @@ class ObservationsCfg:
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel, noise=Unoise(n_min=-0.5, n_max=0.5))
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel, noise=Unoise(n_min=-0.2, n_max=0.2))
         joint_pos = ObsTerm(func=mdp.joint_pos_rel, noise=Unoise(n_min=-0.01, n_max=0.01))
-        joint_vel = ObsTerm(func=mdp.joint_vel_rel, noise=Unoise(n_min=-0.5, n_max=0.5))
+        joint_vel = ObsTerm(func=mdp.joint_vel_rel, noise=Unoise(n_min=-0.5, n_max=0.5),scale=0.05)
         actions = ObsTerm(func=mdp.last_action)
 
         def __post_init__(self):
@@ -296,8 +296,12 @@ class RewardsCfg:
         params={"command_name": "motion", "std": 1.0},
     )
 
-    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1e-1)
-    # action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-2e-1)
+    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-2e-1)
+
+    applied_torque_limits = RewTerm(func=mdp.applied_torque_limits, weight=-1e-1)
+
+    joint_torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-2e-5)
+
     joint_limit = RewTerm(
         func=mdp.joint_pos_limits,
         weight=-10.0,
