@@ -115,20 +115,34 @@ class ObservationsCfg:
         """Observations for policy group."""
 
         # observation terms (order preserved)
-        command = ObsTerm(func=mdp.generated_commands, params={"command_name": "motion"})
-        command_future_joint_pos = ObsTerm(func=mdp.command_future_joint_pos, params={"command_name": "motion", "num_future": 10})
-        motion_anchor_quat_b_future = ObsTerm(func=mdp.motion_anchor_quat_b_future, params={"command_name": "motion", "num_future": 10})
-        motion_anchor_pos_b = ObsTerm(
-            func=mdp.motion_anchor_pos_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.25, n_max=0.25)
+        # command = ObsTerm(func=mdp.generated_commands, params={"command_name": "motion"})
+        # command_future_joint_pos = ObsTerm(func=mdp.command_future_joint_pos, params={"command_name": "motion", "num_future": 10})
+        # motion_anchor_quat_b_future = ObsTerm(func=mdp.motion_anchor_quat_b_future, params={"command_name": "motion", "num_future": 10})
+        # motion_anchor_pos_b = ObsTerm(
+        #     func=mdp.motion_anchor_pos_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.25, n_max=0.25)
+        # )
+        # motion_anchor_ori_b = ObsTerm(
+        #     func=mdp.motion_anchor_ori_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.05, n_max=0.05)
+        # )
+        # base_lin_vel = ObsTerm(func=mdp.base_lin_vel, noise=Unoise(n_min=-0.5, n_max=0.5))
+        # base_ang_vel = ObsTerm(func=mdp.base_ang_vel, noise=Unoise(n_min=-0.2, n_max=0.2))
+        # joint_pos = ObsTerm(func=mdp.joint_pos_rel, noise=Unoise(n_min=-0.01, n_max=0.01))
+        # joint_vel = ObsTerm(func=mdp.joint_vel_rel, noise=Unoise(n_min=-0.5, n_max=0.5),scale=0.05)
+        # actions = ObsTerm(func=mdp.last_action)
+
+        proprioception_obs = ObsTerm(
+            func=mdp.proprioception_observations, 
+            params={"command_name": "motion","history_length": 6}
         )
+
+        command_obs = ObsTerm(
+            func=mdp.motion_command_observations,
+            params={"command_name": "motion", "num_past": 5, "num_future": 10}
+        )
+
         motion_anchor_ori_b = ObsTerm(
             func=mdp.motion_anchor_ori_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.05, n_max=0.05)
         )
-        base_lin_vel = ObsTerm(func=mdp.base_lin_vel, noise=Unoise(n_min=-0.5, n_max=0.5))
-        base_ang_vel = ObsTerm(func=mdp.base_ang_vel, noise=Unoise(n_min=-0.2, n_max=0.2))
-        joint_pos = ObsTerm(func=mdp.joint_pos_rel, noise=Unoise(n_min=-0.01, n_max=0.01))
-        joint_vel = ObsTerm(func=mdp.joint_vel_rel, noise=Unoise(n_min=-0.5, n_max=0.5),scale=0.05)
-        actions = ObsTerm(func=mdp.last_action)
 
         def __post_init__(self):
             self.enable_corruption = True
@@ -334,7 +348,7 @@ class TerminationsCfg:
     time_out = DoneTerm(func=mdp.time_out, time_out=True)
     anchor_pos = DoneTerm(
         func=mdp.bad_anchor_pos_z_only,
-        params={"command_name": "motion", "threshold": 0.25},
+        params={"command_name": "motion", "threshold": 0.5},
     )
     anchor_ori = DoneTerm(
         func=mdp.bad_anchor_ori,

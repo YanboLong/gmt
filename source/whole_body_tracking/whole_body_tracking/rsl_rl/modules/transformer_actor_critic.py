@@ -1,0 +1,424 @@
+from __future__ import annotations
+
+import math
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.distributions import Normal
+
+from whole_body_tracking.rsl_rl.utils import resolve_nn_activation
+
+
+# ==================== 网络组件 ====================
+
+
+class PositionalEncoding(nn.Module):
+    """正弦位置编码"""
+
+    def __init__(self, d_model: int, max_len: int = 500):
+        super().__init__()
+        pe = torch.zeros(max_len, d_model)
+        position = torch.arange(0, max_len, dtype=torch.float).unsqueeze(1)
+        div_term = torch.exp(
+            torch.arange(0, d_model, 2).float() * (-math.log(10000.0) / d_model)
+        )
+        pe[:, 0::2] = torch.sin(position * div_term)
+        if d_model % 2 == 1:
+            pe[:, 1::2] = torch.cos(position * div_term[:-1])
+        else:
+            pe[:, 1::2] = torch.cos(position * div_term)
+        self.register_buffer("pe", pe.unsqueeze(0))  # (1, max_len, d_model)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Args: x shape (batch, seq_len, d_model)"""
+        return x + self.pe[:, : x.size(1)]
+
+
+class CausalSelfAttention(nn.Module):
+    """因果自注意力层 (Pre-LN)
+    
+    论文公式 (10):
+        H⁽¹⁾ = H⁽⁰⁾ + MHA(LN(H⁽⁰⁾))
+    """
+
+    def __init__(self, d_model: int, nhead: int, dropout: float = 0.0):
+        super().__init__()
+        self.layer_norm = nn.LayerNorm(d_model)
+        self.multihead_attn = nn.MultiheadAttention(d_model, nhead, dropout=0.0, batch_first=True)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Args: x shape (batch, seq_len, d_model)"""
+        seq_len = x.size(1)
+        # 因果掩码：上三角为 -inf
+        mask = torch.triu(
+            torch.ones(seq_len, seq_len, device=x.device) * float("-inf"), diagonal=1
+        )
+        # Pre-LN: H⁽¹⁾ = H⁽⁰⁾ + MHA(LN(H⁽⁰⁾))
+        x_norm = self.layer_norm(x)
+        attn_output, _ = self.multihead_attn(x_norm, x_norm, x_norm, attn_mask=mask, need_weights=False)
+        x = x + attn_output
+        return x
+
+
+class HistoryEncoder(nn.Module):
+    """历史本体感受编码器 (Pre-LN Transformer)
+    
+    论文公式 (8)-(11):
+        E = MLP(o)                              — (8) MLP嵌入
+        Ẽ = E + P                               — (9) 位置编码
+        H⁽¹⁾ = H⁽⁰⁾ + MHA(LN(H⁽⁰⁾))           — (10) 因果自注意力 + 残差
+        H⁽²⁾ = H⁽¹⁾ + MLP(LN(H⁽¹⁾))           — (10) FFN + 残差
+        H̄ = LN(H⁽²⁾)                          — (10) 最终LN
+        h_t[j] = max_τ H̄_τ[j]                 — (11) 最大池化
+    """
+
+    def __init__(
+        self,
+        obs_dim: int,
+        emb_dim: int = 128,
+        seq_len: int = 10,
+        nhead: int = 4,
+        dropout: float = 0.1,
+    ):
+        super().__init__()
+        self.seq_len = seq_len
+        self.obs_dim = obs_dim
+        self.emb_dim = emb_dim
+
+        # (8) MLP 嵌入层
+        self.mlp = nn.Sequential(
+            nn.Linear(obs_dim, emb_dim),
+            nn.ELU(),
+            nn.Linear(emb_dim, emb_dim),
+        )
+        # (9) 位置编码
+        self.pos_encoder = PositionalEncoding(emb_dim, max_len=seq_len)
+        # (10) 因果自注意力: H⁽¹⁾ = H⁽⁰⁾ + MHA(LN(H⁽⁰⁾))
+        self.causal_attn = CausalSelfAttention(emb_dim, nhead=nhead)
+        # (10) FFN: H⁽²⁾ = H⁽¹⁾ + MLP(LN(H⁽¹⁾))
+        self.ffn_ln = nn.LayerNorm(emb_dim)
+        self.ffn = nn.Sequential(
+            nn.Linear(emb_dim, emb_dim),
+            nn.ELU(),
+            nn.Linear(emb_dim, emb_dim),
+        )
+        # (10) 最终LN: H̄ = LN(H⁽²⁾)
+        self.final_ln = nn.LayerNorm(emb_dim)
+
+    def forward(self, obs_history: torch.Tensor) -> torch.Tensor:
+        """
+        Args:
+            obs_history: (batch, seq_len, obs_dim)
+        Returns:
+            dynamics_embedding: (batch, emb_dim)
+        """
+        # (8) MLP 嵌入
+        tokens = self.mlp(obs_history)  # (batch, seq_len, emb_dim)
+        # (9) 位置编码
+        tokens = self.pos_encoder(tokens)
+        # (10) H⁽¹⁾ = H⁽⁰⁾ + MHA(LN(H⁽⁰⁾))  — CausalSelfAttention 内部已做 Pre-LN + 残差
+        tokens = self.causal_attn(tokens)
+        # (10) H⁽²⁾ = H⁽¹⁾ + MLP(LN(H⁽¹⁾))
+        tokens = tokens + self.ffn(self.ffn_ln(tokens))
+        # (10) H̄ = LN(H⁽²⁾)
+        tokens = self.final_ln(tokens)
+        # (11) 最大池化
+        dynamics_embedding = torch.max(tokens, dim=1)[0]  # (batch, emb_dim)
+        return dynamics_embedding
+
+
+class CommandEncoder(nn.Module):
+    """命令编码器 (Pre-LN, dynamics-conditioned cross-attention)
+    
+    论文公式 (13)-(15):
+        q_t = MLP_dyn(h_t)                                — (13) 动态query
+        Z̃ = MLP_cmd(g) + P_cmd                            — (14) 命令token
+        s⁽¹⁾ = q_t + MHA(LN(q_t), Z̃)                     — (15) 交叉注意力 + 残差
+        s⁽²⁾ = s⁽¹⁾ + MLP(LN(s⁽¹⁾))                      — (15) FFN + 残差
+        u_t = LN(s⁽²⁾)                                    — (15) 最终LN
+    """
+
+    def __init__(
+        self,
+        cmd_dim: int,
+        emb_dim: int = 128,
+        window_len: int = 21,
+        nhead: int = 4,
+        dropout: float = 0.1,
+    ):
+        super().__init__()
+        self.window_len = window_len
+        self.emb_dim = emb_dim
+
+        # (14) 命令 MLP
+        self.cmd_mlp = nn.Sequential(
+            nn.Linear(cmd_dim, emb_dim),
+            nn.ELU(),
+            nn.Linear(emb_dim, emb_dim),
+        )
+        # (14) 位置编码
+        self.pos_encoder = PositionalEncoding(emb_dim, max_len=window_len)
+        # (13) 动态 MLP（将 dynamics embedding 映射为 query）
+        self.dyn_mlp = nn.Sequential(
+            nn.Linear(emb_dim, emb_dim),
+            nn.ELU(),
+            nn.Linear(emb_dim, emb_dim),
+        )
+        # (15) 交叉注意力: s⁽¹⁾ = q + MHA(LN(q), Z̃)
+        self.cross_attn_ln = nn.LayerNorm(emb_dim)
+        self.cross_attn = nn.MultiheadAttention(emb_dim, nhead, dropout=0.0, batch_first=True)
+        # (15) FFN: s⁽²⁾ = s⁽¹⁾ + MLP(LN(s⁽¹⁾))
+        self.ffn_ln = nn.LayerNorm(emb_dim)
+        self.ffn = nn.Sequential(
+            nn.Linear(emb_dim, emb_dim),
+            nn.ELU(),
+            nn.Linear(emb_dim, emb_dim),
+        )
+        # (15) 最终LN: u = LN(s⁽²⁾)
+        self.final_ln = nn.LayerNorm(emb_dim)
+
+    def forward(self, dynamics_embed: torch.Tensor, cmd_window: torch.Tensor) -> torch.Tensor:
+        """
+        Args:
+            dynamics_embed: (batch, emb_dim) — 来自 HistoryEncoder
+            cmd_window: (batch, window_len, cmd_dim)
+        Returns:
+            cmd_embed: (batch, emb_dim)
+        """
+        # (14) 命令嵌入 + 位置编码: Z̃ = MLP_cmd(g) + P_cmd
+        cmd_tokens = self.cmd_mlp(cmd_window)  # (batch, window_len, emb_dim)
+        cmd_tokens = self.pos_encoder(cmd_tokens)
+        
+        # (13) 动态查询向量: q_t = MLP_dyn(h_t)
+        query = self.dyn_mlp(dynamics_embed).unsqueeze(1)  # (batch, 1, emb_dim)
+        
+        # (15) s⁽¹⁾ = q_t + MHA(LN(q_t), Z̃)
+        query_norm = self.cross_attn_ln(query)
+        attn_output, _ = self.cross_attn(query_norm, cmd_tokens, cmd_tokens)
+        s = query + attn_output  # (batch, 1, emb_dim) — 残差连接
+        
+        # (15) s⁽²⁾ = s⁽¹⁾ + MLP(LN(s⁽¹⁾))
+        s = s + self.ffn(self.ffn_ln(s))
+        
+        # (15) u_t = LN(s⁽²⁾)
+        cmd_embed = self.final_ln(s).squeeze(1)  # (batch, emb_dim)
+        
+        return cmd_embed
+
+
+# ==================== Actor-Critic 主模块 ====================
+
+
+class TransformerActorCritic(nn.Module):
+    """基于 Transformer 的 Actor-Critic 网络。
+
+    观测结构（actor obs，按顺序拼接）：
+        1. proprioception_history: (history_length * proprio_dim)  — 本体感受历史
+        2. motion_command_window: (window_len * cmd_per_frame_dim) — 命令窗口
+
+    网络流程：
+        1. HistoryEncoder:  proprio_history → dynamics_embedding
+        2. CommandEncoder:  dynamics_embedding + cmd_window → cmd_embedding
+        3. Actor MLP:       [proprio_current, dynamics_embedding, cmd_embedding] → actions
+        4. Critic MLP:      critic_observations → value  (直接 MLP，无编码器)
+    """
+
+    is_recurrent = False
+
+    def __init__(
+        self,
+        num_actor_obs: int,
+        num_critic_obs: int,
+        num_actions: int,
+        # 观测拆分参数
+        proprio_dim: int = 93,
+        history_length: int = 10,
+        cmd_per_frame_dim: int = 38,
+        cmd_window_len: int = 21,
+        # Transformer 参数
+        emb_dim: int = 128,
+        nhead: int = 4,
+        dropout: float = 0.1,
+        # Actor / Critic MLP 参数
+        actor_hidden_dims: list[int] = [256, 256],
+        critic_hidden_dims: list[int] = [256, 256, 256],
+        activation: str = "elu",
+        # 噪声参数
+        init_noise_std: float = 1.0,
+        noise_std_type: str = "scalar",
+        **kwargs,
+    ):
+        if kwargs:
+            print(
+                "TransformerActorCritic.__init__ got unexpected arguments, which will be ignored: "
+                + str(list(kwargs.keys()))
+            )
+        super().__init__()
+        activation_fn = resolve_nn_activation(activation)
+
+        # ---- 观测拆分配置 ----
+        self.proprio_dim = proprio_dim
+        self.history_length = history_length
+        self.cmd_per_frame_dim = cmd_per_frame_dim
+        self.cmd_window_len = cmd_window_len
+
+        self.proprio_history_dim = history_length * proprio_dim
+        self.cmd_window_flat_dim = cmd_window_len * cmd_per_frame_dim
+        expected_actor_obs = self.proprio_history_dim + self.cmd_window_flat_dim
+        self.other_obs_dim = num_actor_obs - expected_actor_obs
+        if num_actor_obs != expected_actor_obs:
+            print(
+                f"[TransformerActorCritic] WARNING: num_actor_obs={num_actor_obs} != "
+                f"expected={expected_actor_obs} (proprio_history={self.proprio_history_dim} + "
+                f"cmd_window={self.cmd_window_flat_dim} + other_obs={self.other_obs_dim}). Will use num_actor_obs as-is."
+            )
+
+        # ---- 编码器 ----
+        self.history_encoder = HistoryEncoder(
+            obs_dim=proprio_dim,
+            emb_dim=emb_dim,
+            seq_len=history_length,
+            nhead=nhead,
+            dropout=dropout,
+        )
+        self.command_encoder = CommandEncoder(
+            cmd_dim=cmd_per_frame_dim,
+            emb_dim=emb_dim,
+            window_len=cmd_window_len,
+            nhead=nhead,
+            dropout=dropout,
+        )
+
+        # ---- Actor MLP ----
+        # 输入 = 当前帧本体感受 + dynamics embedding + command embedding
+        actor_input_dim = self.other_obs_dim + proprio_dim + emb_dim  # + emb_dim
+        actor_layers = []
+        prev_dim = actor_input_dim
+        for hidden_dim in actor_hidden_dims:
+            actor_layers.append(nn.Linear(prev_dim, hidden_dim))
+            actor_layers.append(activation_fn)
+            prev_dim = hidden_dim
+        actor_layers.append(nn.Linear(prev_dim, num_actions))
+        self.actor = nn.Sequential(*actor_layers)
+
+        # ---- Critic MLP ----
+        critic_layers = []
+        prev_dim = num_critic_obs
+        for hidden_dim in critic_hidden_dims:
+            critic_layers.append(nn.Linear(prev_dim, hidden_dim))
+            critic_layers.append(activation_fn)
+            prev_dim = hidden_dim
+        critic_layers.append(nn.Linear(prev_dim, 1))
+        self.critic = nn.Sequential(*critic_layers)
+
+        print(f"HistoryEncoder: obs_dim={proprio_dim}, emb_dim={emb_dim}, seq_len={history_length}")
+        print(f"CommandEncoder: cmd_dim={cmd_per_frame_dim}, emb_dim={emb_dim}, window_len={cmd_window_len}")
+        print(f"Actor MLP: input_dim={actor_input_dim} → {actor_hidden_dims} → {num_actions}")
+        print(f"Critic MLP: input_dim={num_critic_obs} → {critic_hidden_dims} → 1")
+
+        # ---- 动作噪声 ----
+        self.noise_std_type = noise_std_type
+        if self.noise_std_type == "scalar":
+            self.std = nn.Parameter(init_noise_std * torch.ones(num_actions))
+        elif self.noise_std_type == "log":
+            self.log_std = nn.Parameter(torch.log(init_noise_std * torch.ones(num_actions)))
+        else:
+            raise ValueError(f"Unknown noise_std_type: {self.noise_std_type}")
+
+        self.distribution: Normal | None = None
+        Normal.set_default_validate_args(False)
+
+    # ---- 观测拆分 ----
+
+    def _split_obs(self, observations: torch.Tensor):
+        """将展平的 actor 观测拆分为本体感受历史和命令窗口。
+
+        Args:
+            observations: (batch, num_actor_obs)
+
+        Returns:
+            proprio_history: (batch, history_length, proprio_dim)
+            proprio_current: (batch, proprio_dim) — 历史中最新的一帧
+            cmd_window: (batch, cmd_window_len, cmd_per_frame_dim)
+        """
+        idx = 0
+        # 本体感受历史
+        proprio_flat = observations[:, idx : idx + self.proprio_history_dim]
+        proprio_history = proprio_flat.view(-1, self.history_length, self.proprio_dim)
+        idx += self.proprio_history_dim
+
+        # 命令窗口
+        cmd_flat = observations[:, idx : idx + self.cmd_window_flat_dim]
+        cmd_window = cmd_flat.view(-1, self.cmd_window_len, self.cmd_per_frame_dim)
+        idx += self.cmd_window_flat_dim
+
+        # other obs
+        other_obs = observations[:, idx :]
+
+        # 当前帧本体感受 = 历史中最新的一帧（最后一帧）
+        proprio_current = proprio_history[:, -1, :]
+
+        return proprio_history, proprio_current, cmd_window, other_obs
+
+    # ---- 前向推理 ----
+
+    def _compute_actor_input(self, observations: torch.Tensor) -> torch.Tensor:
+        """编码观测 → 拼接 actor 输入。"""
+        proprio_history, proprio_current, cmd_window, other_obs = self._split_obs(observations)
+
+        # 1. 历史编码
+        dynamics_embed = self.history_encoder(proprio_history)  # (batch, emb_dim)
+        # 2. 命令编码
+        cmd_embed = self.command_encoder(dynamics_embed, cmd_window)  # (batch, emb_dim)
+        # 3. 拼接
+        # actor_input = torch.cat([proprio_current, dynamics_embed, cmd_embed], dim=-1)
+        actor_input = torch.cat([proprio_current, cmd_embed, other_obs], dim=-1)
+        return actor_input
+
+    # ---- 标准接口 ----
+
+    def reset(self, dones=None):
+        pass
+
+    def forward(self):
+        raise NotImplementedError
+
+    @property
+    def action_mean(self):
+        return self.distribution.mean
+
+    @property
+    def action_std(self):
+        return self.distribution.stddev
+
+    @property
+    def entropy(self):
+        return self.distribution.entropy().sum(dim=-1)
+
+    def update_distribution(self, observations: torch.Tensor):
+        mean = self.actor(self._compute_actor_input(observations))
+        if self.noise_std_type == "scalar":
+            std = self.std.expand_as(mean)
+        elif self.noise_std_type == "log":
+            std = torch.exp(self.log_std).expand_as(mean)
+        else:
+            raise ValueError(f"Unknown noise_std_type: {self.noise_std_type}")
+        self.distribution = Normal(mean, std)
+
+    def act(self, observations: torch.Tensor, **kwargs) -> torch.Tensor:
+        self.update_distribution(observations)
+        return self.distribution.sample()
+
+    def get_actions_log_prob(self, actions: torch.Tensor) -> torch.Tensor:
+        return self.distribution.log_prob(actions).sum(dim=-1)
+
+    def act_inference(self, observations: torch.Tensor) -> torch.Tensor:
+        return self.actor(self._compute_actor_input(observations))
+
+    def evaluate(self, critic_observations: torch.Tensor, **kwargs) -> torch.Tensor:
+        return self.critic(critic_observations)
+
+    def load_state_dict(self, state_dict, strict=True):
+        super().load_state_dict(state_dict, strict=strict)
+        return True
+

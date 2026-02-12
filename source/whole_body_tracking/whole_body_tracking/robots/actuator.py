@@ -67,6 +67,13 @@ class SmoothIdealPDActuator(IdealPDActuator):
         # apply delay based on the delay the model for all the setpoints
         self.init_pos[self.reset_indices] = joint_pos[self.reset_indices]
         self.reset_indices[:] = False
+        noise = math_utils.sample_uniform(
+            lower=self.cfg.noise_range[0],
+            upper=self.cfg.noise_range[1],
+            size=(self._num_envs, self.num_joints),
+            device=self._device,
+        )
+        control_action.joint_positions = control_action.joint_positions + noise
         control_action.joint_positions = control_action.joint_positions * self.delay_alpha + self.init_pos * (1 - self.delay_alpha)
         self.init_pos = control_action.joint_positions
 
@@ -99,6 +106,9 @@ class SmoothIdealPDActuatorCfg(IdealPDActuatorCfg):
 
     control_period: float = 0.001
     """Control period in seconds. Defaults to 0.001."""
+
+    noise_range: tuple[float, float] = (0.0, 0.0)
+    """Noise range for the actuator command. Defaults to 0.0."""
 
 
 class DelayedImplicitActuator(ImplicitActuator):

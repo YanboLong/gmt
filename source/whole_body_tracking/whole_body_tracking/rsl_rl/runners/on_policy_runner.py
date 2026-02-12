@@ -20,6 +20,7 @@ from whole_body_tracking.rsl_rl.modules import (
     EmpiricalNormalization,
     StudentTeacher,
     StudentTeacherRecurrent,
+    TransformerActorCritic,
 )
 from whole_body_tracking.rsl_rl.utils import store_code_state
 

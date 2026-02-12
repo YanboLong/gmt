@@ -3,6 +3,7 @@ from __future__ import annotations
 import torch
 from typing import TYPE_CHECKING
 
+from isaaclab.utils.buffers import CircularBuffer, DelayBuffer
 from isaaclab.assets.articulation.articulation import math_utils
 from isaaclab.utils.math import (
     matrix_from_quat,
@@ -13,10 +14,50 @@ from isaaclab.utils.math import (
     yaw_quat,
 )
 
+# 导入必要的函数（这些函数来自 isaaclab.envs.mdp）
+from isaaclab.envs.mdp import (
+    generated_commands,
+    base_ang_vel,
+    projected_gravity,
+    joint_pos_rel,
+    joint_vel_rel,
+    last_action,
+)
+
 from whole_body_tracking.tasks.tracking.mdp.commands import MotionCommand
 
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv
+
+
+# 全局buffer字典，key为env的唯一标识
+_proprioception_buffers: dict[int, CircularBuffer] = {}
+
+
+def _get_or_create_buffer(env: ManagerBasedEnv, history_length: int = 10) -> CircularBuffer:
+    """获取或创建环境对应的历史buffer。
+    
+    Args:
+        env: 环境管理器
+        feature_dim: 拼接后的特征维度
+        history_length: 历史长度
+        
+    Returns:
+        CircularBuffer对象
+    """
+    # 使用环境的id作为key
+    env_id = id(env)
+    
+    if env_id not in _proprioception_buffers:
+        # CircularBuffer 的构造函数参数可能不同，根据实际API调整
+        # 常见形式: CircularBuffer(buffer_size, num_envs, feature_dim, device)
+        _proprioception_buffers[env_id] = CircularBuffer(
+            max_len=history_length,
+            batch_size=env.num_envs,
+            device=env.device,
+        )
+    
+    return _proprioception_buffers[env_id]
 
 
 def robot_anchor_ori_w(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
@@ -225,3 +266,114 @@ def motion_anchor_pose_b_future(env: ManagerBasedEnv, command_name: str, num_fut
     
     # 展平输出
     return pose_combined.reshape(env.num_envs, -1)  # (num_envs, num_frames * 9)
+
+def proprioception_observations(env: ManagerBasedEnv, command_name: str, history_length: int = 10,) -> torch.Tensor:
+    """获取本体感受观测信息。
+    
+    Args:
+        env: 环境管理器
+        
+    Returns:
+        本体感受观测信息，形状为 (num_envs, feature_dim)
+    """
+    # 获取当前帧的本体感受信息，并添加噪声
+    command: MotionCommand = env.command_manager.get_term(command_name)
+    # 计算 anchor body 的重力投影（在 anchor body 坐标系中）
+    # 获取重力向量（世界坐标系）
+    robot_asset = env.scene["robot"]
+    gravity_vec_w = robot_asset.data.GRAVITY_VEC_W  # (num_envs, 3)
+    # 将重力向量从世界坐标系转换到 anchor body 坐标系
+    anchor_quat_w = command.robot_anchor_quat_w  # (num_envs, 4)
+    ahchor_euler = torch.stack(math_utils.euler_xyz_from_quat(anchor_quat_w), dim=-1)
+    ahchor_euler = ahchor_euler + torch.empty_like(ahchor_euler).uniform_(-0.03, 0.03)
+    
+    base_ang = base_ang_vel(env)
+    base_ang = base_ang + torch.empty_like(base_ang).uniform_(-0.2, 0.2)
+    
+    joint_pos = joint_pos_rel(env)
+    joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
+    
+    joint_vel = joint_vel_rel(env)
+    joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
+    
+    last_act = last_action(env)
+    
+    # 拼接所有本体感受特征
+    proprioception_features = torch.cat([ahchor_euler, base_ang, joint_pos, joint_vel, last_act], dim=-1)
+    
+    # 获取或创建历史buffer
+    proprioception_buffer = _get_or_create_buffer(env, history_length=history_length)
+    
+    # 检测刚重置的环境（episode_length_buf == 0 表示刚重置）
+    reset_env_ids = (env.episode_length_buf == 0).nonzero(as_tuple=False).squeeze(-1)
+    if reset_env_ids.numel() > 0:
+        proprioception_buffer.reset(reset_env_ids)
+    
+    # 更新buffer：添加当前帧的特征
+    proprioception_buffer.append(proprioception_features)
+        
+    proprioception_history = proprioception_buffer.buffer.reshape(env.num_envs, -1)  # 展平: (num_envs, history_length * feature_dim)
+    return proprioception_history
+
+def motion_command_observations(
+    env: ManagerBasedEnv, 
+    command_name: str = "motion", 
+    num_past: int = 10, 
+    num_future: int = 10) -> torch.Tensor:
+    command: MotionCommand = env.command_manager.get_term(command_name)
+
+    data = command.get_window_frames_batch(["body_quat_w", "joint_pos", "joint_vel"], num_past, num_future)
+    
+    anchor_quat_w = data["body_quat_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 4)
+    
+    # 计算 anchor body 的重力投影（在 anchor body 坐标系中）
+    # 将重力向量从世界坐标系转换到 anchor body 坐标系（对每一帧）
+    anchor_quat_w_flat = anchor_quat_w.reshape(-1, 4)  # (num_envs * num_frames, 4)
+    ahchor_euler_flat = torch.stack(math_utils.euler_xyz_from_quat(anchor_quat_w_flat), dim=-1)  # (num_envs * num_frames, 3)
+    anchor_euler = ahchor_euler_flat.reshape(env.num_envs, -1, 3)  # (num_envs, num_frames, 3)
+    joint_pos = data["joint_pos"]
+    joint_vel = data["joint_vel"]
+    command = torch.cat([anchor_euler, joint_pos, joint_vel], dim=-1)
+
+    return command.reshape(env.num_envs, -1)
+
+def command_observations(
+    env: ManagerBasedEnv,
+    command_name: str = "motion",
+    num_future: int = 10,
+) -> torch.Tensor:
+    """组合所有 actor 观测项的构建函数，包含本体感受历史信息。
+    
+    该函数组合了以下观测项（按顺序）：
+    1. command: 生成的命令
+    2. command_future_joint_pos: 未来N帧的关节位置命令
+    3. motion_anchor_quat_b_future: 未来N帧的 motion anchor 姿态（相对于当前帧）
+    4. motion_anchor_pos_b: motion anchor 位置（相对于 robot anchor）
+    5. motion_anchor_ori_b: motion anchor 姿态（相对于 robot anchor）
+    
+    Args:
+        env: 环境管理器
+        command_name: 命令名称，默认为 "motion"
+        num_future: 未来帧数量，默认为 10
+        history_length: 历史长度（帧数），默认为 10
+        
+    Returns:
+        拼接后的观测张量，形状为 (num_envs, obs_dim)
+    """
+    # 收集所有观测项
+    obs_list = []
+    
+    # 1. command
+    obs_list.append(generated_commands(env, command_name=command_name))
+    
+    # 2. command_future_joint_pos
+    obs_list.append(command_future_joint_pos(env, command_name=command_name, num_future=num_future))
+    
+    # 3. motion_anchor_quat_b_future
+    obs_list.append(motion_anchor_quat_b_future(env, command_name=command_name, num_future=num_future))
+       
+    # 4. motion_anchor_ori_b
+    obs_list.append(motion_anchor_ori_b(env, command_name=command_name))
+            
+    # 拼接所有观测项
+    return torch.cat(obs_list, dim=-1)

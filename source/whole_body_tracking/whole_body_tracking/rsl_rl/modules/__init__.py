@@ -8,6 +8,7 @@
 from .actor_critic import ActorCritic
 from .actor_critic_recurrent import ActorCriticRecurrent
 from .dh_actor_critic import DHActorCritic
+from .transformer_actor_critic import TransformerActorCritic
 from .normalizer import EmpiricalNormalization, Normalizer
 from .rnd import RandomNetworkDistillation
 from .student_teacher import StudentTeacher
@@ -17,6 +18,7 @@ __all__ = [
     "ActorCritic",
     "ActorCriticRecurrent",
     "DHActorCritic",
+    "TransformerActorCritic",
     "EmpiricalNormalization",
     "Normalizer",
     "RandomNetworkDistillation",

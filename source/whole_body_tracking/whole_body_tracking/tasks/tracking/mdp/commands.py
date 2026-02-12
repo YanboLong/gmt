@@ -181,7 +181,7 @@ class MotionCommand(CommandTerm):
 
     @property
     def command(self) -> torch.Tensor:  # TODO Consider again if this is the best observation
-        return torch.cat([self.joint_pos, self.joint_vel], dim=1)
+        return torch.cat([self.body_lin_vel_w[:, self.motion_anchor_body_index], self.body_ang_vel_w[:, self.motion_anchor_body_index], self.joint_pos, self.joint_vel], dim=1)
 
     def _get_future_indices(self, num_future: int) -> torch.Tensor:
         """计算未来帧的全局索引，供多属性复用。"""
@@ -211,6 +211,61 @@ class MotionCommand(CommandTerm):
         """批量获取多个属性的未来帧，共享索引计算。"""
         indices = self._get_future_indices(num_future)
         return {attr: self.get_future_frames(attr, num_future, indices) for attr in attrs}
+
+    def _get_window_indices(self, num_past: int, num_future: int) -> torch.Tensor:
+        """计算前N帧 + 当前帧 + 后N帧的全局索引。
+        
+        返回索引顺序：[t-num_past, ..., t-1, t, t+1, ..., t+num_future]
+        
+        Args:
+            num_past: 过去帧数量
+            num_future: 未来帧数量
+            
+        Returns:
+            全局索引张量，形状为 (num_envs, num_past + 1 + num_future)
+        """
+        lengths = self.motion_lengths[self.motion_indices]
+        # 过去帧偏移: [-num_past, ..., -1]，当前帧: [0]，未来帧: [1, ..., num_future]
+        offsets = torch.arange(-num_past, num_future + 1, device=self.device)  # (-num_past, ..., 0, ..., num_future)
+        # 计算局部时间步，clamp到[0, length-1]
+        t = torch.clamp(self.time_steps[:, None] + offsets, min=0)
+        t = torch.minimum(t, lengths[:, None] - 1)
+        return self.motion_offsets[self.motion_indices][:, None] + t  # (num_envs, num_past + 1 + num_future)
+
+    def get_window_frames(self, attr: str, num_past: int = 4, num_future: int = 4, indices: torch.Tensor | None = None) -> torch.Tensor:
+        """获取前N帧 + 当前帧 + 后N帧的数据。
+        
+        Args:
+            attr: motion 张量属性名
+            num_past: 过去帧数量
+            num_future: 未来帧数量
+            indices: 预计算的索引，可复用避免重复计算
+            
+        Returns:
+            形状为 (num_envs, num_past + 1 + num_future, *feature_shape) 的张量
+        """
+        if indices is None:
+            indices = self._get_window_indices(num_past, num_future)
+        num_frames = indices.shape[1]
+        tensor = self.motion_tensors[attr]
+        frames = tensor[indices.view(-1)].view(self.num_envs, num_frames, *tensor.shape[1:])
+        if attr == "body_pos_w":
+            frames = frames + self._env.scene.env_origins[:, None, None, :]
+        return frames
+
+    def get_window_frames_batch(self, attrs: list[str], num_past: int = 4, num_future: int = 4) -> dict[str, torch.Tensor]:
+        """批量获取多个属性的窗口帧（前N + 当前 + 后N），共享索引计算。
+        
+        Args:
+            attrs: motion 张量属性名列表
+            num_past: 过去帧数量
+            num_future: 未来帧数量
+            
+        Returns:
+            字典，key为属性名，value为形状 (num_envs, num_past + 1 + num_future, *feature_shape) 的张量
+        """
+        indices = self._get_window_indices(num_past, num_future)
+        return {attr: self.get_window_frames(attr, num_past, num_future, indices) for attr in attrs}
 
     @property
     def joint_pos(self) -> torch.Tensor:

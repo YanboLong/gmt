@@ -17,7 +17,11 @@ def export_policy_as_jit(policy: object, normalizer: object | None, path: str, f
         path: The path to the saving directory.
         filename: The name of exported JIT file. Defaults to "policy.pt".
     """
-    policy_exporter = _TorchPolicyExporter(policy, normalizer)
+    # 检测是否为 Transformer 架构
+    if hasattr(policy, "history_encoder") and hasattr(policy, "command_encoder"):
+        policy_exporter = _TorchPolicyExporterTransformer(policy, normalizer)
+    else:
+        policy_exporter = _TorchPolicyExporter(policy, normalizer)
     policy_exporter.export(path, filename)
 
 
@@ -35,13 +39,15 @@ def export_policy_as_onnx(
     """
     if not os.path.exists(path):
         os.makedirs(path, exist_ok=True)
-    if hasattr(policy, "long_history") or hasattr(policy, "long_history_mixer"):
+    # 检测是否为 Transformer 架构
+    if hasattr(policy, "history_encoder") and hasattr(policy, "command_encoder"):
+        policy_exporter = _OnnxPolicyExporterTransformer(policy, normalizer, verbose)
+    elif hasattr(policy, "long_history") or hasattr(policy, "long_history_mixer"):
         policy_exporter = _OnnxPolicyExporterDh(policy, normalizer, verbose)
     elif hasattr(policy, "vae"):
         policy_exporter = _OnnxPolicyExporterDWAQ(policy, normalizer, verbose)
     else:
         policy_exporter = _OnnxPolicyExporter(policy, normalizer, verbose)
-    #policy_exporter = _OnnxPolicyExporter(policy, normalizer, verbose)
     policy_exporter.export(path, filename)
 
 
@@ -98,6 +104,74 @@ class _TorchPolicyExporter(torch.nn.Module):
     def reset_memory(self):
         self.hidden_state[:] = 0.0
         self.cell_state[:] = 0.0
+
+    def export(self, path, filename):
+        os.makedirs(path, exist_ok=True)
+        path = os.path.join(path, filename)
+        self.to("cpu")
+        traced_script_module = torch.jit.script(self)
+        traced_script_module.save(path)
+
+
+class _TorchPolicyExporterTransformer(torch.nn.Module):
+    """Exporter of Transformer-based actor-critic into JIT file."""
+
+    def __init__(self, policy, normalizer=None):
+        super().__init__()
+        # 复制 Transformer 编码器和 actor
+        self.history_encoder = copy.deepcopy(policy.history_encoder)
+        self.command_encoder = copy.deepcopy(policy.command_encoder)
+        self.actor = copy.deepcopy(policy.actor)
+        
+        # 保存观测拆分参数
+        self.proprio_dim = policy.proprio_dim
+        self.history_length = policy.history_length
+        self.cmd_per_frame_dim = policy.cmd_per_frame_dim
+        self.cmd_window_len = policy.cmd_window_len
+        
+        self.proprio_history_dim = self.history_length * self.proprio_dim
+        self.cmd_window_flat_dim = self.cmd_window_len * self.cmd_per_frame_dim
+        
+        # 复制 normalizer
+        if normalizer:
+            self.normalizer = copy.deepcopy(normalizer)
+        else:
+            self.normalizer = torch.nn.Identity()
+
+    def _split_obs(self, observations: torch.Tensor):
+        """将展平的 actor 观测拆分为本体感受历史和命令窗口。"""
+        idx = 0
+        # 本体感受历史
+        proprio_flat = observations[:, idx : idx + self.proprio_history_dim]
+        proprio_history = proprio_flat.view(-1, self.history_length, self.proprio_dim)
+        idx += self.proprio_history_dim
+        
+        # 命令窗口
+        cmd_flat = observations[:, idx : idx + self.cmd_window_flat_dim]
+        cmd_window = cmd_flat.view(-1, self.cmd_window_len, self.cmd_per_frame_dim)
+        
+        # 当前帧本体感受 = 历史中最新的一帧（最后一帧）
+        proprio_current = proprio_history[:, -1, :]
+        
+        return proprio_history, proprio_current, cmd_window
+
+    def forward(self, x):
+        """前向推理：normalize → split → encode → actor"""
+        x = self.normalizer(x)
+        proprio_history, proprio_current, cmd_window = self._split_obs(x)
+        
+        # 编码
+        dynamics_embed = self.history_encoder(proprio_history)
+        cmd_embed = self.command_encoder(dynamics_embed, cmd_window)
+        
+        # 拼接并输入 actor
+        actor_input = torch.cat([proprio_current, dynamics_embed, cmd_embed], dim=-1)
+        return self.actor(actor_input)
+
+    @torch.jit.export
+    def reset(self):
+        """重置函数（Transformer 不需要状态重置）"""
+        pass
 
     def export(self, path, filename):
         os.makedirs(path, exist_ok=True)
@@ -282,6 +356,86 @@ class _OnnxPolicyExporterDh(torch.nn.Module):
             verbose=self.verbose,
             input_names=["obs"],
             output_names=["actions", "es_state"],
+            dynamic_axes={},
+        )
+
+
+class _OnnxPolicyExporterTransformer(torch.nn.Module):
+    """Exporter of Transformer-based actor-critic into ONNX file."""
+
+    def __init__(self, policy, normalizer=None, verbose=False):
+        super().__init__()
+        self.verbose = verbose
+        
+        # 复制 Transformer 编码器和 actor
+        self.history_encoder = copy.deepcopy(policy.history_encoder)
+        self.command_encoder = copy.deepcopy(policy.command_encoder)
+        self.actor = copy.deepcopy(policy.actor)
+        
+        # 保存观测拆分参数
+        self.proprio_dim = policy.proprio_dim
+        self.history_length = policy.history_length
+        self.cmd_per_frame_dim = policy.cmd_per_frame_dim
+        self.cmd_window_len = policy.cmd_window_len
+        self.other_obs_dim = policy.other_obs_dim
+        self.proprio_history_dim = self.history_length * self.proprio_dim
+        self.cmd_window_flat_dim = self.cmd_window_len * self.cmd_per_frame_dim
+        
+        # 复制 normalizer
+        if normalizer:
+            self.normalizer = copy.deepcopy(normalizer)
+        else:
+            self.normalizer = torch.nn.Identity()
+
+    def _split_obs(self, observations: torch.Tensor):
+        """将展平的 actor 观测拆分为本体感受历史和命令窗口。"""
+        idx = 0
+        # 本体感受历史
+        proprio_flat = observations[:, idx : idx + self.proprio_history_dim]
+        proprio_history = proprio_flat.view(-1, self.history_length, self.proprio_dim)
+        idx += self.proprio_history_dim
+        
+        # 命令窗口
+        cmd_flat = observations[:, idx : idx + self.cmd_window_flat_dim]
+        cmd_window = cmd_flat.view(-1, self.cmd_window_len, self.cmd_per_frame_dim)
+        idx += self.cmd_window_flat_dim
+        
+        # other obs
+        other_obs = observations[:, idx :]
+        
+        # 当前帧本体感受 = 历史中最新的一帧（最后一帧）
+        proprio_current = proprio_history[:, -1, :]
+        
+        return proprio_history, proprio_current, cmd_window, other_obs
+
+    def forward(self, x):
+        """前向推理：normalize → split → encode → actor"""
+        x = self.normalizer(x)
+        proprio_history, proprio_current, cmd_window, other_obs = self._split_obs(x)
+        
+        # 编码
+        dynamics_embed = self.history_encoder(proprio_history)
+        cmd_embed = self.command_encoder(dynamics_embed, cmd_window)
+        
+        # 拼接并输入 actor
+        actor_input = torch.cat([proprio_current, cmd_embed, other_obs], dim=-1)
+        return self.actor(actor_input)
+
+    def export(self, path, filename):
+        self.to("cpu")
+        # 计算输入维度：proprio_history + cmd_window
+        input_features = self.proprio_history_dim + self.cmd_window_flat_dim + self.other_obs_dim
+        obs = torch.zeros(1, input_features)
+        
+        torch.onnx.export(
+            self,
+            obs,
+            os.path.join(path, filename),
+            export_params=True,
+            opset_version=14,
+            verbose=self.verbose,
+            input_names=["obs"],
+            output_names=["actions"],
             dynamic_axes={},
         )
             

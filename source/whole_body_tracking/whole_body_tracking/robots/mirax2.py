@@ -86,6 +86,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
             min_delay_sec=0.001,
             max_delay_sec=0.005,
             control_period=0.005,
+            noise_range=(-0.02, 0.02),
         ),
         "feet": SmoothIdealPDActuatorCfg(
             joint_names_expr=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
@@ -97,6 +98,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
             min_delay_sec=0.001,
             max_delay_sec=0.005,
             control_period=0.005,
+            noise_range=(-0.04, 0.04),
         ),
         "waist": SmoothIdealPDActuatorCfg(
             joint_names_expr=[
@@ -112,6 +114,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
             min_delay_sec=0.001,
             max_delay_sec=0.005,
             control_period=0.005,
+            noise_range=(-0.04, 0.04),
         ),
         "arms": SmoothIdealPDActuatorCfg(
             joint_names_expr=[
@@ -129,6 +132,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
             min_delay_sec=0.001,
             max_delay_sec=0.005,
             control_period=0.005,
+            noise_range=(-0.02, 0.02),
         ),
         "head": SmoothIdealPDActuatorCfg(
             joint_names_expr=[
@@ -143,6 +147,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
             min_delay_sec=0.001,
             max_delay_sec=0.005,
             control_period=0.005,
+            noise_range=(-0.02, 0.02),
         ),
     },
 )

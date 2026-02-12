@@ -1,6 +1,8 @@
 from isaaclab.utils import configclass
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlPpoActorCriticCfg, RslRlPpoAlgorithmCfg
 
+from whole_body_tracking.rsl_rl.rl_cfg import RslRlPpoTransformerActorCriticCfg
+
 
 @configclass
 class MIRAX2FlatPPORunnerCfg(RslRlOnPolicyRunnerCfg):
@@ -9,11 +11,19 @@ class MIRAX2FlatPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     save_interval = 500
     experiment_name = "MIRAX2_flat"
     empirical_normalization = True
-    policy = RslRlPpoActorCriticCfg(
+    policy = RslRlPpoTransformerActorCriticCfg(
         init_noise_std=1.0,
-        actor_hidden_dims=[512, 256, 128],
+        actor_hidden_dims=[256, 256],
         critic_hidden_dims=[512, 256, 128],
         activation="elu",
+        # Transformer 参数
+        proprio_dim=87,             # 本体感受单帧维度：projected_gravity(3)+ang_vel(3)+joint_pos(N)+joint_vel(N)+action(N)
+        history_length=6,          # 历史帧数
+        cmd_per_frame_dim=57,       # 命令每帧维度：projected_gravity(3)+joint_pos(N)+joint_vel(N)
+        cmd_window_len=16,          # 命令窗口 = 5(past) + 1(current) + 10(future)
+        emb_dim=128,
+        nhead=4,
+        dropout=0.1,
     )
     algorithm = RslRlPpoAlgorithmCfg(
         value_loss_coef=1.0,

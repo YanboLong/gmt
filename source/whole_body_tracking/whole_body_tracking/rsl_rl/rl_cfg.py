@@ -43,6 +43,35 @@ class RslRlPpoActorCriticCfg:
 
 
 @configclass
+class RslRlPpoTransformerActorCriticCfg(RslRlPpoActorCriticCfg):
+    """Configuration for the Transformer-based actor-critic networks."""
+
+    class_name: str = "TransformerActorCritic"
+    """The policy class name."""
+
+    proprio_dim: int = MISSING
+    """本体感受特征维度（单帧）。"""
+
+    history_length: int = 10
+    """本体感受历史帧数。"""
+
+    cmd_per_frame_dim: int = MISSING
+    """命令窗口中每帧的特征维度。"""
+
+    cmd_window_len: int = 21
+    """命令窗口长度（num_past + 1 + num_future）。"""
+
+    emb_dim: int = 128
+    """Transformer embedding 维度。"""
+
+    nhead: int = 4
+    """注意力头数。"""
+
+    dropout: float = 0.1
+    """Dropout 比率。"""
+
+
+@configclass
 class RslRlPpoActorCriticRecurrentCfg(RslRlPpoActorCriticCfg):
     """Configuration for the PPO actor-critic networks with recurrent layers."""
 
