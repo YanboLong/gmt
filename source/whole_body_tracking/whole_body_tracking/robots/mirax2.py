@@ -59,10 +59,10 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint",
             ],
             effort_limit_sim={
-                ".*_hip_pitch_joint": 110.0,
-                ".*_hip_roll_joint": 110.0,
+                ".*_hip_pitch_joint": 120.0,
+                ".*_hip_roll_joint": 120.0,
                 ".*_hip_yaw_joint": 60.0,
-                ".*_knee_joint": 110.0,
+                ".*_knee_joint": 120.0,
             },
             velocity_limit_sim={
                 ".*_hip_pitch_joint": 12.0,
@@ -71,8 +71,8 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint": 12.0,
             },
             stiffness={
-                ".*_hip_pitch_joint": 100,
-                ".*_hip_roll_joint": 100,
+                ".*_hip_pitch_joint": 120,
+                ".*_hip_roll_joint": 120,
                 ".*_hip_yaw_joint": 60,
                 ".*_knee_joint": 120,
             },
@@ -80,25 +80,25 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 ".*_hip_pitch_joint": 10,
                 ".*_hip_roll_joint": 10,
                 ".*_hip_yaw_joint": 6,
-                ".*_knee_joint": 12,
+                ".*_knee_joint": 10,
             },
             armature=0.03,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
             control_period=0.005,
-            noise_range=(-0.02, 0.02),
+            noise_range=(-0.01, 0.01),
         ),
         "feet": SmoothIdealPDActuatorCfg(
             joint_names_expr=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
-            effort_limit_sim=60.0,
+            effort_limit_sim=80.0,
             velocity_limit_sim=8.0,
-            stiffness=20,
+            stiffness=30,
             damping=2,
             armature=0.03,   
             min_delay_sec=0.001,
             max_delay_sec=0.005,
             control_period=0.005,
-            noise_range=(-0.04, 0.04),
+            noise_range=(-0.02, 0.02),
         ),
         "waist": SmoothIdealPDActuatorCfg(
             joint_names_expr=[
@@ -106,7 +106,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 "waist_roll_joint",
                 "torso_pitch_joint"
             ],
-            effort_limit_sim=60,
+            effort_limit_sim=80,
             velocity_limit_sim=10.0,
             stiffness=60,
             damping=6,
@@ -114,7 +114,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
             min_delay_sec=0.001,
             max_delay_sec=0.005,
             control_period=0.005,
-            noise_range=(-0.04, 0.04),
+            noise_range=(-0.02, 0.02),
         ),
         "arms": SmoothIdealPDActuatorCfg(
             joint_names_expr=[
@@ -132,7 +132,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
             min_delay_sec=0.001,
             max_delay_sec=0.005,
             control_period=0.005,
-            noise_range=(-0.02, 0.02),
+            noise_range=(-0.01, 0.01),
         ),
         "head": SmoothIdealPDActuatorCfg(
             joint_names_expr=[
@@ -141,13 +141,13 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
             ],
             effort_limit_sim=20,
             velocity_limit_sim=12.0,
-            stiffness=5.0,
+            stiffness=10.0,
             damping=1.0,
             armature=0.03,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
             control_period=0.005,
-            noise_range=(-0.02, 0.02),
+            noise_range=(-0.01, 0.01),
         ),
     },
 )
@@ -163,4 +163,4 @@ for a in MIRAX2_CYLINDER_CFG.actuators.values():
         s = {n: s for n in names}
     for n in names:
         if n in e and n in s and s[n]:
-            MIRAX2_ACTION_SCALE[n] = 0.25 * e[n] / s[n]
+            MIRAX2_ACTION_SCALE[n] = 0.5 #0.5 * e[n] / s[n]

@@ -85,7 +85,7 @@ class CommandsCfg:
     motion = mdp.MotionCommandCfg(
         asset_name="robot",
         resampling_time_range=(1.0e9, 1.0e9),
-        debug_vis=False,
+        debug_vis=True,
         pose_range={
             "x": (-0.05, 0.05),
             "y": (-0.05, 0.05),
@@ -132,17 +132,17 @@ class ObservationsCfg:
 
         proprioception_obs = ObsTerm(
             func=mdp.proprioception_observations, 
-            params={"command_name": "motion","history_length": 6}
+            params={"command_name": "motion","history_length": 10}
         )
 
         command_obs = ObsTerm(
             func=mdp.motion_command_observations,
-            params={"command_name": "motion", "num_past": 5, "num_future": 10}
+            params={"command_name": "motion", "num_past": 0, "num_future": 9}
         )
 
-        motion_anchor_ori_b = ObsTerm(
-            func=mdp.motion_anchor_ori_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.05, n_max=0.05)
-        )
+        # motion_anchor_ori_b = ObsTerm(
+        #     func=mdp.motion_anchor_ori_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.05, n_max=0.05)
+        # )
 
         def __post_init__(self):
             self.enable_corruption = True
@@ -150,11 +150,12 @@ class ObservationsCfg:
 
     @configclass
     class PrivilegedCfg(ObsGroup):
-        command = ObsTerm(func=mdp.generated_commands, params={"command_name": "motion"})
-        command_future_joint_pos = ObsTerm(func=mdp.command_future_joint_pos, params={"command_name": "motion", "num_future": 15})
-        motion_anchor_pose_b_future = ObsTerm(func=mdp.motion_anchor_pose_b_future, params={"command_name": "motion", "num_future": 15})
-        motion_anchor_pos_b = ObsTerm(func=mdp.motion_anchor_pos_b, params={"command_name": "motion"})
-        motion_anchor_ori_b = ObsTerm(func=mdp.motion_anchor_ori_b, params={"command_name": "motion"})
+        command_obs = ObsTerm(
+            func=mdp.motion_command_observations,
+            params={"command_name": "motion", "num_past": 0, "num_future": 1}
+        )
+        motion_anchor_pos_b = ObsTerm(func=mdp.motion_anchor_pos_b, params={"command_name": "motion"}, scale=2, history_length=2)
+        motion_anchor_ori_b = ObsTerm(func=mdp.motion_anchor_ori_b, params={"command_name": "motion"}, history_length=2)
         body_pos = ObsTerm(func=mdp.robot_body_pos_b, params={"command_name": "motion"})
         body_ori = ObsTerm(func=mdp.robot_body_ori_b, params={"command_name": "motion"})
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
@@ -179,10 +180,10 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
-            "static_friction_range": (0.3, 1.6),
+            "static_friction_range": (0.6, 1.4),
             "dynamic_friction_range": (0.3, 1.2),
-            "restitution_range": (0.0, 0.5),
-            "num_buckets": 64,
+            "restitution_range": (0.0, 0.1),
+            "num_buckets": 256,
         },
     )
 
@@ -267,7 +268,7 @@ class RewardsCfg:
 
     motion_global_anchor_pos = RewTerm(
         func=mdp.motion_global_anchor_position_error_exp,
-        weight=1.5,
+        weight=2.0,
         params={"command_name": "motion", "std": 0.3},
     )
     motion_global_anchor_ori = RewTerm(
@@ -275,6 +276,7 @@ class RewardsCfg:
         weight=0.5,
         params={"command_name": "motion", "std": 0.4},
     )
+
     motion_body_pos = RewTerm(
         func=mdp.motion_relative_body_position_error_exp,
         weight=1.0,
@@ -294,27 +296,42 @@ class RewardsCfg:
         weight=1.0,
         params={"command_name": "motion", "std": 0.4},
     )
+
+    # motion_global_body_pos = RewTerm(
+    #     func=mdp.motion_global_body_position_error_exp,
+    #     weight=1.0,
+    #     params={"command_name": "motion", "std": 0.3},
+    # )
+
+    # motion_global_body_ori = RewTerm(
+    #     func=mdp.motion_global_body_orientation_error_exp,
+    #     weight=1.0,
+    #     params={"command_name": "motion", "std": 0.3},
+    # )
+
     motion_body_lin_vel = RewTerm(
         func=mdp.motion_global_body_linear_velocity_error_exp,
         weight=1.0,
         params={"command_name": "motion", "std": 1.0},
     )
+    
     motion_body_ang_vel = RewTerm(
         func=mdp.motion_global_body_angular_velocity_error_exp,
         weight=1.0,
         params={"command_name": "motion", "std": 3.14},
     )
+
     motion_joint_pos = RewTerm(
         func=mdp.motion_joint_position_error_exp,
         weight=1.0,
-        params={"command_name": "motion", "std": 1.0},
+        params={"command_name": "motion", "std": 0.3},
     )
 
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-2e-1)
 
     applied_torque_limits = RewTerm(func=mdp.applied_torque_limits, weight=-1e-1)
 
-    joint_torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-2e-5)
+    joint_torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-4e-5)
 
     joint_limit = RewTerm(
         func=mdp.joint_pos_limits,
@@ -322,7 +339,7 @@ class RewardsCfg:
         params={"asset_cfg": SceneEntityCfg("robot", joint_names=[".*"])},
     )
 
-    terminal_reward = RewTerm(func=mdp.is_terminated, weight=-100.0) 
+    # terminal_reward = RewTerm(func=mdp.is_terminated, weight=-100.0) 
     
     # undesired_contacts = RewTerm(
     #     func=mdp.undesired_contacts,
@@ -331,14 +348,24 @@ class RewardsCfg:
     #         "sensor_cfg": SceneEntityCfg(
     #             "contact_forces",
     #             body_names=[
-    #                 # r"^(?!left_ankle_roll_link$)(?!right_ankle_roll_link$)(?!left_wrist_yaw_link$)(?!right_wrist_yaw_link$).+$"
-    #                 # r"^(?!left_ankle_roll_link$)(?!right_ankle_roll_link$)(?!left_rubber_hand$)(?!right_rubber_hand$).+$"
     #                 r"^(?!left_ankle_roll_link$)(?!right_ankle_roll_link$)(?!left_hand_link$)(?!right_hand_link$).+$"
     #             ],
     #         ),
     #         "threshold": 1.0,
     #     },
     # )
+
+    contact_forces = RewTerm(
+        func=mdp.contact_forces,
+        weight=-0.005,
+        params={
+            "sensor_cfg": SceneEntityCfg(
+                "contact_forces",
+                body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
+            ),
+            "threshold": 300,
+        },
+    )
 
 
 @configclass
@@ -348,23 +375,39 @@ class TerminationsCfg:
     time_out = DoneTerm(func=mdp.time_out, time_out=True)
     anchor_pos = DoneTerm(
         func=mdp.bad_anchor_pos_z_only,
-        params={"command_name": "motion", "threshold": 0.5},
+        params={"command_name": "motion", "threshold": 0.35,
+                "curriculum_initial_threshold": 0.5,
+                "curriculum_final_threshold": 0.2,
+                "curriculum_warmup_s": 200,
+                "curriculum_s": 3600,
+                "curriculum_schedule": "linear"},
     )
     anchor_ori = DoneTerm(
         func=mdp.bad_anchor_ori,
-        params={"asset_cfg": SceneEntityCfg("robot"), "command_name": "motion", "threshold": 0.8},
+        params={"asset_cfg": SceneEntityCfg("robot"), 
+                "command_name": "motion", "threshold": 0.8,
+                "curriculum_initial_threshold": 0.95,
+                "curriculum_final_threshold": 0.4,
+                "curriculum_warmup_s": 200,
+                "curriculum_s": 3600,
+                "curriculum_schedule": "linear"},
     )
-    # foot_body_pos = DoneTerm(
-    #     func=mdp.bad_motion_body_pos_z_only,
-    #     params={
-    #         "command_name": "motion",
-    #         "threshold": 0.25,
-    #         "body_names": [
-    #             "left_ankle_roll_link",
-    #             "right_ankle_roll_link"
-    #         ],
-    #     },
-    # )
+    foot_body_pos = DoneTerm(
+        func=mdp.bad_motion_body_pos_z_only,
+        params={
+            "command_name": "motion",
+            "threshold": 0.25,
+            "body_names": [
+                "left_ankle_roll_link",
+                "right_ankle_roll_link"
+            ],
+            "curriculum_initial_threshold": 0.4,
+            "curriculum_final_threshold": 0.15,
+            "curriculum_warmup_s": 200,
+            "curriculum_s": 7200,
+            "curriculum_schedule": "linear"
+        },
+    )
     # hand_body_pos = DoneTerm(
     #     func=mdp.bad_motion_body_pos_z_only,
     #     params={

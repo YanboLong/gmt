@@ -67,6 +67,9 @@ class RslRlPpoTransformerActorCriticCfg(RslRlPpoActorCriticCfg):
     nhead: int = 4
     """注意力头数。"""
 
+    num_layers: int = 2
+    """HistoryEncoder 堆叠的 Transformer block 层数。"""
+
     dropout: float = 0.1
     """Dropout 比率。"""
 

@@ -395,30 +395,32 @@ class _OnnxPolicyExporterTransformer(torch.nn.Module):
         proprio_history = proprio_flat.view(-1, self.history_length, self.proprio_dim)
         idx += self.proprio_history_dim
         
+        # 当前帧本体感受 = 历史中最新的一帧（最后一帧）
+        proprio_current = proprio_history[:, -1, :]
+
         # 命令窗口
         cmd_flat = observations[:, idx : idx + self.cmd_window_flat_dim]
         cmd_window = cmd_flat.view(-1, self.cmd_window_len, self.cmd_per_frame_dim)
         idx += self.cmd_window_flat_dim
         
         # other obs
-        other_obs = observations[:, idx :]
+        if self.other_obs_dim > 0:
+            other_obs = observations[:, idx :]
+            proprio_current = torch.cat((proprio_current, other_obs), dim=-1)
         
-        # 当前帧本体感受 = 历史中最新的一帧（最后一帧）
-        proprio_current = proprio_history[:, -1, :]
-        
-        return proprio_history, proprio_current, cmd_window, other_obs
+        return proprio_history, proprio_current, cmd_window
 
     def forward(self, x):
         """前向推理：normalize → split → encode → actor"""
         x = self.normalizer(x)
-        proprio_history, proprio_current, cmd_window, other_obs = self._split_obs(x)
+        proprio_history, proprio_current, cmd_window = self._split_obs(x)
         
         # 编码
         dynamics_embed = self.history_encoder(proprio_history)
         cmd_embed = self.command_encoder(dynamics_embed, cmd_window)
         
         # 拼接并输入 actor
-        actor_input = torch.cat([proprio_current, cmd_embed, other_obs], dim=-1)
+        actor_input = torch.cat([proprio_current, dynamics_embed, cmd_embed], dim=-1)
         return self.actor(actor_input)
 
     def export(self, path, filename):

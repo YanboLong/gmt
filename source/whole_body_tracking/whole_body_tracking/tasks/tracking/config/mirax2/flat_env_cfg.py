@@ -28,6 +28,7 @@ class MIRAX2FlatEnvCfg(TrackingEnvCfg):
             "right_shoulder_roll_link",
             "right_elbow_pitch_link",
             "right_elbow_yaw_link",
+            "head_pitch_link",
         ]
 
 

@@ -42,3 +42,6 @@ python scripts/rsl_rl/play.py --task=Tracking-Flat-MIRAX3-Wo-State-Estimation-v0
 --load_run 2025-10-23_09-21-57_mirax3_qinghaiyaov3_4096 --checkpoint model_29999 --num_envs=2
 # 5. sim2sim
 python scripts/sim2sim_g1.py
+
+
+python scripts/rsl_rl/train.py --task Tracking-Flat-MIRAX2-Wo-State-Estimation-v0 --num_envs 16384 --headless --logger tensorboard --motion_file ./data/mirax2/beyond_npz/ --run_name gmt 

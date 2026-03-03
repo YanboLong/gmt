@@ -51,6 +51,30 @@ def motion_relative_body_orientation_error_exp(
     )
     return torch.exp(-error.mean(-1) / std**2)
 
+def motion_global_body_position_error_exp(
+    env: ManagerBasedRLEnv, command_name: str, std: float, body_names: list[str] | None = None
+) -> torch.Tensor:
+    command: MotionCommand = env.command_manager.get_term(command_name)
+    body_indexes = _get_body_indexes(command, body_names)
+    error_pos = command.body_pos_w[:, body_indexes] - command.robot_body_pos_w[:, body_indexes]
+    error_pos[:, :, 2] *= 3
+    error = torch.sum(
+        torch.square(error_pos), dim=-1
+    )
+    return torch.exp(-error.mean(-1) / std**2)
+
+
+def motion_global_body_orientation_error_exp(
+    env: ManagerBasedRLEnv, command_name: str, std: float, body_names: list[str] | None = None
+) -> torch.Tensor:
+    command: MotionCommand = env.command_manager.get_term(command_name)
+    body_indexes = _get_body_indexes(command, body_names)
+    error = (
+        quat_error_magnitude(command.body_quat_w[:, body_indexes], command.robot_body_quat_w[:, body_indexes])
+        ** 2
+    )
+    return torch.exp(-error.mean(-1) / std**2)
+
 
 def motion_global_body_linear_velocity_error_exp(
     env: ManagerBasedRLEnv, command_name: str, std: float, body_names: list[str] | None = None

@@ -4,10 +4,14 @@ import math
 import numpy as np
 import os
 import torch
+import yaml
 from collections.abc import Sequence
 from dataclasses import MISSING, field
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+# 支持的 motion 文件扩展名
+_MOTION_EXTENSIONS = {".npz", ".npy"}
 
 from isaaclab.assets import Articulation
 from isaaclab.managers import CommandTerm, CommandTermCfg
@@ -73,17 +77,53 @@ class MotionCommand(CommandTerm):
         )
 
         motion_files: list[str] = []
+        # 来自 config.yaml：每项为 (folder_weight, [file_paths])，用于计算 文件夹权重×时长权重
+        folder_infos: list[tuple[float, list[str]]] | None = None
 
         def _expand_path(p: str):
+            nonlocal folder_infos
             path = Path(p)
             if path.is_dir():
-                # 读取文件夹内所有文件，按名称排序
-                for f in sorted(path.iterdir()):
-                    if f.is_file():
-                        motion_files.append(str(f))
-                        print(f"append motion file: {f}")
+                config_path = path / "config.yaml"
+                if config_path.is_file():
+                    # 从 config.yaml 读取子文件夹及采样权重
+                    with open(config_path, encoding="utf-8") as f:
+                        cfg = yaml.safe_load(f)
+                    subfolders = cfg.get("subfolders", {})
+                    if isinstance(subfolders, list):
+                        # 格式: [{path: "walk", weight: 1.0}, ...]
+                        entries = [(e["path"], float(e.get("weight", 1.0))) for e in subfolders]
+                    else:
+                        # 格式: {walk: 1.0, run: 2.0}
+                        entries = [(k, float(v) if isinstance(v, (int, float)) else 1.0) for k, v in subfolders.items()]
+                    infos: list[tuple[float, list[str]]] = []
+                    for sub_path, weight in entries:
+                        sub_dir = (path / sub_path).resolve() if sub_path not in (".", "") else path
+                        if not sub_dir.is_dir():
+                            print(f"[MotionCommand] WARNING: subfolder not found: {sub_dir}")
+                            continue
+                        sub_files = sorted(f for f in sub_dir.rglob("*") if f.is_file() and f.suffix.lower() in _MOTION_EXTENSIONS)
+                        if not sub_files:
+                            print(f"[MotionCommand] WARNING: no motion files in {sub_dir}")
+                            continue
+                        file_paths = [str(f) for f in sub_files]
+                        infos.append((weight, file_paths))
+                        for f in sub_files:
+                            print(f"append motion file: {f} (folder_weight={weight})")
+                    if infos:
+                        folder_infos = infos
+                        motion_files.extend(fp for _, fps in infos for fp in fps)
+                else:
+                    # 无 config.yaml：递归读取所有 motion 文件
+                    for f in sorted(path.rglob("*")):
+                        if f.is_file() and f.suffix.lower() in _MOTION_EXTENSIONS:
+                            motion_files.append(str(f))
+                            print(f"append motion file: {f}")
             elif path.is_file():
-                motion_files.append(str(path))
+                if path.suffix.lower() in _MOTION_EXTENSIONS:
+                    motion_files.append(str(path))
+                else:
+                    raise ValueError(f"motion_file 扩展名不支持: {path.suffix}，支持 {_MOTION_EXTENSIONS}")
             else:
                 raise FileNotFoundError(f"motion_file not found: {p}")
 
@@ -111,8 +151,23 @@ class MotionCommand(CommandTerm):
             self.motion_lengths, 
             torch.tensor(self.max_episode_steps, device=self.device)
         )
-        # 按时长计算采样权重：时间长的运动片段采样概率更高
-        self.motion_sample_weights = self.motion_lengths.float() / self.motion_lengths.sum().float()
+        # 采样权重：config.yaml 时 = 文件夹权重 × (文件时长/文件夹内总时长)；否则纯按时长加权
+        if folder_infos is not None:
+            weights_list: list[float] = []
+            idx = 0
+            for folder_weight, file_paths in folder_infos:
+                n = len(file_paths)
+                folder_duration = float(self.motion_lengths[idx : idx + n].sum().item())
+                if folder_duration > 0:
+                    for i in range(n):
+                        weights_list.append(folder_weight * (self.motion_lengths[idx + i].float().item() / folder_duration))
+                else:
+                    weights_list.extend([folder_weight / n] * n)
+                idx += n
+            w = torch.tensor(weights_list, dtype=torch.float32, device=self.device)
+            self.motion_sample_weights = w / w.sum()
+        else:
+            self.motion_sample_weights = self.motion_lengths.float() / self.motion_lengths.sum().float()
         self.adaptive_weights = self.motion_sample_weights.clone()
         # 预先堆叠所有 motion 张量，后续通过 offset+index 一次性 gather，避免循环
         self.motion_tensors = {
@@ -163,6 +218,8 @@ class MotionCommand(CommandTerm):
         self.metrics["error_anchor_ang_vel"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["error_body_pos"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["error_body_rot"] = torch.zeros(self.num_envs, device=self.device)
+        self.metrics["error_body_pos_global"] = torch.zeros(self.num_envs, device=self.device)
+        self.metrics["error_body_rot_global"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["error_joint_pos"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["error_joint_vel"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["sampling_entropy"] = torch.zeros(self.num_envs, device=self.device)
@@ -173,6 +230,28 @@ class MotionCommand(CommandTerm):
         self.motion_avg_survival_time = torch.zeros(self.num_motions, device=self.device, dtype=torch.float32)
         self._motion_metrics_step = 0
         self.motion_files = motion_files  # 记录文件名用于日志
+        # 按子文件夹分组 motion 索引，用于分别统计每文件夹时长
+        self._folder_to_indices: dict[str, list[int]] = {}
+        for i, mf in enumerate(motion_files):
+            folder_name = Path(mf).parent.name
+            self._folder_to_indices.setdefault(folder_name, []).append(i)
+
+        # 新颖性采样：记录每个运动序列被分配的次数
+        self.motion_assigned_counts = torch.zeros(self.num_motions, dtype=torch.float32, device=self.device)
+        # 失败率封顶：记录每个运动序列的失败次数和采样次数
+        self.motion_fail_counts = torch.zeros(self.num_motions, dtype=torch.float32, device=self.device)
+        self.motion_sample_counts = torch.zeros(self.num_motions, dtype=torch.float32, device=self.device)
+
+        # Warmup + Ramp 调度：全局仿真步数
+        self.sim_dt = env.cfg.decimation * env.cfg.sim.dt
+        self._global_sim_step = 0
+        # 频率抖动冷却：记录每个 env 上次被 jitter 的全局步数，用于 cooldown
+        self._last_jitter_global_step = torch.full(
+            (self.num_envs,), -100000, dtype=torch.long, device=self.device
+        )
+
+        # 运动级别采样概率（用于 metrics 跟踪）
+        self.metrics["motion_sampling_prob_entropy"] = torch.zeros(self.num_envs, device=self.device)
 
         # 初始为每个环境随机分配一个运动序列
         self._assign_motion(torch.arange(self.num_envs, device=self.device, dtype=torch.long))
@@ -314,34 +393,154 @@ class MotionCommand(CommandTerm):
         idx = self.motion_offsets[self.motion_indices] + t
         return self.motion_tensors[attr][idx]
 
-    def _refresh_motion_cache(self):
-        """刷新 motion 数据缓存，每步调用一次。"""
+    def _refresh_motion_cache(self, env_ids: torch.Tensor | None = None):
+        """刷新 motion 数据缓存，每步调用一次。
+        
+        Args:
+            env_ids: 如果提供，只刷新指定环境的缓存；否则刷新所有环境
+        """
+        if env_ids is None:
+            env_ids = torch.arange(self.num_envs, device=self.device, dtype=torch.long)
+        
+        # 边界检查：如果 env_ids 为空，直接返回
+        if len(env_ids) == 0:
+            return
+        
         lengths = self.motion_lengths[self.motion_indices]
         t = torch.minimum(self.time_steps, lengths - 1)
         idx = self.motion_offsets[self.motion_indices] + t
-        self._cached_joint_pos = self.motion_tensors["joint_pos"][idx]
-        self._cached_joint_vel = self.motion_tensors["joint_vel"][idx]
-        self._cached_body_pos_w = self.motion_tensors["body_pos_w"][idx] + self._env.scene.env_origins[:, None, :]
-        self._cached_body_quat_w = self.motion_tensors["body_quat_w"][idx]
-        self._cached_body_lin_vel_w = self.motion_tensors["body_lin_vel_w"][idx]
-        self._cached_body_ang_vel_w = self.motion_tensors["body_ang_vel_w"][idx]
+        
+        # 只更新指定环境的缓存
+        self._cached_joint_pos[env_ids] = self.motion_tensors["joint_pos"][idx[env_ids]]
+        self._cached_joint_vel[env_ids] = self.motion_tensors["joint_vel"][idx[env_ids]]
+        self._cached_body_pos_w[env_ids] = self.motion_tensors["body_pos_w"][idx[env_ids]] + self._env.scene.env_origins[env_ids, None, :]
+        self._cached_body_quat_w[env_ids] = self.motion_tensors["body_quat_w"][idx[env_ids]]
+        self._cached_body_lin_vel_w[env_ids] = self.motion_tensors["body_lin_vel_w"][idx[env_ids]]
+        self._cached_body_ang_vel_w[env_ids] = self.motion_tensors["body_ang_vel_w"][idx[env_ids]]
+
+    def _motion_sampling_progress(self) -> float:
+        """返回运动级别采样权重的 ramp 进度 [0, 1]。
+        
+        训练初期失败统计噪声大（几乎所有都失败），所以从均匀采样开始，
+        逐步增加难度和新颖性权重。
+        """
+        warmup_s = float(self.cfg.motion_sampling_warmup_s)
+        ramp_s = float(self.cfg.motion_sampling_ramp_s)
+        warmup_steps = max(0, int(round(warmup_s / max(self.sim_dt, 1e-12))))
+        ramp_steps = max(0, int(round(ramp_s / max(self.sim_dt, 1e-12))))
+
+        if self._global_sim_step <= warmup_steps:
+            return 0.0
+        if ramp_steps <= 0:
+            return 1.0
+
+        x = float(self._global_sim_step - warmup_steps) / float(ramp_steps)
+        x = max(0.0, min(1.0, x))
+
+        schedule = str(self.cfg.motion_sampling_schedule).lower()
+        if schedule == "cosine":
+            return 0.5 - 0.5 * math.cos(math.pi * x)
+        # default: linear
+        return x
+
+    def _in_motion_sampling_warmup(self) -> bool:
+        """是否仍在运动级别采样的 warmup 窗口内。"""
+        warmup_s = float(self.cfg.motion_sampling_warmup_s)
+        warmup_steps = max(0, int(round(warmup_s / max(self.sim_dt, 1e-12))))
+        return self._global_sim_step <= warmup_steps
 
     def _assign_motion(self, env_ids: torch.Tensor):
-        """为指定环境按时长+学习难度加权随机选择一个运动序列并重置时间步。"""
+        """为指定环境使用三分量混合采样选择运动序列并重置时间步。
+        
+        采样概率 = w_fail × P_fail + w_novel × P_novel + w_uniform × P_uniform
+        
+        - P_fail: 基于失败率（存活率倒数），带 cap_beta 封顶防止极端难度独占
+        - P_novel: 1/√(count+1)，确保每个运动都有机会被采样
+        - P_uniform: 按时长加权，时长越长的运动序列采样概率越高
+        - Warmup + Ramp: 训练初期均匀采样，逐步引入难度和新颖性权重
+        """
         if len(env_ids) == 0:
             return
+
+        num_bins = self.num_motions
+        if num_bins == 0:
+            return
+
+        # ---- 1. 失败率分量（P_fail）----
         # 计算存活比例：avg_survival / min(motion_length, timeout)，比例越低学得越差
         survival_ratio = self.motion_avg_survival_time / self.motion_effective_lengths.float().clamp(min=1)
-        survival_ratio = survival_ratio.clamp(0, 1)  # 限制在 [0, 1]
-        # 学习难度 = 1 - 存活比例，难度越高需要更多采样
-        difficulty = 1 - survival_ratio
-        # adaptive_weight = base_weight * (1 + boost * difficulty)
-        boost = self.cfg.motion_difficulty_boost
-        adaptive_weights = self.motion_sample_weights * (1 + boost * difficulty)
-        self.adaptive_weights = adaptive_weights / adaptive_weights.sum()  # 归一化
+        survival_ratio = survival_ratio.clamp(0, 1)
+        # 失败率 = 1 - 存活比例
+        fail_rates = 1 - survival_ratio
+
+        # 失败率封顶：cap_beta × mean_fail，防止极端难度序列独占采样预算
+        mean_fail = fail_rates.mean()
+        beta_cap = self.cfg.cap_beta * mean_fail
+        if beta_cap > 0:
+            capped_rates = torch.minimum(fail_rates, beta_cap)
+        else:
+            capped_rates = torch.zeros_like(fail_rates)
+
+        capped_sum = capped_rates.sum()
+        if capped_sum > 0:
+            prob_fail = capped_rates / capped_sum
+        else:
+            prob_fail = torch.zeros_like(capped_rates)
+
+        # ---- 2. 新颖性分量（P_novel）----
+        # 1/√(count+1)，偏好少采样的运动序列，确保每个运动都有机会
+        novelty = 1.0 / torch.sqrt(self.motion_assigned_counts + 1.0)
+        novelty_sum = novelty.sum()
+        if novelty_sum > 0:
+            prob_novel = novelty / novelty_sum
+        else:
+            prob_novel = torch.zeros_like(novelty)
+
+        # ---- 3. 均匀分量（P_uniform）----
+        # 按时长加权：时长越长的运动序列采样概率越高
+        prob_uniform = self.motion_sample_weights.clone()
+
+        # ---- 4. Warmup + Ramp 混合 ----
+        progress = self._motion_sampling_progress()
+        w_fail_target = float(self.cfg.weight_fail)
+        w_novel_target = float(self.cfg.weight_novel)
+        w_fail = progress * w_fail_target
+        w_novel = progress * w_novel_target
+
+        # 保持权重总和 ≤ 1
+        w_sum = w_fail + w_novel
+        if w_sum > 1.0:
+            w_fail = w_fail / w_sum
+            w_novel = w_novel / w_sum
+            w_uniform = 0.0
+        else:
+            w_uniform = max(0.0, 1.0 - w_fail - w_novel)
+
+        # 混合三分量
+        adaptive_weights = w_fail * prob_fail + w_novel * prob_novel + w_uniform * prob_uniform
+
+        # 归一化
+        weight_sum = adaptive_weights.sum()
+        if weight_sum <= 0:
+            adaptive_weights = prob_uniform  # 默认使用时长权重
+        else:
+            adaptive_weights = adaptive_weights / weight_sum
+
+        self.adaptive_weights = adaptive_weights
         rand_idx = torch.multinomial(self.adaptive_weights, len(env_ids), replacement=True)
         self.motion_indices[env_ids] = rand_idx
         self.time_steps[env_ids] = 0
+
+        # 更新分配计数（用于新颖性采样）
+        unique_motions, counts = torch.unique(rand_idx, return_counts=True)
+        self.motion_assigned_counts.index_add_(
+            0, unique_motions, counts.to(self.motion_assigned_counts.dtype)
+        )
+
+        # 更新采样概率的 metrics
+        entropy = -(adaptive_weights * (adaptive_weights + 1e-12).log()).sum().item()
+        norm_entropy = entropy / max(math.log(max(num_bins, 1)), 1e-12)
+        self.metrics["motion_sampling_prob_entropy"].fill_(norm_entropy)
 
     @property
     def robot_joint_pos(self) -> torch.Tensor:
@@ -399,7 +598,12 @@ class MotionCommand(CommandTerm):
         self.metrics["error_body_rot"] = quat_error_magnitude(self.body_quat_relative_w, self.robot_body_quat_w).mean(
             dim=-1
         )
-
+        self.metrics["error_body_pos_global"] = torch.norm(self.body_pos_w - self.robot_body_pos_w, dim=-1).mean(
+            dim=-1
+        )
+        self.metrics["error_body_rot_global"] = quat_error_magnitude(self.body_quat_w, self.robot_body_quat_w).mean(
+            dim=-1
+        )
         self.metrics["error_body_lin_vel"] = torch.norm(self.body_lin_vel_w - self.robot_body_lin_vel_w, dim=-1).mean(
             dim=-1
         )
@@ -423,31 +627,72 @@ class MotionCommand(CommandTerm):
         ):
             # 计算存活比例：avg_survival / min(motion_length, timeout)
             survival_ratio = self.motion_avg_survival_time / self.motion_effective_lengths.float().clamp(min=1)
+            progress = self._motion_sampling_progress()
             
             sorted_indices = torch.argsort(self.motion_avg_survival_time, descending=False)  # 从低到高
             top_k = len(sorted_indices)
-            header = f"[MotionStats @ step {self._motion_metrics_step}] Top {top_k} by difficulty (lowest survival_ratio)"
+
+            def _fmt_time(seconds: float) -> str:
+                if seconds < 60:
+                    return f"{seconds:.1f}s"
+                if seconds < 3600:
+                    return f"{seconds / 60:.1f}min"
+                hours = int(seconds // 3600)
+                minutes = (seconds % 3600) / 60
+                return f"{hours}h{minutes:.1f}min"
+
+            # 分别统计每个文件夹的总时长和总采样概率
+            folder_time_strs: list[str] = []
+            for folder_name in sorted(self._folder_to_indices.keys()):
+                indices = self._folder_to_indices[folder_name]
+                folder_steps = self.motion_lengths[indices].sum().item()
+                folder_seconds = folder_steps * self.sim_dt
+                folder_prob = self.adaptive_weights[indices].sum().item()
+                folder_time_strs.append(f"\n# {folder_name}: {_fmt_time(folder_seconds)} ### {folder_prob:.2%}")
+            header = (
+                f"[MotionStats @ step {self._motion_metrics_step}] "
+                f"ramp_progress={progress:.2%}\n"
+                f"  time_by_folder: {', '.join(folder_time_strs)}\n"
+            )
             print(header)
+            # 打印表头
+            print(f"{'#':<3} {'File':<30} {'Dur':<10} {'Surv':<8} {'Time':<12} {'Prob':<8}")
+            print("-" * 95)
             for rank, idx in enumerate(sorted_indices[:top_k]):
                 i = int(idx.item())
                 ratio = survival_ratio[i].item()
                 prob = self.adaptive_weights[i].item()
                 eff_len = self.motion_effective_lengths[i].item()
-                line_parts = [
-                    f"  #{rank + 1} {Path(self.motion_files[i]).name}",
-                    f"survival={ratio:.1%}",
-                    f"({self.motion_avg_survival_time[i].item():.0f}/{eff_len:.0f})",
-                    f"sample_prob={prob:.2%}",
-                ]
-                print(" ".join(line_parts))
+                file_duration_s = self.motion_lengths[i].item() * self.sim_dt
+                duration_str = _fmt_time(file_duration_s)
+                p = Path(self.motion_files[i])
+                motion_name = f"{p.parent.name}/{p.name}"
+                # 截断过长的文件名
+                if len(motion_name) > 28:
+                    motion_name = motion_name[:25] + "..."
+                print(
+                    f"{rank + 1:<3} {motion_name:<30} {duration_str:<10} "
+                    f"{ratio:>6.1%} "
+                    f"{self.motion_avg_survival_time[i].item():>5.0f}/{eff_len:>5.0f} "
+                    f"{prob:>6.2%} "
+                )
 
     def _update_bin_failed_counts(self, env_ids: torch.Tensor):
-        """用终止前的 motion/time_steps 更新失败 bin 统计和存活时间（在 _assign_motion 之前调用）。"""
+        """用终止前的 motion/time_steps 更新失败 bin 统计和存活时间（在 _assign_motion 之前调用）。
+        
+        Warmup 期间跳过失败统计更新，避免冷启动偏差（训练初期几乎所有都失败）。
+        """
         if len(env_ids) == 0:
             return
         motion_idxs = self.motion_indices[env_ids]
         unique_motion, inverse = torch.unique(motion_idxs, return_inverse=True)
         alpha = self.cfg.motion_metrics_alpha
+
+        # 更新采样次数（始终更新）
+        unique_sampled, sample_counts = torch.unique(motion_idxs, return_counts=True)
+        self.motion_sample_counts.index_add_(
+            0, unique_sampled, sample_counts.to(self.motion_sample_counts.dtype)
+        )
 
         for u_idx, motion_idx in enumerate(unique_motion):
             mask = inverse == u_idx
@@ -467,8 +712,16 @@ class MotionCommand(CommandTerm):
                 alpha * avg_survival + (1 - alpha) * self.motion_avg_survival_time[motion_idx]
             )
 
+            # Warmup 期间跳过失败统计，避免冷启动偏差
+            if self._in_motion_sampling_warmup():
+                continue
+
             episode_failed = self._env.termination_manager.terminated[selected_envs]
             if torch.any(episode_failed):
+                # 更新运动级别失败计数
+                num_failed = episode_failed.sum()
+                self.motion_fail_counts[motion_idx] += num_failed.float()
+
                 current_bin_index = torch.clamp(
                     (time_steps_sel * bin_count) // max(motion_length, 1), 0, bin_count - 1
                 )
@@ -509,6 +762,8 @@ class MotionCommand(CommandTerm):
             sampled_bins = torch.multinomial(sampling_probabilities, len(selected_envs), replacement=True)
             new_steps = (sampled_bins / bin_count * (motion_length - 1)).long()
             self.time_steps[selected_envs] = new_steps
+            if motion_length < self.max_episode_steps:
+                self.time_steps[selected_envs] = 0
 
             H = -(sampling_probabilities * (sampling_probabilities + 1e-12).log()).sum()
             H_norm = H / math.log(bin_count)
@@ -545,7 +800,8 @@ class MotionCommand(CommandTerm):
     def _resample_normal_command(self, env_ids: torch.Tensor):
 
         """Resample command with motion randomization for normal environments."""
-
+        # 刷新指定环境的缓存，确保使用新采样的运动数据
+        self._refresh_motion_cache(env_ids)
         root_pos = self.body_pos_w[:, 0].clone()
         root_ori = self.body_quat_w[:, 0].clone()
         root_lin_vel = self.body_lin_vel_w[:, 0].clone()
@@ -578,18 +834,23 @@ class MotionCommand(CommandTerm):
         )
     
     def _update_command(self):
-        # 频率抖动：有概率跳过（+0）或快进（+2），模拟不稳定采样
+        self._global_sim_step += 1
+        # 频率抖动：有概率对 time_steps 施加随机偏移，模拟不稳定采样；带 cooldown 避免同一 env 短时间内重复
         if self.cfg.motion_freq_jitter_prob > 0:
             jitter = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
             rand = torch.rand(self.num_envs, device=self.device)
-            # 一半概率跳过，一半概率快进
-            jitter_mask = rand < self.cfg.motion_freq_jitter_prob
-            jitter[jitter_mask] = torch.where(
-                torch.rand(jitter_mask.sum(), device=self.device) < 0.5,
-                torch.tensor(-1, device=self.device),  # 跳过：本帧不推进
-                torch.tensor(1, device=self.device),   # 快进：推进2帧
-            )
+            # 冷却：距上次 jitter 已过 cooldown 秒的 env 才有资格被采样
+            cooldown_steps = max(1, int(round(self.cfg.motion_freq_jitter_cooldown_s / max(self.sim_dt, 1e-9))))
+            steps_since_jitter = self._global_sim_step - self._last_jitter_global_step
+            eligible_mask = steps_since_jitter >= cooldown_steps
+            jitter_mask = (rand < self.cfg.motion_freq_jitter_prob) & eligible_mask
+            n_jitter = jitter_mask.sum().item()
+            if n_jitter > 0:
+                jitter_time = int(25 * self._motion_sampling_progress())
+                jitter[jitter_mask] = torch.randint(0, jitter_time + 1, (n_jitter,), device=self.device, dtype=torch.long)
+                self._last_jitter_global_step[jitter_mask] = self._global_sim_step
             self.time_steps += 1 + jitter
+            self.start_time_steps += jitter
         else:
             self.time_steps += 1
         
@@ -690,16 +951,31 @@ class MotionCommandCfg(CommandTermCfg):
     adaptive_uniform_ratio: float = 0.1
     adaptive_alpha: float = 0.001
 
-    # 初始状态采样比例
-    initial_state_sampling_prob: float = 0.1  # Probability to sample from initial state
-    
     # 频率抖动：模拟不稳定的采样频率
-    motion_freq_jitter_prob: float = 0.5  # 发生抖动的概率（0=禁用）
+    motion_freq_jitter_prob: float = 0.01  # 发生抖动的概率（0=禁用）
+    motion_freq_jitter_cooldown_s: float = 5.0  # 被抖动过的 env 在此秒数内不会再次被采样
 
-    # 学习难度对采样权重的提升系数：weight = base * (1 + boost * difficulty)
-    # difficulty = 1 - (avg_survival / effective_length)，越低学得越差
-    # 0 = 只按时长采样，值越大学得差的片段被采样越多
-    motion_difficulty_boost: float = 5.0
+    # ---- 三分量混合采样权重 ----
+    # 采样概率 = w_fail × P_fail + w_novel × P_novel + w_uniform × P_uniform
+    # P_fail: 基于失败率（1 - 存活比例），带 cap_beta 封顶
+    # P_novel: 1/√(count+1)，偏好少采样的运动序列
+    # P_uniform: 按时长加权，时长越长的运动序列采样概率越高
+    weight_fail: float = 0.3      # 失败率分量目标权重
+    weight_novel: float = 0.15    # 新颖性分量目标权重（剩余 = 1 - fail - novel 给时长加权分量）
+
+    # 失败率封顶系数：capped_fail = min(fail_rate, cap_beta × mean_fail)
+    # 防止极端难度序列独占采样预算，值越大封顶越宽松
+    cap_beta: float = 2.0
+
+    # ---- Warmup + Ramp 调度 ----
+    # 训练初期失败统计噪声大，先按时长加权采样，再逐步引入难度和新颖性权重
+    # warmup 期间 w_fail = w_novel = 0（纯时长加权），之后在 ramp 内线性/余弦增长到目标值
+    # Warmup 时长（秒），0 表示不 warmup
+    motion_sampling_warmup_s: float = 150
+    # Ramp 时长（秒），0 表示 warmup 结束后立即使用目标权重
+    motion_sampling_ramp_s: float = 1000
+    # Ramp 调度类型: "linear" 或 "cosine"
+    motion_sampling_schedule: str = "linear"
 
     # 每个运动序列统计的滑动平均系数（0-1，越大越跟踪近期）
     motion_metrics_alpha: float = 0.05

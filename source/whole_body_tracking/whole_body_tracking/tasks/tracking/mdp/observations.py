@@ -278,15 +278,13 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     """
     # 获取当前帧的本体感受信息，并添加噪声
     command: MotionCommand = env.command_manager.get_term(command_name)
-    # 计算 anchor body 的重力投影（在 anchor body 坐标系中）
-    # 获取重力向量（世界坐标系）
-    robot_asset = env.scene["robot"]
-    gravity_vec_w = robot_asset.data.GRAVITY_VEC_W  # (num_envs, 3)
-    # 将重力向量从世界坐标系转换到 anchor body 坐标系
-    anchor_quat_w = command.robot_anchor_quat_w  # (num_envs, 4)
-    ahchor_euler = torch.stack(math_utils.euler_xyz_from_quat(anchor_quat_w), dim=-1)
-    ahchor_euler = ahchor_euler + torch.empty_like(ahchor_euler).uniform_(-0.03, 0.03)
-    
+
+    motion_anchor_ori_b_noise = motion_anchor_ori_b(env, command_name)
+    motion_anchor_ori_b_noise = motion_anchor_ori_b_noise + torch.empty_like(motion_anchor_ori_b_noise).uniform_(-0.05, 0.05)
+
+    base_projected_gravity = projected_gravity(env)
+    base_projected_gravity = base_projected_gravity + torch.empty_like(base_projected_gravity).uniform_(-0.05, 0.05)
+
     base_ang = base_ang_vel(env)
     base_ang = base_ang + torch.empty_like(base_ang).uniform_(-0.2, 0.2)
     
@@ -295,11 +293,12 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     
     joint_vel = joint_vel_rel(env)
     joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
+    joint_vel *= 0.05
     
     last_act = last_action(env)
     
     # 拼接所有本体感受特征
-    proprioception_features = torch.cat([ahchor_euler, base_ang, joint_pos, joint_vel, last_act], dim=-1)
+    proprioception_features = torch.cat([motion_anchor_ori_b_noise, base_projected_gravity, base_ang, joint_pos, joint_vel, last_act], dim=-1)
     
     # 获取或创建历史buffer
     proprioception_buffer = _get_or_create_buffer(env, history_length=history_length)
@@ -326,14 +325,12 @@ def motion_command_observations(
     
     anchor_quat_w = data["body_quat_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 4)
     
-    # 计算 anchor body 的重力投影（在 anchor body 坐标系中）
-    # 将重力向量从世界坐标系转换到 anchor body 坐标系（对每一帧）
-    anchor_quat_w_flat = anchor_quat_w.reshape(-1, 4)  # (num_envs * num_frames, 4)
-    ahchor_euler_flat = torch.stack(math_utils.euler_xyz_from_quat(anchor_quat_w_flat), dim=-1)  # (num_envs * num_frames, 3)
-    anchor_euler = ahchor_euler_flat.reshape(env.num_envs, -1, 3)  # (num_envs, num_frames, 3)
+    mat = matrix_from_quat(anchor_quat_w)
+    anchor_ori_b = mat[..., :2].reshape(env.num_envs, -1, 6)
+
     joint_pos = data["joint_pos"]
     joint_vel = data["joint_vel"]
-    command = torch.cat([anchor_euler, joint_pos, joint_vel], dim=-1)
+    command = torch.cat([anchor_ori_b, joint_pos, joint_vel], dim=-1)
 
     return command.reshape(env.num_envs, -1)
 

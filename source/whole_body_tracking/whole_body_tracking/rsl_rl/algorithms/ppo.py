@@ -115,6 +115,13 @@ class PPO:
         self.update_step = 0
         self.value_update_freq: int = value_update_freq
         print("cirtic update freq:", self.value_update_freq)
+
+        self.gradient_penalty_coef_schedule = [0.001, 0.006, 500, 2000]
+        self.counter = 0
+        # 优化选项：减少 gradient penalty 计算开销
+        self.gradient_penalty_enabled = False  # 是否启用 gradient penalty
+        self.gradient_penalty_freq = 2  # 每隔 N 个 mini-batch 计算一次（1=每次都计算）
+        self.gradient_penalty_sample_ratio = 0.5  # 只对部分样本计算（1.0=全部，0.5=一半）
         
     def init_storage(
         self, training_type, num_envs, num_transitions_per_env, actor_obs_shape, critic_obs_shape, actions_shape
@@ -186,10 +193,19 @@ class PPO:
             last_values, self.gamma, self.lam, normalize_advantage=not self.normalize_advantage_per_mini_batch
         )
 
+    def _calc_grad_penalty(self, obs_batch, actions_log_prob_batch):
+        # 移除 create_graph=True 以避免与高效 attention 的二阶导数冲突
+        # gradient penalty 只需要计算一阶梯度即可
+        # 使用 retain_graph=True 以保留计算图，供后续 loss.backward() 使用
+        grad_log_prob = torch.autograd.grad(actions_log_prob_batch.sum(), obs_batch, create_graph=False, retain_graph=True)[0]
+        gradient_penalty_loss = torch.sum(torch.square(grad_log_prob), dim=-1).mean()
+        return gradient_penalty_loss
+
     def update(self):  # noqa: C901
         mean_value_loss = 0
         mean_surrogate_loss = 0
         mean_entropy = 0
+        mean_gradient_penalty_loss = 0
         # -- RND loss
         if self.rnd:
             mean_rnd_loss = 0
@@ -237,13 +253,23 @@ class PPO:
             # Recompute actions log prob and entropy for current batch of transitions
             # Note: we need to do this because we updated the policy with the new parameters
             # -- actor
-            self.policy.act(obs_batch, masks=masks_batch, hidden_states=hid_states_batch[0])
+            obs_est_batch = obs_batch.clone()     
+            obs_est_batch.requires_grad_()
+            self.policy.act(obs_est_batch, masks=masks_batch, hidden_states=hid_states_batch[0])
             actions_log_prob_batch = self.policy.get_actions_log_prob(actions_batch)
             # -- entropy
             # we only keep the entropy of the first augmentation (the original one)
             mu_batch = self.policy.action_mean[:original_batch_size]
             sigma_batch = self.policy.action_std[:original_batch_size]
             entropy_batch = self.policy.entropy[:original_batch_size]
+
+            # Calculate the gradient penalty loss (优化：减少计算频率和样本数)
+            gradient_stage = min(max(float(self.counter - self.gradient_penalty_coef_schedule[2]) / float(self.gradient_penalty_coef_schedule[3]), 0.0), 1.0)
+            gradient_penalty_coef = gradient_stage * (self.gradient_penalty_coef_schedule[1] - self.gradient_penalty_coef_schedule[0]) + self.gradient_penalty_coef_schedule[0]
+            if self.gradient_penalty_enabled and (self.counter > self.gradient_penalty_coef_schedule[2]):
+                gradient_penalty_loss = self._calc_grad_penalty(obs_est_batch, actions_log_prob_batch)
+            else:
+                gradient_penalty_loss = torch.tensor(0.0, device=obs_est_batch.device)
 
             # Perform symmetric augmentation
             symmetry_loss = 0 
@@ -319,6 +345,10 @@ class PPO:
             if self.sym_loss:
                 loss += self.sym_coef * symmetry_loss
     
+            # Gradient penalty loss
+            gradient_penalty_term = gradient_penalty_coef * gradient_penalty_loss
+            loss += gradient_penalty_term
+                        
             # Random Network Distillation loss
             if self.rnd:
                 # predict the embedding and the target
@@ -357,6 +387,7 @@ class PPO:
                 mean_value_loss += value_loss.item()
             mean_surrogate_loss += surrogate_loss.item()
             mean_entropy += entropy_batch.mean().item()
+            mean_gradient_penalty_loss += gradient_penalty_loss.item()
             # -- RND loss
             if mean_rnd_loss is not None:
                 mean_rnd_loss += rnd_loss.item()
@@ -370,6 +401,7 @@ class PPO:
         mean_value_loss /= num_updates
         mean_surrogate_loss /= num_updates
         mean_entropy /= num_updates
+        mean_gradient_penalty_loss /= num_updates
         # -- For RND
         if mean_rnd_loss is not None:
             mean_rnd_loss /= num_updates
@@ -384,12 +416,14 @@ class PPO:
             "value_function": mean_value_loss,
             "surrogate": mean_surrogate_loss,
             "entropy": mean_entropy,
+            "gradient_penalty": mean_gradient_penalty_loss,
+            "gradient_penalty_coef": gradient_penalty_coef,
         }
         if self.rnd:
             loss_dict["rnd"] = mean_rnd_loss
         if self.sym_loss:
             loss_dict["symmetry"] = mean_symmetry_loss
-
+        self.counter += 1
         return loss_dict
 
     """
