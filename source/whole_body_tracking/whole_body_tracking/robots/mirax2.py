@@ -29,22 +29,22 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
         ),
     ),
     init_state=ArticulationCfg.InitialStateCfg(
-        pos=(0.0, 0.0, 0.87),
+        pos=(0.0, 0.0, 0.84),
         joint_pos={
-            ".*_hip_pitch_joint": -0.2,
-            ".*_knee_joint": 0.24,
-            ".*_ankle_pitch_joint": -0.1,
-            "left_hip_yaw_joint":  -0.1,
-            "right_hip_yaw_joint": 0.1,
-            "left_shoulder_pitch_joint" : 0, #0
-            "left_shoulder_roll_joint" : 0.16, #0.16
+            ".*_hip_pitch_joint": -0.4,
+            ".*_knee_joint": 0.56,
+            ".*_ankle_pitch_joint": -0.28,
+            "left_hip_yaw_joint":  -0.2,
+            "right_hip_yaw_joint": 0.2,
+            "left_shoulder_pitch_joint" : 0.2, #0
+            "left_shoulder_roll_joint" : 0.2, #0.16
             "left_shoulder_yaw_joint" : 0,
-            "left_elbow_pitch_joint" : -0.1, # 0
+            "left_elbow_pitch_joint" : -0.8, # 0
             "left_elbow_yaw_joint" : 0,
-            "right_shoulder_pitch_joint" : 0, #0
-            "right_shoulder_roll_joint" : -0.16, #-0.16
+            "right_shoulder_pitch_joint" : 0.2, #0
+            "right_shoulder_roll_joint" : -0.2, #-0.16
             "right_shoulder_yaw_joint" : 0,
-            "right_elbow_pitch_joint" : -0.1, # 0
+            "right_elbow_pitch_joint" : -0.8, # 0
             "right_elbow_yaw_joint" : 0.0,
         },
         joint_vel={".*": 0.0},
@@ -59,10 +59,10 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint",
             ],
             effort_limit_sim={
-                ".*_hip_pitch_joint": 120.0,
-                ".*_hip_roll_joint": 120.0,
-                ".*_hip_yaw_joint": 60.0,
-                ".*_knee_joint": 120.0,
+                ".*_hip_pitch_joint": 140.0,
+                ".*_hip_roll_joint": 140.0,
+                ".*_hip_yaw_joint": 80.0,
+                ".*_knee_joint": 140.0,
             },
             velocity_limit_sim={
                 ".*_hip_pitch_joint": 12.0,
@@ -71,16 +71,16 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint": 12.0,
             },
             stiffness={
-                ".*_hip_pitch_joint": 120,
-                ".*_hip_roll_joint": 120,
-                ".*_hip_yaw_joint": 60,
-                ".*_knee_joint": 120,
+                ".*_hip_pitch_joint": 100,
+                ".*_hip_roll_joint": 100,
+                ".*_hip_yaw_joint": 40,
+                ".*_knee_joint": 100,
             },
             damping={
-                ".*_hip_pitch_joint": 10,
-                ".*_hip_roll_joint": 10,
-                ".*_hip_yaw_joint": 6,
-                ".*_knee_joint": 10,
+                ".*_hip_pitch_joint": 6.3665,
+                ".*_hip_roll_joint": 6.3665,
+                ".*_hip_yaw_joint": 2.5466,
+                ".*_knee_joint": 6.3665,
             },
             armature=0.03,
             min_delay_sec=0.001,
@@ -90,10 +90,10 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
         ),
         "feet": SmoothIdealPDActuatorCfg(
             joint_names_expr=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
-            effort_limit_sim=80.0,
+            effort_limit_sim=40.0,
             velocity_limit_sim=8.0,
-            stiffness=30,
-            damping=2,
+            stiffness=28.5,
+            damping=1.8144,
             armature=0.03,   
             min_delay_sec=0.001,
             max_delay_sec=0.005,
@@ -106,10 +106,26 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 "waist_roll_joint",
                 "torso_pitch_joint"
             ],
-            effort_limit_sim=80,
-            velocity_limit_sim=10.0,
-            stiffness=60,
-            damping=6,
+            effort_limit_sim={
+                "waist_yaw_joint": 80.0,
+                "waist_roll_joint": 40.0,
+                "torso_pitch_joint": 40.0,
+            },
+            velocity_limit_sim={
+                "waist_yaw_joint": 12.0,
+                "waist_roll_joint": 12.0,
+                "torso_pitch_joint": 12.0,
+            },
+            stiffness={
+                "waist_yaw_joint": 40,
+                "waist_roll_joint": 28.5,
+                "torso_pitch_joint": 28.5,
+            },
+            damping={
+                "waist_yaw_joint": 2.5466,
+                "waist_roll_joint": 1.8144,
+                "torso_pitch_joint": 1.8144,
+            },
             armature=0.03,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
@@ -124,10 +140,10 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 ".*_elbow_pitch_joint",
                 ".*_elbow_yaw_joint",
             ],
-            effort_limit_sim=30.0,
+            effort_limit_sim=25.0,
             velocity_limit_sim=12,
-            stiffness=10,
-            damping=1,
+            stiffness=14.25,
+            damping=0.9072,
             armature=0.03,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
@@ -139,10 +155,10 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 "head_yaw_joint",
                 "head_pitch_joint",
             ],
-            effort_limit_sim=20,
+            effort_limit_sim=25,
             velocity_limit_sim=12.0,
-            stiffness=10.0,
-            damping=1.0,
+            stiffness=14.25,
+            damping=0.9072,
             armature=0.03,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
@@ -163,4 +179,4 @@ for a in MIRAX2_CYLINDER_CFG.actuators.values():
         s = {n: s for n in names}
     for n in names:
         if n in e and n in s and s[n]:
-            MIRAX2_ACTION_SCALE[n] = 0.5 #0.5 * e[n] / s[n]
+            MIRAX2_ACTION_SCALE[n] = 0.25 * e[n] / s[n]

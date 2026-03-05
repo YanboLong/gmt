@@ -277,13 +277,13 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
         本体感受观测信息，形状为 (num_envs, feature_dim)
     """
     # 获取当前帧的本体感受信息，并添加噪声
-    command: MotionCommand = env.command_manager.get_term(command_name)
+    # command: MotionCommand = env.command_manager.get_term(command_name)
 
-    motion_anchor_ori_b_noise = motion_anchor_ori_b(env, command_name)
-    motion_anchor_ori_b_noise = motion_anchor_ori_b_noise + torch.empty_like(motion_anchor_ori_b_noise).uniform_(-0.05, 0.05)
+    # motion_anchor_ori_b_noise = motion_anchor_ori_b(env, command_name)
+    # motion_anchor_ori_b_noise = motion_anchor_ori_b_noise + torch.empty_like(motion_anchor_ori_b_noise).uniform_(-0.05, 0.05)
 
-    base_projected_gravity = projected_gravity(env)
-    base_projected_gravity = base_projected_gravity + torch.empty_like(base_projected_gravity).uniform_(-0.05, 0.05)
+    # base_projected_gravity = projected_gravity(env)
+    # base_projected_gravity = base_projected_gravity + torch.empty_like(base_projected_gravity).uniform_(-0.05, 0.05)
 
     base_ang = base_ang_vel(env)
     base_ang = base_ang + torch.empty_like(base_ang).uniform_(-0.2, 0.2)
@@ -293,12 +293,12 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     
     joint_vel = joint_vel_rel(env)
     joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
-    joint_vel *= 0.05
     
     last_act = last_action(env)
     
     # 拼接所有本体感受特征
-    proprioception_features = torch.cat([motion_anchor_ori_b_noise, base_projected_gravity, base_ang, joint_pos, joint_vel, last_act], dim=-1)
+    # proprioception_features = torch.cat([motion_anchor_ori_b_noise, base_projected_gravity, base_ang, joint_pos, joint_vel, last_act], dim=-1)
+    proprioception_features = torch.cat([joint_pos, joint_vel, base_ang, last_act], dim=-1)
     
     # 获取或创建历史buffer
     proprioception_buffer = _get_or_create_buffer(env, history_length=history_length)
@@ -321,16 +321,25 @@ def motion_command_observations(
     num_future: int = 10) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
 
-    data = command.get_window_frames_batch(["body_quat_w", "joint_pos", "joint_vel"], num_past, num_future)
+    data = command.get_window_frames_batch(["body_quat_w", "body_pos_w", "joint_pos", "joint_vel"], num_past, num_future)
     
     anchor_quat_w = data["body_quat_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 4)
-    
-    mat = matrix_from_quat(anchor_quat_w)
-    anchor_ori_b = mat[..., :2].reshape(env.num_envs, -1, 6)
+    anchor_pos_w = data["body_pos_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 3)
+    num_frames = num_past + num_future + 1
+    # print(f"robot_body_ori_b: {command.cfg.body_names}")
+    _, ori_b = subtract_frame_transforms(
+        command.robot_anchor_pos_w[:, None, :].repeat(1, num_frames, 1),
+        command.robot_anchor_quat_w[:, None, :].repeat(1, num_frames, 1),
+        anchor_pos_w,
+        anchor_quat_w,
+    )
+
+    mat = matrix_from_quat(ori_b)
+    anchor_ori_b = mat[..., :2].reshape(env.num_envs, num_frames, 6)
 
     joint_pos = data["joint_pos"]
     joint_vel = data["joint_vel"]
-    command = torch.cat([anchor_ori_b, joint_pos, joint_vel], dim=-1)
+    command = torch.cat([joint_pos, joint_vel, anchor_ori_b], dim=-1)
 
     return command.reshape(env.num_envs, -1)
 

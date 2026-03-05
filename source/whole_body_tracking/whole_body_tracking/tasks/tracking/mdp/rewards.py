@@ -23,6 +23,16 @@ def motion_global_anchor_position_error_exp(env: ManagerBasedRLEnv, command_name
     return torch.exp(-error / std**2)
 
 
+def anchor_height_error_penalty(
+    env: ManagerBasedRLEnv,
+    command_name: str = "motion",
+) -> torch.Tensor:
+    """锚点高度误差惩罚：|anchor_z - robot_anchor_z|²，抑制骨盆/躯干参考点垂直方向跟踪误差。"""
+    command: MotionCommand = env.command_manager.get_term(command_name)
+    error_z = command.anchor_pos_w[:, 2] - command.robot_anchor_pos_w[:, 2]
+    return torch.square(error_z)
+
+
 def motion_global_anchor_orientation_error_exp(env: ManagerBasedRLEnv, command_name: str, std: float) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
     error = quat_error_magnitude(command.anchor_quat_w, command.robot_anchor_quat_w) ** 2
@@ -109,3 +119,56 @@ def feet_contact_time(env: ManagerBasedRLEnv, sensor_cfg: SceneEntityCfg, thresh
     last_contact_time = contact_sensor.data.last_contact_time[:, sensor_cfg.body_ids]
     reward = torch.sum((last_contact_time < threshold) * first_air, dim=-1)
     return reward
+
+
+def foot_sliding_penalty(
+    env: ManagerBasedRLEnv,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"]),
+    sensor_cfg: SceneEntityCfg = SceneEntityCfg(
+        "contact_forces",
+        body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
+    ),
+    contact_threshold: float = 10.0,
+) -> torch.Tensor:
+    """脚掌滑动惩罚：接触地面时 penalize 水平速度，抑制打滑。
+
+    当脚掌接触力 > threshold 时认为着地，此时脚掌应有零水平速度。
+    penalty = Σ (in_contact × ||vel_xy||²)
+    """
+    from isaaclab.assets import Articulation
+
+    asset: Articulation = env.scene[asset_cfg.name]
+    contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
+    # 脚掌世界系线速度 (num_envs, num_feet, 3)
+    foot_vel_w = asset.data.body_lin_vel_w[:, asset_cfg.body_ids, :]
+    vel_xy_sq = torch.sum(torch.square(foot_vel_w[:, :, :2]), dim=-1)  # (num_envs, num_feet)
+    # 接触判断：接触力 > threshold 为着地
+    net_forces = contact_sensor.data.net_forces_w_history[:, 0, sensor_cfg.body_ids, :]  # (num_envs, num_feet, 3)
+    in_contact = torch.norm(net_forces, dim=-1) > contact_threshold  # (num_envs, num_feet)
+    penalty = torch.sum(in_contact.float() * vel_xy_sq, dim=-1)  # (num_envs,)
+    return penalty
+
+
+def knee_negative_power_penalty(
+    env: ManagerBasedRLEnv,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot", joint_names=[".*_knee_joint"]),
+    deadband: float = 150.0,
+    power_norm: float = 500.0,
+) -> torch.Tensor:
+    """膝关节负功率惩罚：抑制过大再生制动，保护电机。
+
+    论文公式 (18)-(19):
+        P̃_j = max(0, -P_j - deadband),  P_j = τ_j · q̇_j
+        c_knee = Σ_{j∈J_knee} (P̃_j / power_norm)²
+
+    weight=-10 时对应论文 r_knee = -10 * c_knee
+    """
+    from isaaclab.assets import Articulation
+
+    asset: Articulation = env.scene[asset_cfg.name]
+    tau = asset.data.applied_torque[:, asset_cfg.joint_ids]  # (num_envs, num_knees)
+    vel = asset.data.joint_vel[:, asset_cfg.joint_ids]  # (num_envs, num_knees)
+    P = tau * vel  # 瞬时机械功率 (W)
+    P_tilde = torch.clamp(-P - deadband, min=0.0)  # 超出死区的负功率
+    c_knee = torch.sum(torch.square(P_tilde / power_norm), dim=-1)  # (num_envs,)
+    return c_knee

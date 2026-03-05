@@ -77,8 +77,8 @@ class MotionCommand(CommandTerm):
         )
 
         motion_files: list[str] = []
-        # 来自 config.yaml：每项为 (folder_weight, [file_paths])，用于计算 文件夹权重×时长权重
-        folder_infos: list[tuple[float, list[str]]] | None = None
+        # 来自 config.yaml：每项为 (folder_name, folder_weight, [file_paths])，用于计算 文件夹权重×时长权重
+        folder_infos: list[tuple[str, float, list[str]]] | None = None
 
         def _expand_path(p: str):
             nonlocal folder_infos
@@ -96,7 +96,7 @@ class MotionCommand(CommandTerm):
                     else:
                         # 格式: {walk: 1.0, run: 2.0}
                         entries = [(k, float(v) if isinstance(v, (int, float)) else 1.0) for k, v in subfolders.items()]
-                    infos: list[tuple[float, list[str]]] = []
+                    infos: list[tuple[str, float, list[str]]] = []
                     for sub_path, weight in entries:
                         sub_dir = (path / sub_path).resolve() if sub_path not in (".", "") else path
                         if not sub_dir.is_dir():
@@ -107,12 +107,12 @@ class MotionCommand(CommandTerm):
                             print(f"[MotionCommand] WARNING: no motion files in {sub_dir}")
                             continue
                         file_paths = [str(f) for f in sub_files]
-                        infos.append((weight, file_paths))
+                        infos.append((sub_path, weight, file_paths))
                         for f in sub_files:
-                            print(f"append motion file: {f} (folder_weight={weight})")
+                            print(f"append motion file: {f} (folder={sub_path}, weight={weight})")
                     if infos:
                         folder_infos = infos
-                        motion_files.extend(fp for _, fps in infos for fp in fps)
+                        motion_files.extend(fp for _, _, fps in infos for fp in fps)
                 else:
                     # 无 config.yaml：递归读取所有 motion 文件
                     for f in sorted(path.rglob("*")):
@@ -155,7 +155,7 @@ class MotionCommand(CommandTerm):
         if folder_infos is not None:
             weights_list: list[float] = []
             idx = 0
-            for folder_weight, file_paths in folder_infos:
+            for _folder_name, folder_weight, file_paths in folder_infos:
                 n = len(file_paths)
                 folder_duration = float(self.motion_lengths[idx : idx + n].sum().item())
                 if folder_duration > 0:
@@ -230,11 +230,27 @@ class MotionCommand(CommandTerm):
         self.motion_avg_survival_time = torch.zeros(self.num_motions, device=self.device, dtype=torch.float32)
         self._motion_metrics_step = 0
         self.motion_files = motion_files  # 记录文件名用于日志
-        # 按子文件夹分组 motion 索引，用于分别统计每文件夹时长
+        # 按 config 子文件夹分组 motion 索引（用 config 的 folder_name，避免嵌套子目录导致 Path.parent.name 错误）
         self._folder_to_indices: dict[str, list[int]] = {}
-        for i, mf in enumerate(motion_files):
-            folder_name = Path(mf).parent.name
-            self._folder_to_indices.setdefault(folder_name, []).append(i)
+        self._folder_to_config_weight: dict[str, float] = {}
+        if folder_infos is not None:
+            idx = 0
+            for folder_name, folder_weight, file_paths in folder_infos:
+                n = len(file_paths)
+                for _ in range(n):
+                    self._folder_to_indices.setdefault(folder_name, []).append(idx)
+                    idx += 1
+                self._folder_to_config_weight[folder_name] = folder_weight
+        else:
+            for i, mf in enumerate(motion_files):
+                folder_name = Path(mf).parent.name
+                self._folder_to_indices.setdefault(folder_name, []).append(i)
+
+        # 启动时打印各文件夹的初始采样目标（纯 prob_uniform，不含自适应分量）
+        if self._folder_to_config_weight:
+            total_cfg = sum(self._folder_to_config_weight.values())
+            init_strs = [f"{fn}={self.motion_sample_weights[self._folder_to_indices[fn]].sum().item():.1%} (cfg={w / total_cfg:.1%})" for fn, w in sorted(self._folder_to_config_weight.items())]
+            print(f"[MotionCommand] 初始采样权重(prob_uniform): {', '.join(init_strs)}")
 
         # 新颖性采样：记录每个运动序列被分配的次数
         self.motion_assigned_counts = torch.zeros(self.num_motions, dtype=torch.float32, device=self.device)
@@ -244,7 +260,7 @@ class MotionCommand(CommandTerm):
 
         # Warmup + Ramp 调度：全局仿真步数
         self.sim_dt = env.cfg.decimation * env.cfg.sim.dt
-        self._global_sim_step = 0
+        self._global_sim_step = 360200 #0
         # 频率抖动冷却：记录每个 env 上次被 jitter 的全局步数，用于 cooldown
         self._last_jitter_global_step = torch.full(
             (self.num_envs,), -100000, dtype=torch.long, device=self.device
@@ -641,14 +657,17 @@ class MotionCommand(CommandTerm):
                 minutes = (seconds % 3600) / 60
                 return f"{hours}h{minutes:.1f}min"
 
-            # 分别统计每个文件夹的总时长和总采样概率
+            # 分别统计每个文件夹的总时长、配置目标权重、实际采样概率
+            total_config_weight = max(1e-9, sum(self._folder_to_config_weight.values()) if self._folder_to_config_weight else 1.0)
             folder_time_strs: list[str] = []
             for folder_name in sorted(self._folder_to_indices.keys()):
                 indices = self._folder_to_indices[folder_name]
                 folder_steps = self.motion_lengths[indices].sum().item()
                 folder_seconds = folder_steps * self.sim_dt
                 folder_prob = self.adaptive_weights[indices].sum().item()
-                folder_time_strs.append(f"\n# {folder_name}: {_fmt_time(folder_seconds)} ### {folder_prob:.2%}")
+                cfg_w = self._folder_to_config_weight.get(folder_name)
+                cfg_pct = f"cfg={cfg_w / total_config_weight:.1%}" if cfg_w is not None else ""
+                folder_time_strs.append(f"\n# {folder_name}: {_fmt_time(folder_seconds)} ### {folder_prob:.2%} {cfg_pct}")
             header = (
                 f"[MotionStats @ step {self._motion_metrics_step}] "
                 f"ramp_progress={progress:.2%}\n"
@@ -960,8 +979,8 @@ class MotionCommandCfg(CommandTermCfg):
     # P_fail: 基于失败率（1 - 存活比例），带 cap_beta 封顶
     # P_novel: 1/√(count+1)，偏好少采样的运动序列
     # P_uniform: 按时长加权，时长越长的运动序列采样概率越高
-    weight_fail: float = 0.3      # 失败率分量目标权重
-    weight_novel: float = 0.15    # 新颖性分量目标权重（剩余 = 1 - fail - novel 给时长加权分量）
+    weight_fail: float = 0.2      # 失败率分量目标权重
+    weight_novel: float = 0.05    # 新颖性分量目标权重（剩余 = 1 - fail - novel 给时长加权分量）
 
     # 失败率封顶系数：capped_fail = min(fail_rate, cap_beta × mean_fail)
     # 防止极端难度序列独占采样预算，值越大封顶越宽松

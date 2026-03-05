@@ -111,6 +111,7 @@ class SmoothIdealPDActuatorCfg(IdealPDActuatorCfg):
     """Noise range for the actuator command. Defaults to 0.0."""
 
 
+
 class DelayedImplicitActuator(ImplicitActuator):
     """Ideal PD actuator with delayed command application.
 

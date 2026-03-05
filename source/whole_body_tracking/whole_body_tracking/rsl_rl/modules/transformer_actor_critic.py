@@ -30,6 +30,44 @@ class PositionalEncoding(nn.Module):
         """Args: x shape (batch, seq_len, d_model)"""
         return x + self.pe[:, : x.size(1)]
 
+class MultiHeadAttention(nn.Module):
+    def __init__(self, d_model, num_heads):
+        super(MultiHeadAttention, self).__init__()
+        assert d_model % num_heads == 0, "d_model must be divisible by num_heads"
+        
+        self.d_model = d_model
+        self.num_heads = num_heads
+        self.d_k = d_model // num_heads
+        
+        # 优化：单次QKV投影
+        self.qkv_proj = nn.Linear(d_model, 3 * d_model)
+        self.w_o = nn.Linear(d_model, d_model)
+        
+    def forward(self, x, mask=None):
+        batch_size, seq_len, d_model = x.size()
+        
+        # 单次投影获取Q, K, V
+        qkv = self.qkv_proj(x)
+        qkv = qkv.view(batch_size, seq_len, 3, self.num_heads, self.d_k)
+        q, k, v = qkv.unbind(2)
+        
+        # 转置
+        q = q.transpose(1, 2)
+        k = k.transpose(1, 2)
+        v = v.transpose(1, 2)
+        
+        # 使用PyTorch高效注意力
+        context = F.scaled_dot_product_attention(
+            q, k, v, 
+            attn_mask=mask,
+            dropout_p=0.0,
+            is_causal=False
+        )
+        
+        # 重塑输出
+        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, d_model)
+        return self.w_o(context)
+
 
 class CausalSelfAttention(nn.Module):
     """因果自注意力层 (Pre-LN)
@@ -41,8 +79,8 @@ class CausalSelfAttention(nn.Module):
     def __init__(self, d_model: int, nhead: int, dropout: float = 0.0):
         super().__init__()
         self.layer_norm = nn.LayerNorm(d_model)
-        self.multihead_attn = nn.MultiheadAttention(d_model, nhead, dropout=0.0, batch_first=True)
-
+        # self.multihead_attn = nn.MultiheadAttention(d_model, nhead, dropout=0.0, batch_first=True)
+        self.multihead_attn = MultiHeadAttention(d_model, nhead)
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Args: x shape (batch, seq_len, d_model)"""
         seq_len = x.size(1)
@@ -50,7 +88,8 @@ class CausalSelfAttention(nn.Module):
         mask = torch.triu(torch.ones(seq_len, seq_len, device=x.device) * float("-inf"), diagonal=1)
         # Pre-LN: H⁽¹⁾ = H⁽⁰⁾ + MHA(LN(H⁽⁰⁾))
         x_norm = self.layer_norm(x)
-        attn_output, _ = self.multihead_attn(x_norm, x_norm, x_norm, attn_mask=mask, need_weights=False)
+        # attn_output, _ = self.multihead_attn(x_norm, x_norm, x_norm, attn_mask=mask, need_weights=False)
+        attn_output = self.multihead_attn(x_norm, mask)
         x = x + attn_output
         return x
 
@@ -136,6 +175,45 @@ class HistoryEncoder(nn.Module):
         # (11) last token（因果模型标准做法）
         dynamics_embedding = tokens[:, -1, :]
         return dynamics_embedding
+
+
+class MoELayer(nn.Module):
+    """Mixture of Experts 层：根据输入（含 cmd_embed）路由到不同专家，实现风格化动作生成。
+
+    不同 motion 风格（走、跑、跳舞等）由不同专家处理，router 根据 cmd/dynamics 表征自动选择。
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        output_dim: int,
+        num_experts: int = 4,
+        expert_hidden: int | None = None,
+    ):
+        super().__init__()
+        self.num_experts = num_experts
+        expert_hidden = expert_hidden or max(output_dim * 2, 64)
+        self.router = nn.Sequential(
+            nn.Linear(input_dim, num_experts * 2),
+            nn.ELU(),
+            nn.Linear(num_experts * 2, num_experts),
+        )
+        self.experts = nn.ModuleList([
+            nn.Sequential(
+                nn.Linear(input_dim, expert_hidden),
+                nn.ELU(),
+                nn.Linear(expert_hidden, output_dim),
+            )
+            for _ in range(num_experts)
+        ])
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Args: x (batch, input_dim)  Returns: (batch, output_dim)"""
+        router_logits = self.router(x)  # (batch, num_experts)
+        router_weights = F.softmax(router_logits, dim=-1)  # (batch, num_experts)
+        expert_outs = torch.stack([e(x) for e in self.experts], dim=1)  # (batch, num_experts, output_dim)
+        out = (router_weights.unsqueeze(-1) * expert_outs).sum(dim=1)  # (batch, output_dim)
+        return out
 
 
 class CommandEncoder(nn.Module):
@@ -263,6 +341,9 @@ class TransformerActorCritic(nn.Module):
         nhead: int = 4,
         num_layers: int = 2,
         dropout: float = 0.1,
+        # MoE 参数（风格化动作追踪）
+        use_moe: bool = False,
+        num_experts: int = 4,
         # Actor / Critic MLP 参数
         actor_hidden_dims: list[int] = [256, 256],
         critic_hidden_dims: list[int] = [256, 256, 256],
@@ -315,17 +396,22 @@ class TransformerActorCritic(nn.Module):
             dropout=dropout,
         )
 
-        # ---- Actor MLP ----
+        # ---- Actor MLP (可选 MoE 增强风格化追踪) ----
         # 输入 = 当前帧本体感受 + dynamics embedding + command embedding
-        actor_input_dim = self.other_obs_dim + proprio_dim + emb_dim  + emb_dim
+        actor_input_dim = self.other_obs_dim + proprio_dim + emb_dim + emb_dim
         actor_layers = []
         prev_dim = actor_input_dim
-        for hidden_dim in actor_hidden_dims:
-            actor_layers.append(nn.Linear(prev_dim, hidden_dim))
+        for i, hidden_dim in enumerate(actor_hidden_dims):
+            if use_moe and i == 0:
+                # 第一层用 MoE：根据 cmd/dynamics 路由到不同风格专家
+                actor_layers.append(MoELayer(prev_dim, hidden_dim, num_experts=num_experts))
+            else:
+                actor_layers.append(nn.Linear(prev_dim, hidden_dim))
             actor_layers.append(activation_fn)
             prev_dim = hidden_dim
         actor_layers.append(nn.Linear(prev_dim, num_actions))
         self.actor = nn.Sequential(*actor_layers)
+        self.use_moe = use_moe
 
         # ---- Critic MLP ----
         critic_layers = []
@@ -339,7 +425,8 @@ class TransformerActorCritic(nn.Module):
 
         print(f"HistoryEncoder: obs_dim={proprio_dim}, emb_dim={emb_dim}, seq_len={history_length}, num_layers={num_layers}")
         print(f"CommandEncoder: cmd_dim={cmd_per_frame_dim}, emb_dim={emb_dim}, window_len={cmd_window_len}")
-        print(f"Actor MLP: input_dim={actor_input_dim} → {actor_hidden_dims} → {num_actions}")
+        moe_str = f" [MoE×{num_experts}]" if use_moe else ""
+        print(f"Actor MLP: input_dim={actor_input_dim} → {actor_hidden_dims} → {num_actions}{moe_str}")
         print(f"Critic MLP: input_dim={num_critic_obs} → {critic_hidden_dims} → 1")
 
         # ---- 动作噪声 ----

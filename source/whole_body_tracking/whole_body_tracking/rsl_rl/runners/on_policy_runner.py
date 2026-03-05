@@ -21,6 +21,7 @@ from whole_body_tracking.rsl_rl.modules import (
     StudentTeacher,
     StudentTeacherRecurrent,
     TransformerActorCritic,
+    Transformer1ActorCritic,
 )
 from whole_body_tracking.rsl_rl.utils import store_code_state
 

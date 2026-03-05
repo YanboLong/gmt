@@ -17,8 +17,9 @@ def export_policy_as_jit(policy: object, normalizer: object | None, path: str, f
         path: The path to the saving directory.
         filename: The name of exported JIT file. Defaults to "policy.pt".
     """
-    # 检测是否为 Transformer 架构
-    if hasattr(policy, "history_encoder") and hasattr(policy, "command_encoder"):
+    if hasattr(policy, "encoder_layers") and hasattr(policy, "future_command_mlp"):
+        policy_exporter = _TorchPolicyExporterTransformer1(policy, normalizer)
+    elif hasattr(policy, "history_encoder") and hasattr(policy, "command_encoder"):
         policy_exporter = _TorchPolicyExporterTransformer(policy, normalizer)
     else:
         policy_exporter = _TorchPolicyExporter(policy, normalizer)
@@ -39,8 +40,9 @@ def export_policy_as_onnx(
     """
     if not os.path.exists(path):
         os.makedirs(path, exist_ok=True)
-    # 检测是否为 Transformer 架构
-    if hasattr(policy, "history_encoder") and hasattr(policy, "command_encoder"):
+    if hasattr(policy, "encoder_layers") and hasattr(policy, "future_command_mlp"):
+        policy_exporter = _OnnxPolicyExporterTransformer1(policy, normalizer, verbose)
+    elif hasattr(policy, "history_encoder") and hasattr(policy, "command_encoder"):
         policy_exporter = _OnnxPolicyExporterTransformer(policy, normalizer, verbose)
     elif hasattr(policy, "long_history") or hasattr(policy, "long_history_mixer"):
         policy_exporter = _OnnxPolicyExporterDh(policy, normalizer, verbose)
@@ -440,4 +442,133 @@ class _OnnxPolicyExporterTransformer(torch.nn.Module):
             output_names=["actions"],
             dynamic_axes={},
         )
-            
+
+
+class _TorchPolicyExporterTransformer1(torch.nn.Module):
+    """Exporter of Transformer1ActorCritic into JIT file."""
+
+    def __init__(self, policy, normalizer=None):
+        super().__init__()
+        self.obs_mlp = copy.deepcopy(policy.obs_mlp)
+        self.command_mlp = copy.deepcopy(policy.command_mlp)
+        self.future_command_mlp = copy.deepcopy(policy.future_command_mlp)
+        self.history_mlp = copy.deepcopy(policy.history_mlp)
+        self.positional_encoding = copy.deepcopy(policy.positional_encoding)
+        self.encoder_layers = copy.deepcopy(policy.encoder_layers)
+        self.output_projection = copy.deepcopy(policy.output_projection)
+        self.actor = copy.deepcopy(policy.actor)
+
+        self.proprio_dim = policy.proprio_dim
+        self.history_length = policy.history_length
+        self.cmd_per_frame_dim = policy.cmd_per_frame_dim
+        self.cmd_window_len = policy.cmd_window_len
+        self.proprio_history_dim = policy.proprio_history_dim
+        self.cmd_window_flat_dim = policy.cmd_window_flat_dim
+
+        if normalizer:
+            self.normalizer = copy.deepcopy(normalizer)
+        else:
+            self.normalizer = torch.nn.Identity()
+
+    def forward(self, x):
+        x = self.normalizer(x)
+        proprio_flat = x[:, : self.proprio_history_dim]
+        proprio_current = proprio_flat.view(-1, self.history_length, self.proprio_dim)[:, -1, :]
+        cmd_flat = x[:, self.proprio_history_dim : self.proprio_history_dim + self.cmd_window_flat_dim]
+        cmd_current = cmd_flat.view(-1, self.cmd_window_len, self.cmd_per_frame_dim)[:, 0, :]
+
+        obs_emb = self.obs_mlp(proprio_current)
+        cmd_emb = self.command_mlp(cmd_current)
+        future_cmd_emb = self.future_command_mlp(cmd_flat)
+        history_emb = self.history_mlp(proprio_flat)
+        seq = torch.cat([
+            obs_emb.unsqueeze(1),
+            cmd_emb.unsqueeze(1),
+            future_cmd_emb.unsqueeze(1),
+            history_emb.unsqueeze(1),
+        ], dim=1)
+        seq = self.positional_encoding(seq)
+        for layer in self.encoder_layers:
+            seq = layer(seq)
+        projected = self.output_projection(seq[:, 0, :])
+        return self.actor(projected)
+
+    @torch.jit.export
+    def reset(self):
+        pass
+
+    def export(self, path, filename):
+        os.makedirs(path, exist_ok=True)
+        path = os.path.join(path, filename)
+        self.to("cpu")
+        traced_script_module = torch.jit.script(self)
+        traced_script_module.save(path)
+
+
+class _OnnxPolicyExporterTransformer1(torch.nn.Module):
+    """Exporter of Transformer1ActorCritic into ONNX file."""
+
+    def __init__(self, policy, normalizer=None, verbose=False):
+        super().__init__()
+        self.verbose = verbose
+
+        self.obs_mlp = copy.deepcopy(policy.obs_mlp)
+        self.command_mlp = copy.deepcopy(policy.command_mlp)
+        self.future_command_mlp = copy.deepcopy(policy.future_command_mlp)
+        self.history_mlp = copy.deepcopy(policy.history_mlp)
+        self.positional_encoding = copy.deepcopy(policy.positional_encoding)
+        self.encoder_layers = copy.deepcopy(policy.encoder_layers)
+        self.output_projection = copy.deepcopy(policy.output_projection)
+        self.actor = copy.deepcopy(policy.actor)
+
+        self.proprio_dim = policy.proprio_dim
+        self.history_length = policy.history_length
+        self.cmd_per_frame_dim = policy.cmd_per_frame_dim
+        self.cmd_window_len = policy.cmd_window_len
+        self.other_obs_dim = policy.other_obs_dim
+        self.proprio_history_dim = policy.proprio_history_dim
+        self.cmd_window_flat_dim = policy.cmd_window_flat_dim
+
+        if normalizer:
+            self.normalizer = copy.deepcopy(normalizer)
+        else:
+            self.normalizer = torch.nn.Identity()
+
+    def forward(self, x):
+        x = self.normalizer(x)
+        proprio_flat = x[:, : self.proprio_history_dim]
+        proprio_current = proprio_flat.view(-1, self.history_length, self.proprio_dim)[:, -1, :]
+        cmd_flat = x[:, self.proprio_history_dim : self.proprio_history_dim + self.cmd_window_flat_dim]
+        cmd_current = cmd_flat.view(-1, self.cmd_window_len, self.cmd_per_frame_dim)[:, 0, :]
+
+        obs_emb = self.obs_mlp(proprio_current)
+        cmd_emb = self.command_mlp(cmd_current)
+        future_cmd_emb = self.future_command_mlp(cmd_flat)
+        history_emb = self.history_mlp(proprio_flat)
+        seq = torch.cat([
+            obs_emb.unsqueeze(1),
+            cmd_emb.unsqueeze(1),
+            future_cmd_emb.unsqueeze(1),
+            history_emb.unsqueeze(1),
+        ], dim=1)
+        seq = self.positional_encoding(seq)
+        for layer in self.encoder_layers:
+            seq = layer(seq)
+        projected = self.output_projection(seq[:, 0, :])
+        return self.actor(projected)
+
+    def export(self, path, filename):
+        self.to("cpu")
+        input_features = self.proprio_history_dim + self.cmd_window_flat_dim + self.other_obs_dim
+        obs = torch.zeros(1, input_features)
+        torch.onnx.export(
+            self,
+            obs,
+            os.path.join(path, filename),
+            export_params=True,
+            opset_version=14,
+            verbose=self.verbose,
+            input_names=["obs"],
+            output_names=["actions"],
+            dynamic_axes={},
+        )

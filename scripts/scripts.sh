@@ -45,3 +45,16 @@ python scripts/sim2sim_g1.py
 
 
 python scripts/rsl_rl/train.py --task Tracking-Flat-MIRAX2-Wo-State-Estimation-v0 --num_envs 16384 --headless --logger tensorboard --motion_file ./data/mirax2/beyond_npz/ --run_name gmt 
+
+python -m torch.distributed.run \
+    --standalone \
+    --nproc_per_node=2 \
+    scripts/rsl_rl/train.py \
+    --task MIRAX2-Flat-v0 \
+    --num_envs 8192 \
+    --headless \
+    --motion_file /path/to/motion.npz
+
+# 4卡机器，用 GPU 0 和 1
+CUDA_VISIBLE_DEVICES=0,1 python -m torch.distributed.run \
+    --standalone --nproc_per_node=2 ...

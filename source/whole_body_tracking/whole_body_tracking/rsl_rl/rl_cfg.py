@@ -70,6 +70,12 @@ class RslRlPpoTransformerActorCriticCfg(RslRlPpoActorCriticCfg):
     num_layers: int = 2
     """HistoryEncoder 堆叠的 Transformer block 层数。"""
 
+    use_moe: bool = False
+    """Actor 是否使用 MoE 增强风格化动作追踪。"""
+
+    num_experts: int = 4
+    """MoE 专家数量（仅当 use_moe=True 时生效）。"""
+
     dropout: float = 0.1
     """Dropout 比率。"""
 

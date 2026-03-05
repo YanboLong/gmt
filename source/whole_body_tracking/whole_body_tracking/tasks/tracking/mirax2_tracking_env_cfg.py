@@ -89,7 +89,7 @@ class CommandsCfg:
         pose_range={
             "x": (-0.05, 0.05),
             "y": (-0.05, 0.05),
-            "z": (-0.01, 0.01),
+            "z": (0, 0.03),
             "roll": (-0.1, 0.1),
             "pitch": (-0.1, 0.1),
             "yaw": (-0.2, 0.2),
@@ -114,22 +114,6 @@ class ObservationsCfg:
     class PolicyCfg(ObsGroup):
         """Observations for policy group."""
 
-        # observation terms (order preserved)
-        # command = ObsTerm(func=mdp.generated_commands, params={"command_name": "motion"})
-        # command_future_joint_pos = ObsTerm(func=mdp.command_future_joint_pos, params={"command_name": "motion", "num_future": 10})
-        # motion_anchor_quat_b_future = ObsTerm(func=mdp.motion_anchor_quat_b_future, params={"command_name": "motion", "num_future": 10})
-        # motion_anchor_pos_b = ObsTerm(
-        #     func=mdp.motion_anchor_pos_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.25, n_max=0.25)
-        # )
-        # motion_anchor_ori_b = ObsTerm(
-        #     func=mdp.motion_anchor_ori_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.05, n_max=0.05)
-        # )
-        # base_lin_vel = ObsTerm(func=mdp.base_lin_vel, noise=Unoise(n_min=-0.5, n_max=0.5))
-        # base_ang_vel = ObsTerm(func=mdp.base_ang_vel, noise=Unoise(n_min=-0.2, n_max=0.2))
-        # joint_pos = ObsTerm(func=mdp.joint_pos_rel, noise=Unoise(n_min=-0.01, n_max=0.01))
-        # joint_vel = ObsTerm(func=mdp.joint_vel_rel, noise=Unoise(n_min=-0.5, n_max=0.5),scale=0.05)
-        # actions = ObsTerm(func=mdp.last_action)
-
         proprioception_obs = ObsTerm(
             func=mdp.proprioception_observations, 
             params={"command_name": "motion","history_length": 10}
@@ -139,10 +123,6 @@ class ObservationsCfg:
             func=mdp.motion_command_observations,
             params={"command_name": "motion", "num_past": 0, "num_future": 9}
         )
-
-        # motion_anchor_ori_b = ObsTerm(
-        #     func=mdp.motion_anchor_ori_b, params={"command_name": "motion"}, noise=Unoise(n_min=-0.05, n_max=0.05)
-        # )
 
         def __post_init__(self):
             self.enable_corruption = True
@@ -268,7 +248,7 @@ class RewardsCfg:
 
     motion_global_anchor_pos = RewTerm(
         func=mdp.motion_global_anchor_position_error_exp,
-        weight=2.0,
+        weight=0.5,
         params={"command_name": "motion", "std": 0.3},
     )
     motion_global_anchor_ori = RewTerm(
@@ -283,13 +263,13 @@ class RewardsCfg:
         params={"command_name": "motion", "std": 0.3},
     )
 
-    motion_ee_body_pos = RewTerm(
-        func=mdp.motion_relative_body_position_error_exp,
-        weight=1.0,
-        params={"command_name": "motion", "std": 0.1, 
-                "body_names": ["left_ankle_roll_link", "right_ankle_roll_link", 
-                "left_elbow_yaw_link", "right_elbow_yaw_link"]},
-    )
+    # motion_ee_body_pos = RewTerm(
+    #     func=mdp.motion_relative_body_position_error_exp,
+    #     weight=1.0,
+    #     params={"command_name": "motion", "std": 0.1, 
+    #             "body_names": ["left_ankle_roll_link", "right_ankle_roll_link", 
+    #             "left_elbow_yaw_link", "right_elbow_yaw_link"]},
+    # )
 
     motion_body_ori = RewTerm(
         func=mdp.motion_relative_body_orientation_error_exp,
@@ -321,17 +301,30 @@ class RewardsCfg:
         params={"command_name": "motion", "std": 3.14},
     )
 
-    motion_joint_pos = RewTerm(
-        func=mdp.motion_joint_position_error_exp,
-        weight=1.0,
-        params={"command_name": "motion", "std": 0.3},
+    # motion_joint_pos = RewTerm(
+    #     func=mdp.motion_joint_position_error_exp,
+    #     weight=1.0,
+    #     params={"command_name": "motion", "std": 0.3},
+    # )
+
+    anchor_height_error_penalty = RewTerm(
+        func=mdp.anchor_height_error_penalty,
+        weight=-10.0,
+        params={"command_name": "motion"},
     )
 
-    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-2e-1)
+    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1e-1)
 
     applied_torque_limits = RewTerm(func=mdp.applied_torque_limits, weight=-1e-1)
 
     joint_torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-4e-5)
+
+    knee_negative_power_penalty = RewTerm(
+        func=mdp.knee_negative_power_penalty,
+        weight=-10.0,
+        params={"asset_cfg": SceneEntityCfg("robot", joint_names=[".*_knee_joint"]), 
+        "deadband": 120.0, "power_norm": 400.0},
+    )
 
     joint_limit = RewTerm(
         func=mdp.joint_pos_limits,
@@ -364,6 +357,19 @@ class RewardsCfg:
                 body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
             ),
             "threshold": 300,
+        },
+    )
+
+    foot_sliding_penalty = RewTerm(
+        func=mdp.foot_sliding_penalty,
+        weight=-2.0,
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"]),
+            "sensor_cfg": SceneEntityCfg(
+                "contact_forces",
+                body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
+            ),
+            "contact_threshold": 5.0,
         },
     )
 
