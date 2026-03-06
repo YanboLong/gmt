@@ -24,6 +24,9 @@ parser.add_argument("--num_envs", type=int, default=None, help="Number of enviro
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
 parser.add_argument("--seed", type=int, default=None, help="Seed used for the environment")
 parser.add_argument("--max_iterations", type=int, default=None, help="RL Policy training iterations.")
+parser.add_argument(
+    "--distributed", action="store_true", default=False, help="Run training with multiple GPUs or nodes."
+)
 # parser.add_argument("--registry_name", type=str, required=True, help="The name of the wand registry.")
 
 # append RSL-RL cli arguments
@@ -96,6 +99,28 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     env_cfg.seed = agent_cfg.seed
     env_cfg.sim.device = args_cli.device if args_cli.device is not None else env_cfg.sim.device
 
+    # Multi-process + CUDA_VISIBLE_DEVICES causes Isaac Sim "CUDA in bad state" and unresolved USD (no rigid bodies).
+    # See: https://github.com/isaac-sim/IsaacLab/issues/2756
+    if os.environ.get("CUDA_VISIBLE_DEVICES") and (
+        os.environ.get("RANK") is not None or os.environ.get("LOCAL_RANK") is not None
+    ):
+        print(
+            "[WARNING] CUDA_VISIBLE_DEVICES is set while running with torch.distributed. "
+            "This can cause 'CUDA being in bad state' and 'No contact sensors/rigid bodies' errors. "
+            "Recommendation: remove CUDA_VISIBLE_DEVICES and use --distributed with torch.distributed.run."
+        )
+
+    # multi-gpu training: each process uses its local rank as device; process-specific usd_dir for URDF conversion
+    if getattr(args_cli, "distributed", False) and args_cli.distributed:
+        env_cfg.sim.device = f"cuda:{app_launcher.local_rank}"
+        agent_cfg.device = f"cuda:{app_launcher.local_rank}"
+        env_cfg.seed = agent_cfg.seed + app_launcher.local_rank
+        agent_cfg.seed = env_cfg.seed
+        if hasattr(env_cfg.scene, "robot") and hasattr(env_cfg.scene.robot, "spawn"):
+            spawn = env_cfg.scene.robot.spawn
+            if hasattr(spawn, "usd_dir") and spawn.usd_dir is None:
+                spawn.usd_dir = f"/tmp/IsaacLab/gmt_rank{app_launcher.local_rank}"
+            
     # # load the motion file from the wandb registry
     # registry_name = args_cli.registry_name
     # if ":" not in registry_name:  # Check if the registry name includes alias, if not, append ":latest"

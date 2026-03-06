@@ -178,9 +178,14 @@ class HistoryEncoder(nn.Module):
 
 
 class MoELayer(nn.Module):
-    """Mixture of Experts 层：根据输入（含 cmd_embed）路由到不同专家，实现风格化动作生成。
+    """Mixture of Experts 层：根据输入路由到不同专家，实现风格化动作生成。
 
-    不同 motion 风格（走、跑、跳舞等）由不同专家处理，router 根据 cmd/dynamics 表征自动选择。
+    优化点:
+      1. 支持独立 router 输入（如仅用 cmd_embed 做风格路由）
+      2. Top-K 稀疏路由 — 每个样本只激活 top_k 个 expert，降低计算量
+      3. 负载均衡 loss — 防止 router 坍缩到少数 expert
+      4. 批量并行计算 expert（einsum 代替 for 循环）
+      5. 可选共享基底 + expert 残差，加速收敛
     """
 
     def __init__(
@@ -189,31 +194,106 @@ class MoELayer(nn.Module):
         output_dim: int,
         num_experts: int = 4,
         expert_hidden: int | None = None,
+        top_k: int = 2,
+        router_input_dim: int | None = None,
+        use_shared_base: bool = True,
+        balance_coef: float = 0.01,
     ):
         super().__init__()
         self.num_experts = num_experts
+        self.top_k = min(top_k, num_experts)
+        self.balance_coef = balance_coef
+        self.use_shared_base = use_shared_base
         expert_hidden = expert_hidden or max(output_dim * 2, 64)
+
+        # Router: 支持独立输入维度（如只用 cmd_embed 路由）
+        r_in = router_input_dim if router_input_dim is not None else input_dim
         self.router = nn.Sequential(
-            nn.Linear(input_dim, num_experts * 2),
+            nn.Linear(r_in, num_experts * 2),
             nn.ELU(),
             nn.Linear(num_experts * 2, num_experts),
         )
-        self.experts = nn.ModuleList([
-            nn.Sequential(
+        self.router_input_dim = r_in
+
+        # 批量并行 expert: 用单个大矩阵代替 ModuleList
+        # 第一层: Kaiming uniform（与 nn.Linear 默认一致）
+        bound1 = 1.0 / math.sqrt(input_dim)
+        self.expert_w1 = nn.Parameter(torch.empty(num_experts, input_dim, expert_hidden).uniform_(-bound1, bound1))
+        self.expert_b1 = nn.Parameter(torch.empty(num_experts, expert_hidden).uniform_(-bound1, bound1))
+        # 第二层: zero-init — expert 初始贡献为零，训练中逐渐学到风格残差
+        self.expert_w2 = nn.Parameter(torch.zeros(num_experts, expert_hidden, output_dim))
+        self.expert_b2 = nn.Parameter(torch.zeros(num_experts, output_dim))
+
+        # 共享基底: 训练初期独自负责输出，expert 逐渐接管风格差异
+        if use_shared_base:
+            self.shared_base = nn.Sequential(
                 nn.Linear(input_dim, expert_hidden),
                 nn.ELU(),
                 nn.Linear(expert_hidden, output_dim),
             )
-            for _ in range(num_experts)
-        ])
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Args: x (batch, input_dim)  Returns: (batch, output_dim)"""
-        router_logits = self.router(x)  # (batch, num_experts)
-        router_weights = F.softmax(router_logits, dim=-1)  # (batch, num_experts)
-        expert_outs = torch.stack([e(x) for e in self.experts], dim=1)  # (batch, num_experts, output_dim)
-        out = (router_weights.unsqueeze(-1) * expert_outs).sum(dim=1)  # (batch, output_dim)
+        self._aux_loss: torch.Tensor | None = None
+        self._last_routing: dict[str, torch.Tensor] | None = None
+
+    def _compute_all_experts(self, x: torch.Tensor) -> torch.Tensor:
+        """用 einsum 并行计算所有 expert，显存高效。[B, E, out_dim]"""
+        h = torch.einsum("bi,eih->beh", x, self.expert_w1) + self.expert_b1
+        h = F.elu(h)
+        return torch.einsum("beh,eho->beo", h, self.expert_w2) + self.expert_b2
+
+    def _load_balance_loss(self, router_logits: torch.Tensor, top_k_indices: torch.Tensor) -> torch.Tensor:
+        """负载均衡 loss，鼓励 expert 被均匀使用。"""
+        one_hot = F.one_hot(top_k_indices, self.num_experts).float()  # [B, top_k, E]
+        f = one_hot.sum(dim=1).mean(dim=0)  # [E]
+        p = F.softmax(router_logits, dim=-1).mean(dim=0)  # [E]
+        return (f * p).sum() * self.num_experts
+
+    def forward(self, x: torch.Tensor, router_input: torch.Tensor | None = None) -> torch.Tensor:
+        """
+        Args:
+            x: (batch, input_dim) — expert 的输入
+            router_input: (batch, router_input_dim) — 可选的独立 router 输入
+        Returns:
+            out: (batch, output_dim)
+        """
+        r_in = router_input if router_input is not None else x
+        router_logits = self.router(r_in)  # [B, E]
+
+        top_k_logits, top_k_indices = torch.topk(router_logits, self.top_k, dim=-1)  # [B, top_k]
+        top_k_weights = F.softmax(top_k_logits, dim=-1)  # [B, top_k]
+        # 缓存最近一次路由结果，便于推理阶段分析激活的专家
+        self._last_routing = {
+            "top_k_indices": top_k_indices.detach(),
+            "top_k_weights": top_k_weights.detach(),
+            "router_logits": router_logits.detach(),
+        }
+
+        if self.training:
+            self._aux_loss = self._load_balance_loss(router_logits, top_k_indices) * self.balance_coef
+
+        # einsum 并行算全部 expert（E=4 时显存很小，比按样本索引权重高效得多）
+        all_expert_outs = self._compute_all_experts(x)  # [B, E, out_dim]
+
+        # 只取 top-k expert 的输出做加权（未选中的 expert 不参与梯度）
+        idx_exp = top_k_indices.unsqueeze(-1).expand(-1, -1, all_expert_outs.shape[-1])
+        selected_outs = torch.gather(all_expert_outs, 1, idx_exp)  # [B, top_k, out_dim]
+        out = (top_k_weights.unsqueeze(-1) * selected_outs).sum(dim=1)  # [B, out_dim]
+
+        if self.use_shared_base:
+            out = self.shared_base(x) + out
+
         return out
+
+    @property
+    def aux_loss(self) -> torch.Tensor:
+        """负载均衡辅助 loss，应加到总 loss 中。"""
+        if self._aux_loss is None:
+            return torch.tensor(0.0)
+        return self._aux_loss
+
+    def get_last_routing(self) -> dict[str, torch.Tensor] | None:
+        """返回最近一次 forward 的路由结果（top-k 专家索引/权重/logits）。"""
+        return self._last_routing
 
 
 class CommandEncoder(nn.Module):
@@ -396,22 +476,35 @@ class TransformerActorCritic(nn.Module):
             dropout=dropout,
         )
 
-        # ---- Actor MLP (可选 MoE 增强风格化追踪) ----
-        # 输入 = 当前帧本体感受 + dynamics embedding + command embedding
+        # ---- Actor: MoE / MLP ----
         actor_input_dim = self.other_obs_dim + proprio_dim + emb_dim + emb_dim
-        actor_layers = []
-        prev_dim = actor_input_dim
-        for i, hidden_dim in enumerate(actor_hidden_dims):
-            if use_moe and i == 0:
-                # 第一层用 MoE：根据 cmd/dynamics 路由到不同风格专家
-                actor_layers.append(MoELayer(prev_dim, hidden_dim, num_experts=num_experts))
-            else:
-                actor_layers.append(nn.Linear(prev_dim, hidden_dim))
-            actor_layers.append(activation_fn)
-            prev_dim = hidden_dim
-        actor_layers.append(nn.Linear(prev_dim, num_actions))
-        self.actor = nn.Sequential(*actor_layers)
         self.use_moe = use_moe
+        self._router_input_dim = emb_dim
+
+        if use_moe:
+            moe_output_dim = actor_hidden_dims[0]
+            self.moe_layer = MoELayer(
+                actor_input_dim, moe_output_dim,
+                num_experts=num_experts,
+                router_input_dim=self._router_input_dim,
+            )
+            self.actor_head = nn.Sequential(
+                activation_fn,
+                nn.Linear(moe_output_dim, num_actions),
+            )
+            print(f"Actor MoE: input={actor_input_dim}, router_input={self._router_input_dim}, "
+                  f"experts={num_experts}, top_k={self.moe_layer.top_k} → "
+                  f"{moe_output_dim} → {num_actions}")
+        else:
+            actor_layers: list[nn.Module] = []
+            prev_dim = actor_input_dim
+            for hidden_dim in actor_hidden_dims:
+                actor_layers.append(nn.Linear(prev_dim, hidden_dim))
+                actor_layers.append(activation_fn)
+                prev_dim = hidden_dim
+            actor_layers.append(nn.Linear(prev_dim, num_actions))
+            self.actor = nn.Sequential(*actor_layers)
+            print(f"Actor MLP: input_dim={actor_input_dim} → {actor_hidden_dims} → {num_actions}")
 
         # ---- Critic MLP ----
         critic_layers = []
@@ -423,11 +516,31 @@ class TransformerActorCritic(nn.Module):
         critic_layers.append(nn.Linear(prev_dim, 1))
         self.critic = nn.Sequential(*critic_layers)
 
-        print(f"HistoryEncoder: obs_dim={proprio_dim}, emb_dim={emb_dim}, seq_len={history_length}, num_layers={num_layers}")
-        print(f"CommandEncoder: cmd_dim={cmd_per_frame_dim}, emb_dim={emb_dim}, window_len={cmd_window_len}")
-        moe_str = f" [MoE×{num_experts}]" if use_moe else ""
-        print(f"Actor MLP: input_dim={actor_input_dim} → {actor_hidden_dims} → {num_actions}{moe_str}")
-        print(f"Critic MLP: input_dim={num_critic_obs} → {critic_hidden_dims} → 1")
+        # ---- 打印模型结构 ----
+        total_params = sum(p.numel() for p in self.parameters())
+        encoder_params = sum(p.numel() for p in self.history_encoder.parameters()) + sum(p.numel() for p in self.command_encoder.parameters())
+        critic_params = sum(p.numel() for p in self.critic.parameters())
+        actor_params = total_params - encoder_params - critic_params
+
+        print("=" * 60)
+        print("TransformerActorCritic")
+        print("=" * 60)
+        print(f"  HistoryEncoder: obs_dim={proprio_dim}, emb_dim={emb_dim}, "
+              f"seq_len={history_length}, num_layers={num_layers}, nhead={nhead}")
+        print(f"    {self.history_encoder}")
+        print(f"  CommandEncoder: cmd_dim={cmd_per_frame_dim}, emb_dim={emb_dim}, "
+              f"window_len={cmd_window_len}, nhead={nhead}")
+        print(f"    {self.command_encoder}")
+        if use_moe:
+            print(f"  MoELayer: {self.moe_layer}")
+            print(f"  ActorHead: {self.actor_head}")
+        else:
+            print(f"  Actor: {self.actor}")
+        print(f"  Critic: {self.critic}")
+        print("-" * 60)
+        print(f"  Params — encoder: {encoder_params:,}  actor: {actor_params:,}  "
+              f"critic: {critic_params:,}  total: {total_params:,}")
+        print("=" * 60)
 
         # ---- 动作噪声 ----
         self.noise_std_type = noise_std_type
@@ -477,15 +590,25 @@ class TransformerActorCritic(nn.Module):
 
     # ---- 前向推理 ----
 
-    def _compute_actor_input(self, observations: torch.Tensor) -> torch.Tensor:
-        """编码观测 → 拼接 actor 输入。"""
+    def _encode(self, observations: torch.Tensor):
+        """编码观测，返回 (actor_input, router_input)。"""
         proprio_history, proprio_current, cmd_window = self._split_obs(observations)
-        # 1. 历史编码
-        dynamics_embed = self.history_encoder(proprio_history)  # (batch, emb_dim)
-        # 2. 命令编码
-        cmd_embed = self.command_encoder(dynamics_embed, cmd_window)  # (batch, emb_dim)
-        # 3. 拼接
+        dynamics_embed = self.history_encoder(proprio_history)
+        cmd_embed = self.command_encoder(dynamics_embed, cmd_window)
         actor_input = torch.cat([proprio_current, dynamics_embed, cmd_embed], dim=-1)
+        return actor_input, cmd_embed
+
+    def _actor_forward(self, actor_input: torch.Tensor, router_input: torch.Tensor) -> torch.Tensor:
+        """根据模式选择 actor 前向路径。"""
+        if self.use_moe:
+            h = self.moe_layer(actor_input, router_input=router_input)
+            return self.actor_head(h)
+        else:
+            return self.actor(actor_input)
+
+    def _compute_actor_input(self, observations: torch.Tensor) -> torch.Tensor:
+        """兼容旧接口：编码观测 → 拼接 actor 输入。"""
+        actor_input, _ = self._encode(observations)
         return actor_input
 
     # ---- 标准接口 ----
@@ -509,7 +632,8 @@ class TransformerActorCritic(nn.Module):
         return self.distribution.entropy().sum(dim=-1)
 
     def update_distribution(self, observations: torch.Tensor):
-        mean = self.actor(self._compute_actor_input(observations))
+        actor_input, router_input = self._encode(observations)
+        mean = self._actor_forward(actor_input, router_input)
         if self.noise_std_type == "scalar":
             std = self.std.expand_as(mean)
         elif self.noise_std_type == "log":
@@ -526,12 +650,37 @@ class TransformerActorCritic(nn.Module):
         return self.distribution.log_prob(actions).sum(dim=-1)
 
     def act_inference(self, observations: torch.Tensor) -> torch.Tensor:
-        return self.actor(self._compute_actor_input(observations))
+        actor_input, router_input = self._encode(observations)
+        return self._actor_forward(actor_input, router_input)
+
+    def get_last_moe_routing(self) -> dict[str, torch.Tensor] | None:
+        """获取最近一次 actor 前向的 MoE 路由结果。非 MoE 模式返回 None。"""
+        if not self.use_moe or not hasattr(self, "moe_layer"):
+            return None
+        return self.moe_layer.get_last_routing()
 
     def evaluate(self, critic_observations: torch.Tensor, **kwargs) -> torch.Tensor:
         return self.critic(critic_observations)
 
     def load_state_dict(self, state_dict, strict=True):
+        # Resume 时确保 MoE 专家参数被正确加载
+        moe_keys = []
+        if self.use_moe and hasattr(self, "moe_layer"):
+            moe_keys = [k for k in state_dict if k.startswith("moe_layer.")]
+            print(f"moe_keys: {moe_keys}")
+            if not moe_keys:
+                # 兼容 DDP 的 "module." 前缀
+                state_dict = {k.replace("module.", ""): v for k, v in state_dict.items()}
+                moe_keys = [k for k in state_dict if k.startswith("moe_layer.")]
+            if moe_keys:
+                expert_w2_pre = self.moe_layer.expert_w2.data.norm().item()
+                expert_w1_pre = self.moe_layer.expert_w1.data.norm().item()
         super().load_state_dict(state_dict, strict=strict)
+        if self.use_moe and hasattr(self, "moe_layer") and moe_keys:
+            expert_w2_post = self.moe_layer.expert_w2.data.norm().item()
+            expert_w1_post = self.moe_layer.expert_w1.data.norm().item()
+            print(
+                f"[Resume] MoE loaded: expert_w1 {expert_w1_pre:.4f}->{expert_w1_post:.4f}, "
+                f"expert_w2 {expert_w2_pre:.4f}->{expert_w2_post:.4f}"
+            )
         return True
-

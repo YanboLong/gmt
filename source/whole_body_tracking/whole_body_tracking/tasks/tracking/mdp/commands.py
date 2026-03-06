@@ -260,7 +260,8 @@ class MotionCommand(CommandTerm):
 
         # Warmup + Ramp 调度：全局仿真步数
         self.sim_dt = env.cfg.decimation * env.cfg.sim.dt
-        self._global_sim_step = 360200 #0
+        self._global_sim_step = 0
+
         # 频率抖动冷却：记录每个 env 上次被 jitter 的全局步数，用于 cooldown
         self._last_jitter_global_step = torch.full(
             (self.num_envs,), -100000, dtype=torch.long, device=self.device
@@ -273,6 +274,14 @@ class MotionCommand(CommandTerm):
         self._assign_motion(torch.arange(self.num_envs, device=self.device, dtype=torch.long))
         # 初始化缓存
         self._refresh_motion_cache()
+
+    def set_global_sim_step(self, step: int) -> None:
+        """Resume 时设置实际已执行的仿真步数，使 warmup/ramp/curriculum 调度正确。
+
+        Args:
+            step: 累计全局仿真步数，通常为 current_learning_iteration * num_steps_per_env
+        """
+        self._global_sim_step = step
 
     @property
     def command(self) -> torch.Tensor:  # TODO Consider again if this is the best observation

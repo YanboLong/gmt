@@ -455,6 +455,19 @@ class OnPolicyRunner:
         # -- load current learning iteration
         if resumed_training:
             self.current_learning_iteration = loaded_dict["iter"]
+            # 同步 MotionCommand._global_sim_step，使 warmup/ramp/curriculum 调度正确
+            try:
+                env = getattr(self.env, "unwrapped", self.env)
+                if hasattr(env, "command_manager"):
+                    cmd = env.command_manager.get_term("motion")
+                    if hasattr(cmd, "set_global_sim_step"):
+                        step = self.current_learning_iteration * self.num_steps_per_env
+                        cmd.set_global_sim_step(step)
+                        if not self.disable_logs:
+                            print(f"[Resume] set motion command _global_sim_step = {step}")
+            except (AttributeError, KeyError) as e:
+                if not self.disable_logs:
+                    print(f"[Resume] skip set_global_sim_step: {e}")
         return loaded_dict["infos"]
 
     def get_inference_policy(self, device=None):

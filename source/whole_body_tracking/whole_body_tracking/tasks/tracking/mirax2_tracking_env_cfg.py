@@ -248,7 +248,7 @@ class RewardsCfg:
 
     motion_global_anchor_pos = RewTerm(
         func=mdp.motion_global_anchor_position_error_exp,
-        weight=0.5,
+        weight=1.5,
         params={"command_name": "motion", "std": 0.3},
     )
     motion_global_anchor_ori = RewTerm(
@@ -301,11 +301,11 @@ class RewardsCfg:
         params={"command_name": "motion", "std": 3.14},
     )
 
-    # motion_joint_pos = RewTerm(
-    #     func=mdp.motion_joint_position_error_exp,
-    #     weight=1.0,
-    #     params={"command_name": "motion", "std": 0.3},
-    # )
+    motion_joint_pos = RewTerm(
+        func=mdp.motion_joint_position_error_exp,
+        weight=1.0,
+        params={"command_name": "motion", "std": 0.6},
+    )
 
     anchor_height_error_penalty = RewTerm(
         func=mdp.anchor_height_error_penalty,

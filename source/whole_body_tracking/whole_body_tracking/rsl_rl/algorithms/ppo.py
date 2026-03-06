@@ -206,6 +206,7 @@ class PPO:
         mean_surrogate_loss = 0
         mean_entropy = 0
         mean_gradient_penalty_loss = 0
+        mean_moe_balance_loss = 0
         # -- RND loss
         if self.rnd:
             mean_rnd_loss = 0
@@ -303,7 +304,7 @@ class PPO:
                     #       then the learning rate should be the same across all GPUs.
                     if self.gpu_global_rank == 0:
                         if kl_mean > self.desired_kl * 2.0:
-                            self.learning_rate = max(1e-5, self.learning_rate / 1.5)
+                            self.learning_rate = max(1e-4, self.learning_rate / 1.5)
                         elif kl_mean < self.desired_kl / 2.0 and kl_mean > 0.0:
                             self.learning_rate = min(1e-2, self.learning_rate * 1.5)
 
@@ -348,7 +349,13 @@ class PPO:
             # Gradient penalty loss
             gradient_penalty_term = gradient_penalty_coef * gradient_penalty_loss
             loss += gradient_penalty_term
-                        
+
+            # MoE load balance loss
+            moe_balance_loss = torch.tensor(0.0, device=self.device)
+            if hasattr(self.policy, 'moe_layer'):
+                moe_balance_loss = self.policy.moe_layer.aux_loss
+                loss += moe_balance_loss
+
             # Random Network Distillation loss
             if self.rnd:
                 # predict the embedding and the target
@@ -388,6 +395,7 @@ class PPO:
             mean_surrogate_loss += surrogate_loss.item()
             mean_entropy += entropy_batch.mean().item()
             mean_gradient_penalty_loss += gradient_penalty_loss.item()
+            mean_moe_balance_loss += moe_balance_loss.item()
             # -- RND loss
             if mean_rnd_loss is not None:
                 mean_rnd_loss += rnd_loss.item()
@@ -402,6 +410,7 @@ class PPO:
         mean_surrogate_loss /= num_updates
         mean_entropy /= num_updates
         mean_gradient_penalty_loss /= num_updates
+        mean_moe_balance_loss /= num_updates
         # -- For RND
         if mean_rnd_loss is not None:
             mean_rnd_loss /= num_updates
@@ -418,6 +427,7 @@ class PPO:
             "entropy": mean_entropy,
             "gradient_penalty": mean_gradient_penalty_loss,
             "gradient_penalty_coef": gradient_penalty_coef,
+            "moe_balance": mean_moe_balance_loss,
         }
         if self.rnd:
             loss_dict["rnd"] = mean_rnd_loss

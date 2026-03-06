@@ -282,8 +282,8 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     # motion_anchor_ori_b_noise = motion_anchor_ori_b(env, command_name)
     # motion_anchor_ori_b_noise = motion_anchor_ori_b_noise + torch.empty_like(motion_anchor_ori_b_noise).uniform_(-0.05, 0.05)
 
-    # base_projected_gravity = projected_gravity(env)
-    # base_projected_gravity = base_projected_gravity + torch.empty_like(base_projected_gravity).uniform_(-0.05, 0.05)
+    base_projected_gravity = projected_gravity(env)
+    base_projected_gravity = base_projected_gravity + torch.empty_like(base_projected_gravity).uniform_(-0.05, 0.05)
 
     base_ang = base_ang_vel(env)
     base_ang = base_ang + torch.empty_like(base_ang).uniform_(-0.2, 0.2)
@@ -298,7 +298,7 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     
     # 拼接所有本体感受特征
     # proprioception_features = torch.cat([motion_anchor_ori_b_noise, base_projected_gravity, base_ang, joint_pos, joint_vel, last_act], dim=-1)
-    proprioception_features = torch.cat([joint_pos, joint_vel, base_ang, last_act], dim=-1)
+    proprioception_features = torch.cat([joint_pos, joint_vel, base_projected_gravity, base_ang, last_act], dim=-1)
     
     # 获取或创建历史buffer
     proprioception_buffer = _get_or_create_buffer(env, history_length=history_length)
@@ -336,6 +336,7 @@ def motion_command_observations(
 
     mat = matrix_from_quat(ori_b)
     anchor_ori_b = mat[..., :2].reshape(env.num_envs, num_frames, 6)
+    anchor_ori_b = anchor_ori_b + torch.empty_like(anchor_ori_b).uniform_(-0.05, 0.05)
 
     joint_pos = data["joint_pos"]
     joint_vel = data["joint_vel"]
