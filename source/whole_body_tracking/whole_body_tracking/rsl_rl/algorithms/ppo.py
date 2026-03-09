@@ -92,8 +92,17 @@ class PPO:
         # PPO components
         self.policy = policy
         self.policy.to(self.device)
-        # Create optimizer
-        self.optimizer = optim.Adam(self.policy.parameters(), lr=learning_rate)
+        # Create separate optimizers for actor and critic
+        critic_param_ids = set()
+        if hasattr(self.policy, "critic"):
+            critic_param_ids = set(id(p) for p in self.policy.critic.parameters())
+        elif hasattr(self.policy, "critic_heads"):
+            for head in self.policy.critic_heads:
+                critic_param_ids.update(id(p) for p in head.parameters())
+        actor_params = [p for p in self.policy.parameters() if id(p) not in critic_param_ids]
+        critic_params = [p for p in self.policy.parameters() if id(p) in critic_param_ids]
+        self.actor_optimizer = optim.Adam(actor_params, lr=learning_rate)
+        self.critic_optimizer = optim.Adam(critic_params, lr=learning_rate)
         # Create rollout storage
         self.storage: RolloutStorage = None  # type: ignore
         self.transition = RolloutStorage.Transition()
@@ -304,7 +313,7 @@ class PPO:
                     #       then the learning rate should be the same across all GPUs.
                     if self.gpu_global_rank == 0:
                         if kl_mean > self.desired_kl * 2.0:
-                            self.learning_rate = max(1e-4, self.learning_rate / 1.5)
+                            self.learning_rate = max(5e-5, self.learning_rate / 1.5)
                         elif kl_mean < self.desired_kl / 2.0 and kl_mean > 0.0:
                             self.learning_rate = min(1e-2, self.learning_rate * 1.5)
 
@@ -315,7 +324,9 @@ class PPO:
                         self.learning_rate = lr_tensor.item()
 
                     # Update the learning rate for all parameter groups
-                    for param_group in self.optimizer.param_groups:
+                    for param_group in self.actor_optimizer.param_groups:
+                        param_group["lr"] = self.learning_rate
+                    for param_group in self.critic_optimizer.param_groups:
                         param_group["lr"] = self.learning_rate
 
             # Surrogate loss
@@ -367,7 +378,8 @@ class PPO:
 
             # Compute the gradients
             # -- For PPO
-            self.optimizer.zero_grad()
+            self.actor_optimizer.zero_grad()
+            self.critic_optimizer.zero_grad()
             loss.backward()
             # -- For RND
             if self.rnd:
@@ -379,12 +391,10 @@ class PPO:
                 self.reduce_parameters()
 
             # Apply the gradients
-            # -- For PPO
-            if self.update_step % self.value_update_freq != 0 :
-                self.policy.critic.zero_grad()
-
             nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
-            self.optimizer.step()
+            self.actor_optimizer.step()
+            if self.update_step % self.value_update_freq == 0:
+                self.critic_optimizer.step()
             # -- For RND
             if self.rnd_optimizer:
                 self.rnd_optimizer.step()

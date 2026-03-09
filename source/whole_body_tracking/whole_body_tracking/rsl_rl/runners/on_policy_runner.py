@@ -406,7 +406,8 @@ class OnPolicyRunner:
         # -- Save model
         saved_dict = {
             "model_state_dict": self.alg.policy.state_dict(),
-            "optimizer_state_dict": self.alg.optimizer.state_dict(),
+            "actor_optimizer_state_dict": self.alg.actor_optimizer.state_dict(),
+            "critic_optimizer_state_dict": self.alg.critic_optimizer.state_dict(),
             "iter": self.current_learning_iteration,
             "infos": infos,
         }
@@ -447,8 +448,14 @@ class OnPolicyRunner:
                 self.privileged_obs_normalizer.load_state_dict(loaded_dict["obs_norm_state_dict"])
         # -- load optimizer if used
         if load_optimizer and resumed_training:
-            # -- algorithm optimizer
-            self.alg.optimizer.load_state_dict(loaded_dict["optimizer_state_dict"])
+            # -- algorithm optimizers (actor + critic)
+            if "actor_optimizer_state_dict" in loaded_dict and "critic_optimizer_state_dict" in loaded_dict:
+                self.alg.actor_optimizer.load_state_dict(loaded_dict["actor_optimizer_state_dict"])
+                self.alg.critic_optimizer.load_state_dict(loaded_dict["critic_optimizer_state_dict"])
+            elif "optimizer_state_dict" in loaded_dict :
+                self.alg.optimizer.load_state_dict(loaded_dict["optimizer_state_dict"])
+                # old checkpoint with single optimizer: cannot load into separate optimizers, skip
+                print("[Resume] Warning: checkpoint has old optimizer format, skipping optimizer load. Use --resume with a newer checkpoint for full resume.")
             # -- RND optimizer if used
             if self.alg.rnd:
                 self.alg.rnd_optimizer.load_state_dict(loaded_dict["rnd_optimizer_state_dict"])
