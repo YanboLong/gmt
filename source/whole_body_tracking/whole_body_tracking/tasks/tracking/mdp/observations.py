@@ -24,6 +24,8 @@ from isaaclab.envs.mdp import (
     last_action,
 )
 
+import isaaclab.envs.mdp as mdp
+
 from whole_body_tracking.tasks.tracking.mdp.commands import MotionCommand
 
 if TYPE_CHECKING:
@@ -285,20 +287,20 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     base_projected_gravity = projected_gravity(env)
     base_projected_gravity = base_projected_gravity + torch.empty_like(base_projected_gravity).uniform_(-0.05, 0.05)
 
-    base_ang = base_ang_vel(env)
+    base_ang = mdp.base_ang_vel(env)
     base_ang = base_ang + torch.empty_like(base_ang).uniform_(-0.2, 0.2)
     
-    joint_pos = joint_pos_rel(env)
+    joint_pos = mdp.joint_pos_rel(env)
     joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
     
-    joint_vel = joint_vel_rel(env)
+    joint_vel = mdp.joint_vel(env)
     joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
     
-    last_act = last_action(env)
+    last_act = mdp.last_action(env)
     
     # 拼接所有本体感受特征
     # proprioception_features = torch.cat([motion_anchor_ori_b_noise, base_projected_gravity, base_ang, joint_pos, joint_vel, last_act], dim=-1)
-    proprioception_features = torch.cat([joint_pos, joint_vel, base_projected_gravity, base_ang, last_act], dim=-1)
+    proprioception_features = torch.cat([joint_pos, joint_vel * 0.2, base_projected_gravity, base_ang, last_act], dim=-1)
     
     # 获取或创建历史buffer
     proprioception_buffer = _get_or_create_buffer(env, history_length=history_length)
@@ -340,47 +342,6 @@ def motion_command_observations(
 
     joint_pos = data["joint_pos"]
     joint_vel = data["joint_vel"]
-    command = torch.cat([joint_pos, joint_vel, anchor_ori_b], dim=-1)
+    command = torch.cat([joint_pos, joint_vel * 0.2, anchor_ori_b], dim=-1)
 
     return command.reshape(env.num_envs, -1)
-
-def command_observations(
-    env: ManagerBasedEnv,
-    command_name: str = "motion",
-    num_future: int = 10,
-) -> torch.Tensor:
-    """组合所有 actor 观测项的构建函数，包含本体感受历史信息。
-    
-    该函数组合了以下观测项（按顺序）：
-    1. command: 生成的命令
-    2. command_future_joint_pos: 未来N帧的关节位置命令
-    3. motion_anchor_quat_b_future: 未来N帧的 motion anchor 姿态（相对于当前帧）
-    4. motion_anchor_pos_b: motion anchor 位置（相对于 robot anchor）
-    5. motion_anchor_ori_b: motion anchor 姿态（相对于 robot anchor）
-    
-    Args:
-        env: 环境管理器
-        command_name: 命令名称，默认为 "motion"
-        num_future: 未来帧数量，默认为 10
-        history_length: 历史长度（帧数），默认为 10
-        
-    Returns:
-        拼接后的观测张量，形状为 (num_envs, obs_dim)
-    """
-    # 收集所有观测项
-    obs_list = []
-    
-    # 1. command
-    obs_list.append(generated_commands(env, command_name=command_name))
-    
-    # 2. command_future_joint_pos
-    obs_list.append(command_future_joint_pos(env, command_name=command_name, num_future=num_future))
-    
-    # 3. motion_anchor_quat_b_future
-    obs_list.append(motion_anchor_quat_b_future(env, command_name=command_name, num_future=num_future))
-       
-    # 4. motion_anchor_ori_b
-    obs_list.append(motion_anchor_ori_b(env, command_name=command_name))
-            
-    # 拼接所有观测项
-    return torch.cat(obs_list, dim=-1)

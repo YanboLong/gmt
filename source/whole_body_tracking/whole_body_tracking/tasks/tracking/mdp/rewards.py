@@ -32,6 +32,10 @@ def anchor_height_error_penalty(
     error_z = command.anchor_pos_w[:, 2] - command.robot_anchor_pos_w[:, 2]
     return torch.square(error_z)
 
+def motion_base_orientation_error_exp(env: ManagerBasedRLEnv, command_name: str, std: float) -> torch.Tensor:
+    command: MotionCommand = env.command_manager.get_term(command_name)
+    error = quat_error_magnitude(command.body_quat_w[:, 0], command.robot_body_quat_w[:, 0]) ** 2
+    return torch.exp(-error / std**2)
 
 def motion_global_anchor_orientation_error_exp(env: ManagerBasedRLEnv, command_name: str, std: float) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
@@ -87,25 +91,25 @@ def motion_global_body_orientation_error_exp(
 
 
 def motion_global_body_linear_velocity_error_exp(
-    env: ManagerBasedRLEnv, command_name: str, std: float, body_names: list[str] | None = None
+    env: ManagerBasedRLEnv, command_name: str, std: float, body_names: list[str] | None = None, penalty_factor: float = 0.1
 ) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
     body_indexes = _get_body_indexes(command, body_names)
     error = torch.sum(
         torch.square(command.body_lin_vel_w[:, body_indexes] - command.robot_body_lin_vel_w[:, body_indexes]), dim=-1
     )
-    return torch.exp(-error.mean(-1) / std**2)
+    return torch.exp(-error.mean(-1) / std**2) - penalty_factor * error.mean(-1)
 
 
 def motion_global_body_angular_velocity_error_exp(
-    env: ManagerBasedRLEnv, command_name: str, std: float, body_names: list[str] | None = None
+    env: ManagerBasedRLEnv, command_name: str, std: float, body_names: list[str] | None = None, penalty_factor: float = 0.1
 ) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
     body_indexes = _get_body_indexes(command, body_names)
     error = torch.sum(
         torch.square(command.body_ang_vel_w[:, body_indexes] - command.robot_body_ang_vel_w[:, body_indexes]), dim=-1
     )
-    return torch.exp(-error.mean(-1) / std**2)
+    return torch.exp(-error.mean(-1) / std**2) - penalty_factor * error.mean(-1)
 
 def motion_joint_position_error_exp(env: ManagerBasedRLEnv, command_name: str, std: float) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)

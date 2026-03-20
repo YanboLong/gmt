@@ -233,7 +233,6 @@ class MoELayer(nn.Module):
             )
 
         self._aux_loss: torch.Tensor | None = None
-        self._last_routing: dict[str, torch.Tensor] | None = None
 
     def _compute_all_experts(self, x: torch.Tensor) -> torch.Tensor:
         """用 einsum 并行计算所有 expert，显存高效。[B, E, out_dim]"""
@@ -261,12 +260,6 @@ class MoELayer(nn.Module):
 
         top_k_logits, top_k_indices = torch.topk(router_logits, self.top_k, dim=-1)  # [B, top_k]
         top_k_weights = F.softmax(top_k_logits, dim=-1)  # [B, top_k]
-        # 缓存最近一次路由结果，便于推理阶段分析激活的专家
-        self._last_routing = {
-            "top_k_indices": top_k_indices.detach(),
-            "top_k_weights": top_k_weights.detach(),
-            "router_logits": router_logits.detach(),
-        }
 
         if self.training:
             self._aux_loss = self._load_balance_loss(router_logits, top_k_indices) * self.balance_coef
@@ -290,10 +283,6 @@ class MoELayer(nn.Module):
         if self._aux_loss is None:
             return torch.tensor(0.0)
         return self._aux_loss
-
-    def get_last_routing(self) -> dict[str, torch.Tensor] | None:
-        """返回最近一次 forward 的路由结果（top-k 专家索引/权重/logits）。"""
-        return self._last_routing
 
 
 class CommandEncoder(nn.Module):
@@ -375,6 +364,7 @@ class CommandEncoder(nn.Module):
         # 残差连接：结合 query（动态信息）和当前帧命令（直接信息）
         # 方案1：直接使用当前帧作为残差（强调当前帧的重要性）
         s = current_cmd_token + attn_output
+        # s = query + attn_output
         # 方案2：加权组合（平衡 query 和当前帧，可选）
         # alpha = 0.3  # query 权重，可调
         # s = alpha * query + (1 - alpha) * current_cmd_token + attn_output
@@ -652,12 +642,6 @@ class TransformerActorCritic(nn.Module):
     def act_inference(self, observations: torch.Tensor) -> torch.Tensor:
         actor_input, router_input = self._encode(observations)
         return self._actor_forward(actor_input, router_input)
-
-    def get_last_moe_routing(self) -> dict[str, torch.Tensor] | None:
-        """获取最近一次 actor 前向的 MoE 路由结果。非 MoE 模式返回 None。"""
-        if not self.use_moe or not hasattr(self, "moe_layer"):
-            return None
-        return self.moe_layer.get_last_routing()
 
     def evaluate(self, critic_observations: torch.Tensor, **kwargs) -> torch.Tensor:
         return self.critic(critic_observations)
