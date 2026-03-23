@@ -30,7 +30,8 @@ class MotionOffsetJointPositionAction(JointAction):
         # Offset is overridden per-step in process_actions; parent uses offset=0 from cfg default
         super().__init__(cfg, env)
         self._command_name = cfg.command_name
-
+        self._offset = self._asset.data.default_joint_pos[:, self._joint_ids].clone()
+        
     def process_actions(self, actions: torch.Tensor):
         """Use motion reference joint_pos as offset each step."""
         self._raw_actions[:] = actions

@@ -161,8 +161,8 @@ class EventCfg:
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
             "static_friction_range": (0.6, 1.4),
-            "dynamic_friction_range": (0.5, 0.9),
-            "restitution_range": (0.0, 0.2),
+            "dynamic_friction_range": (0.3, 1.2),
+            "restitution_range": (0.0, 0.1),
             "num_buckets": 256,
         },
     )
@@ -275,11 +275,11 @@ class RewardsCfg:
         params={"command_name": "motion", "std": 0.4},
     )
 
-    motion_base_ori = RewTerm(
-        func=mdp.motion_base_orientation_error_exp,
-        weight=0.5,
-        params={"command_name": "motion", "std": 0.4},
-    )
+    # motion_base_ori = RewTerm(
+    #     func=mdp.motion_base_orientation_error_exp,
+    #     weight=0.5,
+    #     params={"command_name": "motion", "std": 0.4},
+    # )
 
     motion_body_pos = RewTerm(
         func=mdp.motion_relative_body_position_error_exp,
@@ -287,12 +287,13 @@ class RewardsCfg:
         params={"command_name": "motion", "std": 0.3},
     )
 
-    motion_ee_body_pos = RewTerm(
-        func=mdp.motion_relative_body_position_error_exp,
-        weight=2.0,
-        params={"command_name": "motion", "std": 0.1, 
-                "body_names": ["left_elbow_yaw_link", "right_elbow_yaw_link"]},
-    )
+    # motion_ee_body_pos = RewTerm(
+    #     func=mdp.motion_relative_body_position_error_exp,
+    #     weight=1.0,
+    #     params={"command_name": "motion", "std": 0.1, 
+    #             "body_names": ["left_ankle_roll_link", "right_ankle_roll_link", 
+    #             "left_elbow_yaw_link", "right_elbow_yaw_link"]},
+    # )
 
     motion_body_ori = RewTerm(
         func=mdp.motion_relative_body_orientation_error_exp,
@@ -314,7 +315,7 @@ class RewardsCfg:
 
     motion_feet_lin_vel = RewTerm(
         func=mdp.motion_global_body_linear_velocity_error_exp,
-        weight=1.0,
+        weight=0.3,
         params={"command_name": "motion", "std": 0.5, 
             "body_names": ["left_ankle_roll_link", "right_ankle_roll_link"],
             "penalty_factor": 0.3},
@@ -322,7 +323,7 @@ class RewardsCfg:
     
     motion_feet_ang_vel = RewTerm(
         func=mdp.motion_global_body_angular_velocity_error_exp,
-        weight=1.0,
+        weight=0.3,
         params={"command_name": "motion", "std": 1.57, 
             "body_names": ["left_ankle_roll_link", "right_ankle_roll_link"],
             "penalty_factor": 0.3},
@@ -340,11 +341,13 @@ class RewardsCfg:
         params={"command_name": "motion"},
     )
 
-    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-3e-1)
+    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-2e-1)
 
     applied_torque_limits = RewTerm(func=mdp.applied_torque_limits, weight=-1e-1)
 
-    joint_torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-1e-4)
+    joint_torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-4e-5)
+
+    joint_acc_l2 = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-7)
 
     knee_negative_power_penalty = RewTerm(
         func=mdp.knee_negative_power_penalty,

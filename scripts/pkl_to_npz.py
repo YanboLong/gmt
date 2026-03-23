@@ -61,6 +61,7 @@ from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
 from whole_body_tracking.robots.mirax3 import MIRAX3_CYLINDER_CFG
 from whole_body_tracking.robots.mirox1 import MIROX1_CYLINDER_CFG
 from whole_body_tracking.robots.mirax2 import MIRAX2_CYLINDER_CFG
+from whole_body_tracking.robots.mirax2_1 import MIRAX2_1_CYLINDER_CFG
 
 @configclass
 class ReplayMotionsSceneCfg(InteractiveSceneCfg):
@@ -80,6 +81,9 @@ class ReplayMotionsSceneCfg(InteractiveSceneCfg):
     if args_cli.robot == "mirax2":
         # articulation
         robot: ArticulationCfg = MIRAX2_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+    elif args_cli.robot == "mirax2_1":
+        # articulation
+        robot: ArticulationCfg = MIRAX2_1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
     elif args_cli.robot == "mirax3":
         # articulation
         robot: ArticulationCfg = MIRAX3_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")

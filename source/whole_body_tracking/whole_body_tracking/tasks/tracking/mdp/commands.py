@@ -153,6 +153,7 @@ class MotionCommand(CommandTerm):
         )
         # 采样权重：config.yaml 时 = 文件夹权重 × (文件时长/文件夹内总时长)；否则纯按时长加权
         if folder_infos is not None:
+            print(f"[MotionCommand] folder_infos: {folder_infos}")
             weights_list: list[float] = []
             idx = 0
             for _folder_name, folder_weight, file_paths in folder_infos:
@@ -655,7 +656,7 @@ class MotionCommand(CommandTerm):
             progress = self._motion_sampling_progress()
             
             sorted_indices = torch.argsort(self.motion_avg_survival_time, descending=False)  # 从低到高
-            top_k = len(sorted_indices)
+            top_k = min(100, len(sorted_indices))
 
             def _fmt_time(seconds: float) -> str:
                 if seconds < 60:
@@ -988,8 +989,8 @@ class MotionCommandCfg(CommandTermCfg):
     # P_fail: 基于失败率（1 - 存活比例），带 cap_beta 封顶
     # P_novel: 1/√(count+1)，偏好少采样的运动序列
     # P_uniform: 按时长加权，时长越长的运动序列采样概率越高
-    weight_fail: float = 0.2      # 失败率分量目标权重
-    weight_novel: float = 0.05    # 新颖性分量目标权重（剩余 = 1 - fail - novel 给时长加权分量）
+    weight_fail: float = 0.15      # 失败率分量目标权重
+    weight_novel: float = 0.01    # 新颖性分量目标权重（剩余 = 1 - fail - novel 给时长加权分量）
 
     # 失败率封顶系数：capped_fail = min(fail_rate, cap_beta × mean_fail)
     # 防止极端难度序列独占采样预算，值越大封顶越宽松

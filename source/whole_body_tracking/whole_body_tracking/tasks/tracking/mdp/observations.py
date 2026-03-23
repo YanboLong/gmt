@@ -290,7 +290,7 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     base_ang = mdp.base_ang_vel(env)
     base_ang = base_ang + torch.empty_like(base_ang).uniform_(-0.2, 0.2)
     
-    joint_pos = mdp.joint_pos_rel(env)
+    joint_pos = mdp.joint_pos(env)
     joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
     
     joint_vel = mdp.joint_vel(env)

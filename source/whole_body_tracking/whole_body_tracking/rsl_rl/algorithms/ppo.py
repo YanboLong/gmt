@@ -101,8 +101,8 @@ class PPO:
                 critic_param_ids.update(id(p) for p in head.parameters())
         actor_params = [p for p in self.policy.parameters() if id(p) not in critic_param_ids]
         critic_params = [p for p in self.policy.parameters() if id(p) in critic_param_ids]
-        self.actor_optimizer = optim.Adam(actor_params, lr=learning_rate)
-        self.critic_optimizer = optim.Adam(critic_params, lr=learning_rate)
+        self.actor_optimizer = optim.Adam(actor_params, lr=1e-4)
+        self.critic_optimizer = optim.Adam(critic_params, lr=1e-3)
         # Create rollout storage
         self.storage: RolloutStorage = None  # type: ignore
         self.transition = RolloutStorage.Transition()
