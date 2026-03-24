@@ -141,7 +141,7 @@ class ObservationsCfg:
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
         base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
         joint_pos = ObsTerm(func=mdp.joint_pos)
-        joint_vel = ObsTerm(func=mdp.joint_vel)
+        joint_vel = ObsTerm(func=mdp.joint_vel, scale=0.2)
         # joint_default_pos = ObsTerm(func=mdp.robot_joint_default_pos, params={"command_name": "motion"})
         actions = ObsTerm(func=mdp.last_action)
 

@@ -2,7 +2,7 @@ from isaaclab.utils import configclass
 
 from whole_body_tracking.robots.mirax2_1 import MIRAX2_1_ACTION_SCALE, MIRAX2_1_CYLINDER_CFG
 from whole_body_tracking.tasks.tracking.config.g1.agents.rsl_rl_ppo_cfg import LOW_FREQ_SCALE
-from whole_body_tracking.tasks.tracking.mirax2_tracking_env_cfg import TrackingEnvCfg
+from whole_body_tracking.tasks.tracking.mirax2_1_tracking_env_cfg import TrackingEnvCfg
 
 
 @configclass
