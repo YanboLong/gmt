@@ -17,9 +17,9 @@ class MIRAX2_1_FlatPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         critic_hidden_dims=[512, 256, 128],
         activation="elu",
         # Transformer 参数
-        proprio_dim=87,             # 本体感受单帧维度：ang_vel(3)+joint_pos(N)+joint_vel(N)+action(N)
+        proprio_dim=93,             # 本体感受单帧维度：ang_vel(3)+joint_pos(N)+joint_vel(N)+action(N)
         history_length=10,          # 历史帧数
-        cmd_per_frame_dim=60,       # 命令每帧维度：anchor_ori_b(6)+joint_pos(N)+joint_vel(N)
+        cmd_per_frame_dim=64,       # 命令每帧维度：anchor_ori_b(6)+joint_pos(N)+joint_vel(N)
         cmd_window_len=10,          # 命令窗口 = 5(past) + 1(current) + 10(future)
         emb_dim=128,
         nhead=4,
