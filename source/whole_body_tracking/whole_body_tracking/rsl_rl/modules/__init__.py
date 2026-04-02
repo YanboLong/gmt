@@ -10,6 +10,7 @@ from .actor_critic_recurrent import ActorCriticRecurrent
 from .dh_actor_critic import DHActorCritic
 from .transformer_actor_critic import TransformerActorCritic
 from .transformer1_actor_critic import Transformer1ActorCritic
+from .sonic_robot_motion_actor_critic import SonicRobotMotionActorCritic
 from .normalizer import EmpiricalNormalization, Normalizer
 from .rnd import RandomNetworkDistillation
 from .student_teacher import StudentTeacher
@@ -21,6 +22,7 @@ __all__ = [
     "DHActorCritic",
     "TransformerActorCritic",
     "Transformer1ActorCritic",
+    "SonicRobotMotionActorCritic",
     "EmpiricalNormalization",
     "Normalizer",
     "RandomNetworkDistillation",

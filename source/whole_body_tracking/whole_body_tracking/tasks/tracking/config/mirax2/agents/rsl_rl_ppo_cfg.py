@@ -11,6 +11,7 @@ class MIRAX2FlatPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     save_interval = 500
     experiment_name = "MIRAX2_flat"
     empirical_normalization = True
+    clip_actions = 10.0
     policy = RslRlPpoTransformerActorCriticCfg(
         init_noise_std=1.0,
         actor_hidden_dims=[256, 256, 128],

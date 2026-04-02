@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 import torch
 import torch.nn as nn
 import torch.optim as optim
@@ -48,7 +49,13 @@ class PPO:
         act_permutation = None,
         frame_stack = 15,
         sym_coef = 1.0,
-        value_update_freq = 1
+        value_update_freq = 1,
+        motion_reconstruction_coef: float = 0.0,
+        critic_learning_rate: float | None = None,
+        adaptive_lr_min: float = 5e-5,
+        adaptive_lr_max: float = 1e-2,
+        actor_std_clamp_min: float | None = None,
+        actor_std_clamp_max: float | None = None,
     ):
         # device-related parameters
         print("======ppo device ",device)
@@ -103,6 +110,13 @@ class PPO:
         critic_params = [p for p in self.policy.parameters() if id(p) in critic_param_ids]
         self.actor_optimizer = optim.Adam(actor_params, lr=1e-4)
         self.critic_optimizer = optim.Adam(critic_params, lr=1e-3)
+        self.critic_learning_rate = critic_learning_rate if critic_learning_rate is not None else learning_rate
+        self.actor_optimizer = optim.Adam(actor_params, lr=learning_rate)
+        self.critic_optimizer = optim.Adam(critic_params, lr=self.critic_learning_rate)
+        self.adaptive_lr_min = adaptive_lr_min
+        self.adaptive_lr_max = adaptive_lr_max
+        self.actor_std_clamp_min = actor_std_clamp_min
+        self.actor_std_clamp_max = actor_std_clamp_max
         # Create rollout storage
         self.storage: RolloutStorage = None  # type: ignore
         self.transition = RolloutStorage.Transition()
@@ -123,7 +137,10 @@ class PPO:
         self.normalize_advantage_per_mini_batch = normalize_advantage_per_mini_batch
         self.update_step = 0
         self.value_update_freq: int = value_update_freq
+        self.motion_reconstruction_coef = motion_reconstruction_coef
         print("cirtic update freq:", self.value_update_freq)
+        if self.motion_reconstruction_coef > 0.0:
+            print("motion_reconstruction_coef:", self.motion_reconstruction_coef)
 
         self.gradient_penalty_coef_schedule = [0.001, 0.006, 500, 2000]
         self.counter = 0
@@ -216,6 +233,10 @@ class PPO:
         mean_entropy = 0
         mean_gradient_penalty_loss = 0
         mean_moe_balance_loss = 0
+        mean_motion_recon_loss = 0.0
+        track_motion_recon = self.motion_reconstruction_coef > 0.0 and callable(
+            getattr(self.policy, "motion_reconstruction_loss", None)
+        )
         # -- RND loss
         if self.rnd:
             mean_rnd_loss = 0
@@ -313,9 +334,12 @@ class PPO:
                     #       then the learning rate should be the same across all GPUs.
                     if self.gpu_global_rank == 0:
                         if kl_mean > self.desired_kl * 2.0:
-                            self.learning_rate = max(5e-5, self.learning_rate / 1.5)
+                            self.learning_rate = max(self.adaptive_lr_min, self.learning_rate / 1.5)
                         elif kl_mean < self.desired_kl / 2.0 and kl_mean > 0.0:
-                            self.learning_rate = min(1e-2, self.learning_rate * 1.5)
+                            self.learning_rate = min(self.adaptive_lr_max, self.learning_rate * 1.5)
+                        self.learning_rate = max(
+                            self.adaptive_lr_min, min(self.adaptive_lr_max, self.learning_rate)
+                        )
 
                     # Update the learning rate for all GPUs
                     if self.is_multi_gpu:
@@ -323,11 +347,11 @@ class PPO:
                         torch.distributed.broadcast(lr_tensor, src=0)
                         self.learning_rate = lr_tensor.item()
 
-                    # Update the learning rate for all parameter groups
+                    # 仅调整 actor LR；critic 保持固定 critic_learning_rate（与 SONIC Table 4 一致）
                     for param_group in self.actor_optimizer.param_groups:
                         param_group["lr"] = self.learning_rate
                     for param_group in self.critic_optimizer.param_groups:
-                        param_group["lr"] = self.learning_rate
+                        param_group["lr"] = self.critic_learning_rate
 
             # Surrogate loss
             ratio = torch.exp(actions_log_prob_batch - torch.squeeze(old_actions_log_prob_batch))
@@ -367,6 +391,12 @@ class PPO:
                 moe_balance_loss = self.policy.moe_layer.aux_loss
                 loss += moe_balance_loss
 
+            # SONIC-style motion reconstruction L_recon (encoder + motion ref decoder)
+            motion_recon_loss = torch.tensor(0.0, device=self.device)
+            if track_motion_recon:
+                motion_recon_loss = self.policy.motion_reconstruction_loss(obs_batch)
+                loss += self.motion_reconstruction_coef * motion_recon_loss
+
             # Random Network Distillation loss
             if self.rnd:
                 # predict the embedding and the target
@@ -399,6 +429,23 @@ class PPO:
             if self.rnd_optimizer:
                 self.rnd_optimizer.step()
 
+            # 对角 std：每步后拉回合法区间并清理 NaN/Inf（与 Table 4 一致时由 cfg 指定上下界；未配置则用安全默认防止 Normal 崩溃）
+            smin = self.actor_std_clamp_min if self.actor_std_clamp_min is not None else 1e-6
+            smax = self.actor_std_clamp_max if self.actor_std_clamp_max is not None else 10.0
+            with torch.no_grad():
+                if hasattr(self.policy, "std"):
+                    self.policy.std.data = torch.nan_to_num(
+                        self.policy.std.data, nan=0.05, posinf=smax, neginf=smin
+                    )
+                    self.policy.std.clamp_(smin, smax)
+                elif hasattr(self.policy, "log_std"):
+                    lmin = math.log(smin) if smin > 0 else -20.0
+                    lmax = math.log(smax) if smax > 0 else 5.0
+                    self.policy.log_std.data = torch.nan_to_num(
+                        self.policy.log_std.data, nan=math.log(0.05), posinf=lmax, neginf=lmin
+                    )
+                    self.policy.log_std.clamp_(lmin, lmax)
+
             # Store the losses
             if self.update_step % self.value_update_freq == 0 :
                 mean_value_loss += value_loss.item()
@@ -406,6 +453,9 @@ class PPO:
             mean_entropy += entropy_batch.mean().item()
             mean_gradient_penalty_loss += gradient_penalty_loss.item()
             mean_moe_balance_loss += moe_balance_loss.item()
+            if track_motion_recon:
+                mean_motion_recon_loss += motion_recon_loss.item()
+
             # -- RND loss
             if mean_rnd_loss is not None:
                 mean_rnd_loss += rnd_loss.item()
@@ -421,6 +471,8 @@ class PPO:
         mean_entropy /= num_updates
         mean_gradient_penalty_loss /= num_updates
         mean_moe_balance_loss /= num_updates
+        if track_motion_recon:
+            mean_motion_recon_loss /= num_updates
         # -- For RND
         if mean_rnd_loss is not None:
             mean_rnd_loss /= num_updates
@@ -438,6 +490,7 @@ class PPO:
             "gradient_penalty": mean_gradient_penalty_loss,
             "gradient_penalty_coef": gradient_penalty_coef,
             "moe_balance": mean_moe_balance_loss,
+            "motion_reconstruction": mean_motion_recon_loss if track_motion_recon else 0.0,
         }
         if self.rnd:
             loss_dict["rnd"] = mean_rnd_loss

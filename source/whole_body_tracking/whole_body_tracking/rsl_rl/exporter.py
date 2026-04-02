@@ -21,6 +21,8 @@ def export_policy_as_jit(policy: object, normalizer: object | None, path: str, f
         policy_exporter = _TorchPolicyExporterTransformer1(policy, normalizer)
     elif hasattr(policy, "history_encoder") and hasattr(policy, "command_encoder"):
         policy_exporter = _TorchPolicyExporterTransformer(policy, normalizer)
+    elif hasattr(policy, "robot_encoder"):
+        policy_exporter = _TorchPolicyExporterSonic(policy, normalizer)
     else:
         policy_exporter = _TorchPolicyExporter(policy, normalizer)
     policy_exporter.export(path, filename)
@@ -44,6 +46,8 @@ def export_policy_as_onnx(
         policy_exporter = _OnnxPolicyExporterTransformer1(policy, normalizer, verbose)
     elif hasattr(policy, "history_encoder") and hasattr(policy, "command_encoder"):
         policy_exporter = _OnnxPolicyExporterTransformer(policy, normalizer, verbose)
+    elif hasattr(policy, "robot_encoder"):
+        policy_exporter = _OnnxPolicyExporterSonic(policy, normalizer, verbose)
     elif hasattr(policy, "long_history") or hasattr(policy, "long_history_mixer"):
         policy_exporter = _OnnxPolicyExporterDh(policy, normalizer, verbose)
     elif hasattr(policy, "vae"):
@@ -131,6 +135,12 @@ class _TorchPolicyExporterTransformer(torch.nn.Module):
         else:
             self.actor = copy.deepcopy(policy.actor)
 
+        self.use_actor_residual = getattr(policy, "use_actor_residual", False)
+        if self.use_actor_residual and getattr(policy, "residual_mlp", None) is not None:
+            self.residual_mlp = copy.deepcopy(policy.residual_mlp)
+        else:
+            self.residual_mlp = None
+
         self.proprio_dim = policy.proprio_dim
         self.history_length = policy.history_length
         self.cmd_per_frame_dim = policy.cmd_per_frame_dim
@@ -162,8 +172,12 @@ class _TorchPolicyExporterTransformer(torch.nn.Module):
         actor_input = torch.cat([proprio_current, dynamics_embed, cmd_embed], dim=-1)
         if self.use_moe:
             h = self.moe_layer(actor_input, router_input=cmd_embed)
-            return self.actor_head(h)
-        return self.actor(actor_input)
+            base = self.actor_head(h)
+        else:
+            base = self.actor(actor_input)
+        if self.use_actor_residual and self.residual_mlp is not None:
+            return base + self.residual_mlp(actor_input)
+        return base
 
     @torch.jit.export
     def reset(self):
@@ -262,6 +276,113 @@ class _OnnxPolicyExporter(torch.nn.Module):
                 output_names=["actions"],
                 dynamic_axes={},
             )
+
+def _assert_sonic_policy_obs_matches_weights(policy: object) -> None:
+    """Sonic 策略：标称 obs 切分须与网络权重一致，否则导出的 ONNX 输入维会错。
+
+    期望展平 policy 输入维度 = ``proprio_history_dim + cmd_window_flat_dim``，
+    且 ``robot_encoder.fc1.in_features == cmd_window_flat_dim``，
+    ``actor.fc1.in_features == proprio_history_dim + token_dim``。
+    """
+    enc_in = int(policy.robot_encoder.fc1.in_features)
+    cfg_cmd = int(policy.cmd_window_flat_dim)
+    if enc_in != cfg_cmd:
+        raise ValueError(
+            f"Sonic export: cmd_window_flat_dim ({cfg_cmd}) != robot_encoder.fc1.in_features ({enc_in}). "
+            "Policy config 与 checkpoint 权重不一致，请勿导出。"
+        )
+    ph = int(policy.proprio_history_dim)
+    tok = int(policy.token_dim)
+    act_in = int(policy.actor.fc1.in_features)
+    if act_in != ph + tok:
+        raise ValueError(
+            f"Sonic export: actor.fc1.in_features ({act_in}) != proprio_history_dim + token_dim ({ph + tok}). "
+            "Policy 内部维度不一致，请勿导出。"
+        )
+
+
+class _OnnxPolicyExporterSonic(torch.nn.Module):
+    """Export ``SonicRobotMotionActorCritic`` 确定性动作头：与 ``act_inference`` 一致。
+
+    ``obs`` → 切分本体历史与命令窗 → ``robot_encoder``（含 FSQ）→ 拼接 token → ``SonicControlDecoder``。
+    不包含 critic / 采样噪声，导出为动作均值，供部署推理。
+
+    ONNX 输入 ``obs`` 形状为 ``[batch, proprio_history_dim + cmd_window_flat_dim]``（例如 MIRAX2.1 Sonic：
+    ``93*10 + 64*10 = 1570``），与训练时 policy 组观测展平长度一致。
+    """
+
+    def __init__(self, policy, normalizer=None, verbose=False):
+        super().__init__()
+        self.verbose = verbose
+        _assert_sonic_policy_obs_matches_weights(policy)
+        self.robot_encoder = copy.deepcopy(policy.robot_encoder)
+        self.actor = copy.deepcopy(policy.actor)
+        self.proprio_dim = policy.proprio_dim
+        self.history_length = policy.history_length
+        self.cmd_per_frame_dim = policy.cmd_per_frame_dim
+        self.cmd_window_len = policy.cmd_window_len
+        self.proprio_history_dim = policy.proprio_history_dim
+        self.cmd_window_flat_dim = policy.cmd_window_flat_dim
+        if normalizer:
+            self.normalizer = copy.deepcopy(normalizer)
+        else:
+            self.normalizer = torch.nn.Identity()
+
+    def _split_obs(self, observations: torch.Tensor):
+        idx = 0
+        proprio_flat = observations[:, idx : idx + self.proprio_history_dim]
+        idx += self.proprio_history_dim
+        cmd_flat = observations[:, idx : idx + self.cmd_window_flat_dim]
+        return proprio_flat, cmd_flat
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = self.normalizer(x)
+        proprio_flat, cmd_flat = self._split_obs(x)
+        token = self.robot_encoder(cmd_flat)
+        actor_input = torch.cat([proprio_flat, token], dim=-1)
+        return self.actor(actor_input)
+
+    def export(self, path, filename):
+        os.makedirs(path, exist_ok=True)
+        self.to("cpu")
+        # 与 __init__ 中校验一致；显式用 encoder 第一层输入维作为 cmd 展平长度（= cmd_window_flat_dim）
+        input_features = self.proprio_history_dim + self.robot_encoder.fc1.in_features
+        if self.verbose:
+            print(
+                f"[Sonic ONNX] obs dim={input_features} "
+                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={self.robot_encoder.fc1.in_features})"
+            )
+        obs = torch.zeros(1, input_features)
+        torch.onnx.export(
+            self,
+            obs,
+            os.path.join(path, filename),
+            export_params=True,
+            opset_version=14,
+            verbose=self.verbose,
+            input_names=["obs"],
+            output_names=["actions"],
+            dynamic_axes={},
+        )
+
+
+class _TorchPolicyExporterSonic(_OnnxPolicyExporterSonic):
+    """JIT 导出：与 ``_OnnxPolicyExporterSonic`` 同一计算图。"""
+
+    def __init__(self, policy, normalizer=None):
+        super().__init__(policy, normalizer, verbose=False)
+
+    @torch.jit.export
+    def reset(self):
+        pass
+
+    def export(self, path, filename):
+        os.makedirs(path, exist_ok=True)
+        out = os.path.join(path, filename)
+        self.to("cpu")
+        traced = torch.jit.script(self)
+        traced.save(out)
+
 
 class _OnnxPolicyExporterDWAQ(torch.nn.Module):
     """Exporter of actor-critic into ONNX file."""
@@ -376,6 +497,12 @@ class _OnnxPolicyExporterTransformer(torch.nn.Module):
         else:
             self.actor = copy.deepcopy(policy.actor)
 
+        self.use_actor_residual = getattr(policy, "use_actor_residual", False)
+        if self.use_actor_residual and getattr(policy, "residual_mlp", None) is not None:
+            self.residual_mlp = copy.deepcopy(policy.residual_mlp)
+        else:
+            self.residual_mlp = None
+
         self.proprio_dim = policy.proprio_dim
         self.history_length = policy.history_length
         self.cmd_per_frame_dim = policy.cmd_per_frame_dim
@@ -411,8 +538,12 @@ class _OnnxPolicyExporterTransformer(torch.nn.Module):
         actor_input = torch.cat([proprio_current, dynamics_embed, cmd_embed], dim=-1)
         if self.use_moe:
             h = self.moe_layer(actor_input, router_input=cmd_embed)
-            return self.actor_head(h)
-        return self.actor(actor_input)
+            base = self.actor_head(h)
+        else:
+            base = self.actor(actor_input)
+        if self.use_actor_residual and self.residual_mlp is not None:
+            return base + self.residual_mlp(actor_input)
+        return base
 
     def export(self, path, filename):
         self.to("cpu")

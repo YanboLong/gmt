@@ -8,7 +8,41 @@
 """Launch Isaac Sim Simulator first."""
 
 import argparse
+import os
 import sys
+
+
+def _gmt_apply_dist_physical_gpus() -> None:
+    """多卡时按 rank 只暴露一张物理 GPU，避免 Isaac/Omniverse Vulkan 与 CUDA 枚举不一致。
+
+    用法（8 卡机器上前 4 张已占用，只用 4–7 训 4 进程）::
+
+        export GMT_DIST_PHYSICAL_GPUS=4,5,6,7
+        torchrun --nproc_per_node=4 ... train.py --distributed ...
+
+    须保证 ``len(GMT_DIST_PHYSICAL_GPUS 列表) == nproc_per_node``。
+    """
+    spec = os.environ.get("GMT_DIST_PHYSICAL_GPUS", "").strip()
+    lr_s = os.environ.get("LOCAL_RANK")
+    if not spec or lr_s is None:
+        return
+    ids = [x.strip() for x in spec.split(",") if x.strip()]
+    if not ids:
+        return
+    lr = int(lr_s)
+    if lr >= len(ids):
+        raise RuntimeError(
+            f"LOCAL_RANK={lr} 超出 GMT_DIST_PHYSICAL_GPUS 长度 ({len(ids)}): {ids}"
+        )
+    os.environ["CUDA_VISIBLE_DEVICES"] = ids[lr]
+    os.environ["GMT_DIST_ONE_VISIBLE_GPU"] = "1"
+    print(f"[GMT] LOCAL_RANK={lr} → 仅可见物理 GPU {ids[lr]}（CUDA 内为 cuda:0）")
+
+
+def _gmt_torch_local_rank() -> int:
+    """与 torchrun 一致；单卡可见时 AppLauncher 可能未设置 local_rank。"""
+    return int(os.environ.get("LOCAL_RANK", "0"))
+
 
 from isaaclab.app import AppLauncher
 
@@ -42,14 +76,36 @@ if args_cli.video:
 # clear out sys.argv for Hydra
 sys.argv = [sys.argv[0]] + hydra_args
 
+_gmt_apply_dist_physical_gpus()
+
+# AppLauncher 在 distributed=True 时会把 active_gpu / physics_gpu 设为 LOCAL_RANK。
+# 每进程仅 1 张可见 GPU（GMT_DIST_ONE_VISIBLE_GPU）时 CUDA 只有 ordinal 0，必须用 0 否则会
+# cudaErrorInvalidDevice → “CUDA in bad state” / PhysX 无法创建 context。
+_gmt_single_visible = os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1" and getattr(
+    args_cli, "distributed", False
+)
+_gmt_saved_app_distributed = False
+if _gmt_single_visible:
+    _gmt_saved_app_distributed = args_cli.distributed
+    args_cli.distributed = False
+    args_cli.device = "cuda:0"
+    _ws = int(os.environ.get("WORLD_SIZE", "1"))
+    if _ws > 1:
+        _n = max((os.cpu_count() or 1) // _ws, 1)
+        os.environ["PXR_WORK_THREAD_LIMIT"] = str(_n)
+        os.environ["OPENBLAS_NUM_THREADS"] = str(_n)
+        sys.argv.append(f"--/plugins/carb.tasking.plugin/threadCount={_n}")
+    print("[GMT] AppLauncher: 单卡可见模式 → device=cuda:0，active_gpu/physics_gpu=0（非 LOCAL_RANK）")
+
 # launch omniverse app
 app_launcher = AppLauncher(args_cli)
+if _gmt_single_visible:
+    args_cli.distributed = _gmt_saved_app_distributed
 simulation_app = app_launcher.app
 
 """Rest everything follows."""
 
 import gymnasium as gym
-import os
 import torch
 from datetime import datetime
 
@@ -101,25 +157,34 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
     # Multi-process + CUDA_VISIBLE_DEVICES causes Isaac Sim "CUDA in bad state" and unresolved USD (no rigid bodies).
     # See: https://github.com/isaac-sim/IsaacLab/issues/2756
-    if os.environ.get("CUDA_VISIBLE_DEVICES") and (
-        os.environ.get("RANK") is not None or os.environ.get("LOCAL_RANK") is not None
+    # 若使用 GMT_DIST_PHYSICAL_GPUS，则为每 rank 故意只暴露一张卡，可忽略该警告。
+    if (
+        os.environ.get("CUDA_VISIBLE_DEVICES")
+        and os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") != "1"
+        and (os.environ.get("RANK") is not None or os.environ.get("LOCAL_RANK") is not None)
     ):
         print(
             "[WARNING] CUDA_VISIBLE_DEVICES is set while running with torch.distributed. "
             "This can cause 'CUDA being in bad state' and 'No contact sensors/rigid bodies' errors. "
-            "Recommendation: remove CUDA_VISIBLE_DEVICES and use --distributed with torch.distributed.run."
+            "Recommendation: remove CUDA_VISIBLE_DEVICES and use --distributed with torch.distributed.run, "
+            "or use GMT_DIST_PHYSICAL_GPUS=4,5,6,7 for per-rank single-GPU isolation."
         )
 
     # multi-gpu training: each process uses its local rank as device; process-specific usd_dir for URDF conversion
     if getattr(args_cli, "distributed", False) and args_cli.distributed:
-        env_cfg.sim.device = f"cuda:{app_launcher.local_rank}"
-        agent_cfg.device = f"cuda:{app_launcher.local_rank}"
-        env_cfg.seed = agent_cfg.seed + app_launcher.local_rank
+        lr = _gmt_torch_local_rank()
+        if os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1":
+            env_cfg.sim.device = "cuda:0"
+            agent_cfg.device = "cuda:0"
+        else:
+            env_cfg.sim.device = f"cuda:{lr}"
+            agent_cfg.device = f"cuda:{lr}"
+        env_cfg.seed = agent_cfg.seed + lr
         agent_cfg.seed = env_cfg.seed
         if hasattr(env_cfg.scene, "robot") and hasattr(env_cfg.scene.robot, "spawn"):
             spawn = env_cfg.scene.robot.spawn
             if hasattr(spawn, "usd_dir") and spawn.usd_dir is None:
-                spawn.usd_dir = f"/tmp/IsaacLab/gmt_rank{app_launcher.local_rank}"
+                spawn.usd_dir = f"/tmp/IsaacLab/gmt_rank{lr}"
             
     # # load the motion file from the wandb registry
     # registry_name = args_cli.registry_name
@@ -163,8 +228,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if isinstance(env.unwrapped, DirectMARLEnv):
         env = multi_agent_to_single_agent(env)
 
-    # wrap around environment for rsl-rl
-    env = RslRlVecEnvWrapper(env)
+    # wrap around environment for rsl-rl（与 IsaacLab 一致：runner 的 clip_actions 在此生效）
+    env = RslRlVecEnvWrapper(env, clip_actions=getattr(agent_cfg, "clip_actions", None))
 
     # create runner from rsl-rl
     runner = OnPolicyRunner(

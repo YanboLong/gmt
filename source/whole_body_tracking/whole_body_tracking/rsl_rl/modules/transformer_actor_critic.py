@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -10,6 +11,17 @@ from whole_body_tracking.rsl_rl.utils import resolve_nn_activation
 
 
 # ==================== 网络组件 ====================
+
+
+def _conv1d_length_out(
+    length_in: int,
+    kernel_size: int,
+    stride: int,
+    padding: int = 0,
+    dilation: int = 1,
+) -> int:
+    """与 ``nn.Conv1d`` 输出序列长度一致（默认 padding=0, dilation=1）。"""
+    return (length_in + 2 * padding - dilation * (kernel_size - 1) - 1) // stride + 1
 
 
 class PositionalEncoding(nn.Module):
@@ -176,6 +188,71 @@ class HistoryEncoder(nn.Module):
         dynamics_embedding = tokens[:, -1, :]
         return dynamics_embedding
 
+class CNNHistoryEncoder(nn.Module):
+    def __init__(
+        self,
+        obs_dim: int,
+        emb_dim: int = 128,
+        seq_len: int = 10,
+        # 须满足每层 L_out>0 且下一层 kernel_size<=L_out。原 (6,3)+(4,2) 在 seq_len=10 时第一层后 L=2，第二层 k=4 非法。
+        kernel_size: list[int] | None = None,
+        filter_size: list[int] | None = None,
+        stride_size: list[int] | None = None,
+        use_batch_norm=False,  # 是否在 CNN 中使用 BatchNorm
+    ):
+        super().__init__()
+        self.obs_dim = obs_dim
+        self.emb_dim = emb_dim
+        self.seq_len = seq_len
+        kernel_size = kernel_size if kernel_size is not None else [4, 3]
+        filter_size = filter_size if filter_size is not None else [32, 16]
+        stride_size = stride_size if stride_size is not None else [2, 1]
+        self.kernel_size = kernel_size
+        self.filter_size = filter_size
+        self.stride_size = stride_size
+        self.use_batch_norm = use_batch_norm
+        #define long_history CNN
+        long_history_layers = []
+        #define long_history 2D CNN for robot multimodal sensor data
+        
+        in_channels = self.obs_dim
+        cnn_output_len = self.seq_len
+        for out_channels, k_size, s_size in zip(filter_size, kernel_size, stride_size):
+            if k_size > cnn_output_len:
+                raise ValueError(
+                    f"CNNHistoryEncoder: Conv1d 输入长度 {cnn_output_len} < kernel_size {k_size}。"
+                    f" seq_len={self.seq_len}, kernels={kernel_size}, strides={stride_size}。"
+                    f" 请减小 kernel、增大 stride 间隔、或增加历史长度。"
+                )
+            long_history_layers.append(
+                nn.Conv1d(in_channels=in_channels, out_channels=out_channels, kernel_size=k_size, stride=s_size)
+            )
+            if use_batch_norm:
+                long_history_layers.append(nn.BatchNorm1d(out_channels))
+            long_history_layers.append(nn.ReLU())
+            cnn_output_len = _conv1d_length_out(cnn_output_len, k_size, s_size)
+            if cnn_output_len <= 0:
+                raise ValueError(
+                    f"CNNHistoryEncoder: 卷积后序列长度变为 {cnn_output_len}（非正）。"
+                    f" seq_len={self.seq_len}, kernels={kernel_size}, strides={stride_size}。"
+                )
+            in_channels = out_channels
+        cnn_output_dim = cnn_output_len * out_channels
+
+        long_history_layers.append(nn.Flatten())
+        long_history_layers.append(nn.Linear(cnn_output_dim, self.emb_dim))
+        self.long_history = nn.Sequential(*long_history_layers)
+
+    def forward(self, obs_history: torch.Tensor) -> torch.Tensor:
+        """
+        Args:
+            obs_history: (batch, seq_len, obs_dim)
+        Returns:
+            dynamics_embedding: (batch, emb_dim)
+        """
+        x = obs_history.transpose(1, 2) # 转置后形状变为 (batch_size, obs_dim, seq_len)
+        tokens = self.long_history(x)
+        return tokens
 
 class MoELayer(nn.Module):
     """Mixture of Experts 层：根据输入路由到不同专家，实现风格化动作生成。
@@ -392,6 +469,11 @@ class TransformerActorCritic(nn.Module):
         2. CommandEncoder:  dynamics_embedding + cmd_window → cmd_embedding
         3. Actor MLP:       [proprio_current, dynamics_embedding, cmd_embedding] → actions
         4. Critic MLP:      critic_observations → value  (直接 MLP，无编码器)
+
+    可选 ``use_actor_residual``：从 ``pretrained_checkpoint_path`` 加载权重后冻结编码器与原 actor，
+    动作均值 = ``no_grad`` 下的预训练 actor 输出 + ``residual_mlp(actor_input)``；与 PPO 一起训练 critic、
+    残差 MLP 与动作噪声 std。若随后 ``runner.load`` 断点续训，会在上述初始化之后再次覆盖权重，
+    ``requires_grad`` 仍保持冻结设置。
     """
 
     is_recurrent = False
@@ -421,6 +503,12 @@ class TransformerActorCritic(nn.Module):
         # 噪声参数
         init_noise_std: float = 1.0,
         noise_std_type: str = "scalar",
+        # 预训练 + 残差 actor：冻结编码器与原 actor，训练 critic 与 residual_mlp
+        use_actor_residual: bool = False,
+        pretrained_checkpoint_path: str = "",
+        residual_mlp_hidden_dims: list[int] | None = None,
+        pretrained_load_strict: bool = False,
+        zero_init_residual_last: bool = True,
         **kwargs,
     ):
         if kwargs:
@@ -430,6 +518,7 @@ class TransformerActorCritic(nn.Module):
             )
         super().__init__()
         activation_fn = resolve_nn_activation(activation)
+        residual_mlp_hidden_dims = residual_mlp_hidden_dims or [256, 256]
 
         # ---- 观测拆分配置 ----
         self.proprio_dim = proprio_dim
@@ -458,6 +547,13 @@ class TransformerActorCritic(nn.Module):
             num_layers=num_layers,
             dropout=dropout,
         )
+
+        # self.history_encoder = CNNHistoryEncoder(
+        #     obs_dim=proprio_dim,
+        #     emb_dim=emb_dim,
+        #     seq_len=history_length
+        # )
+
         self.command_encoder = CommandEncoder(
             cmd_dim=cmd_per_frame_dim,
             emb_dim=emb_dim,
@@ -496,6 +592,28 @@ class TransformerActorCritic(nn.Module):
             self.actor = nn.Sequential(*actor_layers)
             print(f"Actor MLP: input_dim={actor_input_dim} → {actor_hidden_dims} → {num_actions}")
 
+        self.use_actor_residual = use_actor_residual
+        self._actor_backbone_frozen = False
+        if use_actor_residual:
+            r_layers: list[nn.Module] = []
+            r_dim = actor_input_dim
+            for h in residual_mlp_hidden_dims:
+                r_layers.append(nn.Linear(r_dim, h))
+                r_layers.append(activation_fn)
+                r_dim = h
+            r_layers.append(nn.Linear(r_dim, num_actions))
+            self.residual_mlp = nn.Sequential(*r_layers)
+            if zero_init_residual_last:
+                last_lin = self.residual_mlp[-1]
+                if isinstance(last_lin, nn.Linear):
+                    nn.init.zeros_(last_lin.weight)
+                    nn.init.zeros_(last_lin.bias)
+            print(
+                f"Actor residual MLP: input_dim={actor_input_dim} → {residual_mlp_hidden_dims} → {num_actions}"
+            )
+        else:
+            self.residual_mlp = None  # type: ignore[assignment]
+
         # ---- Critic MLP ----
         critic_layers = []
         prev_dim = num_critic_obs
@@ -526,6 +644,8 @@ class TransformerActorCritic(nn.Module):
             print(f"  ActorHead: {self.actor_head}")
         else:
             print(f"  Actor: {self.actor}")
+        if use_actor_residual:
+            print(f"  ResidualMLP: {self.residual_mlp}")
         print(f"  Critic: {self.critic}")
         print("-" * 60)
         print(f"  Params — encoder: {encoder_params:,}  actor: {actor_params:,}  "
@@ -543,6 +663,65 @@ class TransformerActorCritic(nn.Module):
 
         self.distribution: Normal | None = None
         Normal.set_default_validate_args(False)
+
+        if use_actor_residual:
+            ckpt = (pretrained_checkpoint_path or "").strip()
+            if not ckpt:
+                raise ValueError(
+                    "use_actor_residual=True 需要设置 pretrained_checkpoint_path（预训练 .pt 路径）。"
+                )
+            if not os.path.isfile(ckpt):
+                raise FileNotFoundError(f"pretrained_checkpoint_path 不存在: {ckpt}")
+            self.load_pretrained_and_freeze_actor_backbone(ckpt, strict=pretrained_load_strict)
+
+    def load_pretrained_and_freeze_actor_backbone(
+        self, checkpoint_path: str, strict: bool = False
+    ) -> None:
+        """从 runner 保存的 checkpoint 加载整网权重，然后冻结除 critic、residual_mlp、动作噪声外的 actor 主干。
+
+        适用于 ``use_actor_residual=True``：动作均值 = 冻结的预训练 actor 输出 + ``residual_mlp(actor_input)``。
+        """
+        loaded = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+        state_dict = loaded["model_state_dict"] if isinstance(loaded, dict) and "model_state_dict" in loaded else loaded
+        if not isinstance(state_dict, dict):
+            raise TypeError(f"无法从 checkpoint 解析 state_dict: {checkpoint_path}")
+        state_dict = {k.replace("module.", "", 1): v for k, v in state_dict.items()}
+        # 直接调用 nn.Module.load_state_dict，避免自定义 load_state_dict 的返回值与 MoE 日志干扰首次加载
+        incompat = super(TransformerActorCritic, self).load_state_dict(state_dict, strict=strict)
+        missing = getattr(incompat, "missing_keys", []) or []
+        unexpected = getattr(incompat, "unexpected_keys", []) or []
+        if missing:
+            print(
+                f"[ActorResidual] missing keys ({len(missing)}): "
+                f"{missing[:8]}{'...' if len(missing) > 8 else ''}"
+            )
+        if unexpected:
+            print(
+                f"[ActorResidual] unexpected keys ({len(unexpected)}): "
+                f"{unexpected[:8]}{'...' if len(unexpected) > 8 else ''}"
+            )
+        self._freeze_actor_backbone_parameters()
+        # 供 OnPolicyRunner 从同一 .pt 恢复 EmpiricalNormalization，使冻结 actor 的输入分布与预训练一致
+        self._actor_residual_pretrained_path = checkpoint_path
+        print(
+            f"[ActorResidual] 已加载并冻结 actor 主干（编码器 + 原 actor），"
+            f"critic / residual_mlp / 动作 std 仍训练。checkpoint={checkpoint_path}"
+        )
+
+    def _freeze_actor_backbone_parameters(self) -> None:
+        """冻结 HistoryEncoder、CommandEncoder、原 Actor（含 MoE+head），不冻结 critic、residual_mlp、std/log_std。"""
+        for module in (self.history_encoder, self.command_encoder):
+            for p in module.parameters():
+                p.requires_grad = False
+        if self.use_moe:
+            for p in self.moe_layer.parameters():
+                p.requires_grad = False
+            for p in self.actor_head.parameters():
+                p.requires_grad = False
+        else:
+            for p in self.actor.parameters():
+                p.requires_grad = False
+        self._actor_backbone_frozen = True
 
     # ---- 观测拆分 ----
 
@@ -588,13 +767,22 @@ class TransformerActorCritic(nn.Module):
         actor_input = torch.cat([proprio_current, dynamics_embed, cmd_embed], dim=-1)
         return actor_input, cmd_embed
 
-    def _actor_forward(self, actor_input: torch.Tensor, router_input: torch.Tensor) -> torch.Tensor:
-        """根据模式选择 actor 前向路径。"""
+    def _base_actor_forward(self, actor_input: torch.Tensor, router_input: torch.Tensor) -> torch.Tensor:
+        """预训练 actor 主干输出（不含残差）。"""
         if self.use_moe:
             h = self.moe_layer(actor_input, router_input=router_input)
             return self.actor_head(h)
-        else:
-            return self.actor(actor_input)
+        return self.actor(actor_input)
+
+    def _actor_forward(self, actor_input: torch.Tensor, router_input: torch.Tensor) -> torch.Tensor:
+        """Actor 输出：可选为 冻结主干 + 可训练残差 MLP。"""
+        if not self.use_actor_residual:
+            return self._base_actor_forward(actor_input, router_input)
+        assert self.residual_mlp is not None
+        with torch.no_grad():
+            base = self._base_actor_forward(actor_input, router_input)
+        delta = self.residual_mlp(actor_input)
+        return base + delta
 
     def _compute_actor_input(self, observations: torch.Tensor) -> torch.Tensor:
         """兼容旧接口：编码观测 → 拼接 actor 输入。"""

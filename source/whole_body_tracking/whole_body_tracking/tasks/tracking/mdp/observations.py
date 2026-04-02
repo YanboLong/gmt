@@ -269,7 +269,7 @@ def motion_anchor_pose_b_future(env: ManagerBasedEnv, command_name: str, num_fut
     # 展平输出
     return pose_combined.reshape(env.num_envs, -1)  # (num_envs, num_frames * 9)
 
-def proprioception_observations(env: ManagerBasedEnv, command_name: str, history_length: int = 10,) -> torch.Tensor:
+def proprioception_observations(env: ManagerBasedEnv, command_name: str, history_length: int = 10, apply_noise: bool = True) -> torch.Tensor:
     """获取本体感受观测信息。
     
     Args:
@@ -285,16 +285,20 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     # motion_anchor_ori_b_noise = motion_anchor_ori_b_noise + torch.empty_like(motion_anchor_ori_b_noise).uniform_(-0.05, 0.05)
 
     base_projected_gravity = projected_gravity(env)
-    base_projected_gravity = base_projected_gravity + torch.empty_like(base_projected_gravity).uniform_(-0.05, 0.05)
+    if apply_noise:
+        base_projected_gravity = base_projected_gravity + torch.empty_like(base_projected_gravity).uniform_(-0.05, 0.05)
 
     base_ang = mdp.base_ang_vel(env)
-    base_ang = base_ang + torch.empty_like(base_ang).uniform_(-0.2, 0.2)
+    if apply_noise:
+        base_ang = base_ang + torch.empty_like(base_ang).uniform_(-0.2, 0.2)
     
     joint_pos = mdp.joint_pos(env)
-    joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
+    if apply_noise:
+        joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
     
     joint_vel = mdp.joint_vel(env)
-    joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
+    if apply_noise:
+        joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
     
     last_act = mdp.last_action(env)
     

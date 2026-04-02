@@ -103,8 +103,8 @@ class CommandsCfg:
 class ActionsCfg:
     """Action specifications for the MDP."""
 
-    # joint_pos = mdp.JointPositionActionCfg(asset_name="robot", joint_names=[".*"], use_default_offset=True)
-    joint_pos = mdp.MotionOffsetJointPositionActionCfg(asset_name="robot", joint_names=[".*"], command_name="motion")
+    joint_pos = mdp.JointPositionActionCfg(asset_name="robot", joint_names=[".*"], use_default_offset=True)
+    # joint_pos = mdp.MotionOffsetJointPositionActionCfg(asset_name="robot", joint_names=[".*"], command_name="motion")
 
 @configclass
 class ObservationsCfg:
@@ -116,7 +116,7 @@ class ObservationsCfg:
 
         proprioception_obs = ObsTerm(
             func=mdp.proprioception_observations, 
-            params={"command_name": "motion","history_length": 10}
+            params={"command_name": "motion","history_length": 10, "apply_noise": True}
         )
 
         command_obs = ObsTerm(
@@ -130,20 +130,21 @@ class ObservationsCfg:
 
     @configclass
     class PrivilegedCfg(ObsGroup):
+        proprioception_obs = ObsTerm(
+            func=mdp.proprioception_observations, 
+            params={"command_name": "motion","history_length": 10, "apply_noise": False}
+        )
+
         command_obs = ObsTerm(
             func=mdp.motion_command_observations,
-            params={"command_name": "motion", "num_past": 0, "num_future": 1}
+            params={"command_name": "motion", "num_past": 0, "num_future": 9}
         )
-        motion_anchor_pos_b = ObsTerm(func=mdp.motion_anchor_pos_b, params={"command_name": "motion"}, scale=2, history_length=2)
-        motion_anchor_ori_b = ObsTerm(func=mdp.motion_anchor_ori_b, params={"command_name": "motion"}, history_length=2)
+        motion_anchor_pos_b = ObsTerm(func=mdp.motion_anchor_pos_b, params={"command_name": "motion"}, history_length=10)
+        base_lin_vel = ObsTerm(func=mdp.base_lin_vel, history_length=10)
+        
         body_pos = ObsTerm(func=mdp.robot_body_pos_b, params={"command_name": "motion"})
         body_ori = ObsTerm(func=mdp.robot_body_ori_b, params={"command_name": "motion"})
-        base_lin_vel = ObsTerm(func=mdp.base_lin_vel)
-        base_ang_vel = ObsTerm(func=mdp.base_ang_vel)
-        joint_pos = ObsTerm(func=mdp.joint_pos)
-        joint_vel = ObsTerm(func=mdp.joint_vel, scale=0.2)
-        # joint_default_pos = ObsTerm(func=mdp.robot_joint_default_pos, params={"command_name": "motion"})
-        actions = ObsTerm(func=mdp.last_action)
+        
 
     # observation groups
     policy: PolicyCfg = PolicyCfg()
@@ -171,7 +172,7 @@ class EventCfg:
         func=mdp.randomize_rigid_body_mass, 
         mode="startup",
         params={
-            "asset_cfg": SceneEntityCfg("robot", body_names=["base_link", "torso_pitch_link"]),
+            "asset_cfg": SceneEntityCfg("robot", body_names=["torso_pitch_link"]),
             "mass_distribution_params": (-2.0, 5.0),
             "operation": "add",
         },
@@ -229,7 +230,7 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names="torso_pitch_link"),
-            "com_range": {"x": (-0.05, 0.05), "y": (-0.05, 0.05), "z": (-0.05, 0.05)},
+            "com_range": {"x": (-0.08, 0.08), "y": (-0.1, 0.1), "z": (-0.1, 0.1)},
         },
     )
 
@@ -246,7 +247,7 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=["left_wist_roll_link","right_wist_roll_link"]),
-            "mass_distribution_params": (-1.0, 1.0),
+            "mass_distribution_params": (-1.0, 2.0),
             "operation": "add",
         },
     )
@@ -255,7 +256,7 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=["left_wist_roll_link","right_wist_roll_link"]),
-            "com_range": {"x": (-0.1, 0.1), "y": (-0.1, 0.1), "z": (0, -0.1)},
+            "com_range": {"x": (-0.15, 0.15), "y": (-0.15, 0.15), "z": (0.15, -0.15)},
         },
     )
 
@@ -266,7 +267,7 @@ class RewardsCfg:
 
     motion_global_anchor_pos = RewTerm(
         func=mdp.motion_global_anchor_position_error_exp,
-        weight=1.5,
+        weight=0.5,
         params={"command_name": "motion", "std": 0.3},
     )
     motion_global_anchor_ori = RewTerm(
@@ -275,25 +276,11 @@ class RewardsCfg:
         params={"command_name": "motion", "std": 0.4},
     )
 
-    # motion_base_ori = RewTerm(
-    #     func=mdp.motion_base_orientation_error_exp,
-    #     weight=0.5,
-    #     params={"command_name": "motion", "std": 0.4},
-    # )
-
     motion_body_pos = RewTerm(
         func=mdp.motion_relative_body_position_error_exp,
         weight=1.0,
         params={"command_name": "motion", "std": 0.3},
     )
-
-    # motion_ee_body_pos = RewTerm(
-    #     func=mdp.motion_relative_body_position_error_exp,
-    #     weight=1.0,
-    #     params={"command_name": "motion", "std": 0.1, 
-    #             "body_names": ["left_ankle_roll_link", "right_ankle_roll_link", 
-    #             "left_wist_roll_link", "right_wist_roll_link"]},
-    # )
 
     motion_body_ori = RewTerm(
         func=mdp.motion_relative_body_orientation_error_exp,
@@ -313,48 +300,48 @@ class RewardsCfg:
         params={"command_name": "motion", "std": 3.14},
     )
 
-    motion_feet_lin_vel = RewTerm(
-        func=mdp.motion_global_body_linear_velocity_error_exp,
-        weight=0.3,
-        params={"command_name": "motion", "std": 0.5, 
-            "body_names": ["left_ankle_roll_link", "right_ankle_roll_link"],
-            "penalty_factor": 0.3},
-    )
+    # motion_feet_lin_vel = RewTerm(
+    #     func=mdp.motion_global_body_linear_velocity_error_exp,
+    #     weight=0.3,
+    #     params={"command_name": "motion", "std": 0.5, 
+    #         "body_names": ["left_ankle_roll_link", "right_ankle_roll_link"],
+    #         "penalty_factor": 0.3},
+    # )
     
-    motion_feet_ang_vel = RewTerm(
-        func=mdp.motion_global_body_angular_velocity_error_exp,
-        weight=0.3,
-        params={"command_name": "motion", "std": 1.57, 
-            "body_names": ["left_ankle_roll_link", "right_ankle_roll_link"],
-            "penalty_factor": 0.3},
-    )
+    # motion_feet_ang_vel = RewTerm(
+    #     func=mdp.motion_global_body_angular_velocity_error_exp,
+    #     weight=0.3,
+    #     params={"command_name": "motion", "std": 1.57, 
+    #         "body_names": ["left_ankle_roll_link", "right_ankle_roll_link"],
+    #         "penalty_factor": 0.3},
+    # )
 
-    motion_joint_pos = RewTerm(
-        func=mdp.motion_joint_position_error_exp,
-        weight=1.0,
-        params={"command_name": "motion", "std": 0.6},
-    )
+    # motion_joint_pos = RewTerm(
+    #     func=mdp.motion_joint_position_error_exp,
+    #     weight=1.0,
+    #     params={"command_name": "motion", "std": 0.6},
+    # )
 
-    anchor_height_error_penalty = RewTerm(
-        func=mdp.anchor_height_error_penalty,
-        weight=-10.0,
-        params={"command_name": "motion"},
-    )
+    # anchor_height_error_penalty = RewTerm(
+    #     func=mdp.anchor_height_error_penalty,
+    #     weight=-10.0,
+    #     params={"command_name": "motion"},
+    # )
 
-    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-2e-1)
+    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1.0e-1)
 
-    applied_torque_limits = RewTerm(func=mdp.applied_torque_limits, weight=-1e-1)
+    # applied_torque_limits = RewTerm(func=mdp.applied_torque_limits, weight=-1e-1)
 
-    joint_torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-4e-5)
+    # joint_torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-4e-5)
 
-    joint_acc_l2 = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-6)
+    # joint_acc_l2 = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-6)
 
-    knee_negative_power_penalty = RewTerm(
-        func=mdp.knee_negative_power_penalty,
-        weight=-10.0,
-        params={"asset_cfg": SceneEntityCfg("robot", joint_names=[".*_knee_joint"]), 
-        "deadband": 120.0, "power_norm": 400.0},
-    )
+    # knee_negative_power_penalty = RewTerm(
+    #     func=mdp.knee_negative_power_penalty,
+    #     weight=-10.0,
+    #     params={"asset_cfg": SceneEntityCfg("robot", joint_names=[".*_knee_joint"]), 
+    #     "deadband": 120.0, "power_norm": 400.0},
+    # )
 
     joint_limit = RewTerm(
         func=mdp.joint_pos_limits,
@@ -362,7 +349,7 @@ class RewardsCfg:
         params={"asset_cfg": SceneEntityCfg("robot", joint_names=[".*"])},
     )
 
-    alive_reward = RewTerm(func=mdp.is_alive, weight=1.0) 
+    # alive_reward = RewTerm(func=mdp.is_alive, weight=1.0) 
     
     undesired_contacts = RewTerm(
         func=mdp.undesired_contacts,
@@ -378,30 +365,30 @@ class RewardsCfg:
         },
     )
 
-    contact_forces = RewTerm(
-        func=mdp.contact_forces,
-        weight=-0.005,
-        params={
-            "sensor_cfg": SceneEntityCfg(
-                "contact_forces",
-                body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
-            ),
-            "threshold": 300,
-        },
-    )
+    # contact_forces = RewTerm(
+    #     func=mdp.contact_forces,
+    #     weight=-0.005,
+    #     params={
+    #         "sensor_cfg": SceneEntityCfg(
+    #             "contact_forces",
+    #             body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
+    #         ),
+    #         "threshold": 300,
+    #     },
+    # )
 
-    foot_sliding_penalty = RewTerm(
-        func=mdp.foot_sliding_penalty,
-        weight=-2.0,
-        params={
-            "asset_cfg": SceneEntityCfg("robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"]),
-            "sensor_cfg": SceneEntityCfg(
-                "contact_forces",
-                body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
-            ),
-            "contact_threshold": 5.0,
-        },
-    )
+    # foot_sliding_penalty = RewTerm(
+    #     func=mdp.foot_sliding_penalty,
+    #     weight=-2.0,
+    #     params={
+    #         "asset_cfg": SceneEntityCfg("robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"]),
+    #         "sensor_cfg": SceneEntityCfg(
+    #             "contact_forces",
+    #             body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
+    #         ),
+    #         "contact_threshold": 5.0,
+    #     },
+    # )
 
 
 @configclass

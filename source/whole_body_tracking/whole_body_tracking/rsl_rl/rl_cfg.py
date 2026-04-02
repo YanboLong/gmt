@@ -79,6 +79,57 @@ class RslRlPpoTransformerActorCriticCfg(RslRlPpoActorCriticCfg):
     dropout: float = 0.1
     """Dropout 比率。"""
 
+    use_actor_residual: bool = False
+    """若为 True：从预训练 checkpoint 加载 actor 主干，冻结编码器与原 actor，仅训练 critic 与残差 MLP。"""
+
+    pretrained_checkpoint_path: str = ""
+    """预训练 ``.pt`` 路径（与 runner.save 格式一致，含 ``model_state_dict``）。仅在 ``use_actor_residual=True`` 时使用。"""
+
+    residual_mlp_hidden_dims: list[int] = [256, 256]
+    """残差 MLP 隐层维度。"""
+
+    pretrained_load_strict: bool = False
+    """加载预训练权重时是否 strict（新模块 ``residual_mlp`` 通常为 False）。"""
+
+@configclass
+class RslRlPpoSonicRobotMotionActorCriticCfg(RslRlPpoActorCriticCfg):
+    """SONIC 单路 robot motion 编码 + FSQ + 深 MLP 策略（见 ``sonic_robot_motion_actor_critic``）。
+
+    动作幅值裁剪请使用 :class:`RslRlOnPolicyRunnerCfg` 的 ``clip_actions``，由 ``RslRlVecEnvWrapper`` 在 step 前执行；
+    勿在策略网络或 ONNX 导出中再实现一套 clip。
+    """
+
+    class_name: str = "SonicRobotMotionActorCritic"
+    """策略类名（需在 runner 命名空间中可 ``eval``）。"""
+
+    proprio_dim: int = MISSING
+    """本体单帧维度。"""
+
+    history_length: int = 10
+    """本体历史帧数。"""
+
+    cmd_per_frame_dim: int = MISSING
+    """命令窗口每帧维度（机器人参考运动 g_r）。"""
+
+    cmd_window_len: int = 21
+    """命令窗口长度。"""
+
+    token_dim: int = 64
+    """FSQ token 维度 D_z。"""
+
+    fsq_num_levels: int = 8
+    """FSQ 每维量化级数 L_z。"""
+
+    enable_motion_reconstruction: bool = True
+    """是否实例化运动重构解码器 𝒟_r（关闭则无法使用 L_recon）。"""
+
+    diag_std_min: float = 1e-3
+    """策略对角噪声下界（与 SONIC Table 4 actor std clamp 下限一致）；前向构造 Normal 时强制满足。"""
+
+    diag_std_max: float = 0.5
+    """策略对角噪声上界（与 Table 4 上限一致）。"""
+
+
 
 @configclass
 class RslRlPpoActorCriticRecurrentCfg(RslRlPpoActorCriticCfg):
@@ -118,6 +169,11 @@ class RslRlPpoAlgorithmCfg:
     learning_rate: float = MISSING
     """The learning rate for the policy."""
 
+    """Actor（策略）学习率。SONIC Table 4: 2e-5。"""
+
+    critic_learning_rate: float | None = None
+    """Critic 学习率；``None`` 表示与 ``learning_rate`` 相同。SONIC Table 4: 1e-3。"""
+
     schedule: str = MISSING
     """The learning rate schedule."""
 
@@ -132,6 +188,20 @@ class RslRlPpoAlgorithmCfg:
 
     desired_kl: float = MISSING
     """The desired KL divergence."""
+
+
+    adaptive_lr_min: float = 5e-5
+    """``schedule=='adaptive'`` 时 actor 学习率下限。SONIC Table 4: 1e-5。"""
+
+    adaptive_lr_max: float = 1e-2
+    """``schedule=='adaptive'`` 时 actor 学习率上限。SONIC Table 4: 2e-4。"""
+
+    actor_std_clamp_min: float | None = None
+    """训练中对 ``policy.std`` 的下界；``None`` 表示不裁剪。SONIC: 0.001。"""
+
+    actor_std_clamp_max: float | None = None
+    """训练中对 ``policy.std`` 的上界；``None`` 表示不裁剪。SONIC: 0.5。"""
+
 
     max_grad_norm: float = MISSING
     """The maximum gradient norm."""
@@ -152,6 +222,11 @@ class RslRlPpoAlgorithmCfg:
     Otherwise, the advantage is normalized over the mini-batches only.
     """
     
+    motion_reconstruction_coef: float = 0.0
+    """SONIC L_recon 系数。>0 且策略实现 ``motion_reconstruction_loss`` 时，
+    在 PPO 的 ``update()`` 中与 surrogate / entropy 一并反传。默认 0 不改变现有实验。"""
+
+
     rnd_cfg: RslRlRndCfg | None = None
     """The configuration for the Random Network Distillation (RND) module. Default is None,
     in which case RND is not used.

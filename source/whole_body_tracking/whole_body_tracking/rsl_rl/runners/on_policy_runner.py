@@ -18,6 +18,7 @@ from whole_body_tracking.rsl_rl.modules import (
     ActorCritic,
     ActorCriticRecurrent,
     EmpiricalNormalization,
+    SonicRobotMotionActorCritic,
     StudentTeacher,
     StudentTeacherRecurrent,
     TransformerActorCritic,
@@ -93,7 +94,8 @@ class OnPolicyRunner:
             # this is used by the symmetry function for handling different observation terms
             self.alg_cfg["symmetry_cfg"]["_env"] = env
 
-        self.alg_cfg.pop("symmetry_cfg")
+        # PPO 不接受 symmetry_cfg；Isaac 默认算法 cfg 可能不含该键
+        self.alg_cfg.pop("symmetry_cfg", None)
         # initialize algorithm
         alg_class = eval(self.alg_cfg.pop("class_name"))
         self.alg: PPO | Distillation = alg_class(
@@ -112,6 +114,8 @@ class OnPolicyRunner:
         else:
             self.obs_normalizer = torch.nn.Identity().to(self.device)  # no normalization
             self.privileged_obs_normalizer = torch.nn.Identity().to(self.device)  # no normalization
+
+        self._maybe_load_obs_normalizer_from_residual_pretrained()
 
         # init storage and model
         self.alg.init_storage(
@@ -133,6 +137,38 @@ class OnPolicyRunner:
         self.tot_time = 0
         self.current_learning_iteration = 0
         self.git_status_repos = [whole_body_tracking.rsl_rl.__file__]
+
+    def _maybe_load_obs_normalizer_from_residual_pretrained(self) -> None:
+        """残差微调时从同一预训练 .pt 恢复观测归一化。
+
+        冻结 actor 在预训练阶段看到的是 ``EmpiricalNormalization`` 之后的 obs；新 run 若 normalizer
+        从零估计，即使残差为 0，输入分布也不一致，行为会与预训练差很多（如 episode 很短）。
+        """
+        if not self.empirical_normalization:
+            return
+        path = getattr(self.alg.policy, "_actor_residual_pretrained_path", None)
+        if not path or not isinstance(path, str) or not os.path.isfile(path):
+            return
+        try:
+            loaded = torch.load(path, map_location=self.device, weights_only=False)
+        except Exception as e:
+            print(f"[Runner] 读取 checkpoint 以加载 obs normalizer 失败: {e}")
+            return
+        if not isinstance(loaded, dict) or "obs_norm_state_dict" not in loaded:
+            print(
+                "[Runner] 预训练 .pt 中无 obs_norm_state_dict；"
+                "EmpiricalNormalization 将从零更新，冻结 actor 输入分布可能与预训练不一致。"
+            )
+            return
+        try:
+            self.obs_normalizer.load_state_dict(loaded["obs_norm_state_dict"])
+            if "privileged_obs_norm_state_dict" in loaded:
+                self.privileged_obs_normalizer.load_state_dict(loaded["privileged_obs_norm_state_dict"])
+            print(f"[Runner] 已从预训练 checkpoint 加载观测归一化: {path}")
+        except Exception as e:
+            print(
+                f"[Runner] 加载 obs normalizer 失败（请确认当前 env 观测维数与预训练一致）: {e}"
+            )
 
     def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False):  # noqa: C901
         # initialize writer
@@ -542,7 +578,14 @@ class OnPolicyRunner:
         }
 
         # check if user has device specified for local rank
-        if self.device != f"cuda:{self.gpu_local_rank}":
+        # train.py + GMT_DIST_PHYSICAL_GPUS：每进程仅一张可见 GPU，统一为 cuda:0
+        if os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1":
+            if self.device != "cuda:0":
+                raise ValueError(
+                    f"Device '{self.device}' expected 'cuda:0' when GMT_DIST_ONE_VISIBLE_GPU=1 "
+                    f"(per-rank single physical GPU via GMT_DIST_PHYSICAL_GPUS)."
+                )
+        elif self.device != f"cuda:{self.gpu_local_rank}":
             raise ValueError(
                 f"Device '{self.device}' does not match expected device for local rank '{self.gpu_local_rank}'."
             )
@@ -558,5 +601,5 @@ class OnPolicyRunner:
 
         # initialize torch distributed
         torch.distributed.init_process_group(backend="nccl", rank=self.gpu_global_rank, world_size=self.gpu_world_size)
-        # set device to the local rank
-        torch.cuda.set_device(self.gpu_local_rank)
+        # set device to the local rank (or 0 when each process only sees one GPU)
+        torch.cuda.set_device(0 if os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1" else self.gpu_local_rank)
