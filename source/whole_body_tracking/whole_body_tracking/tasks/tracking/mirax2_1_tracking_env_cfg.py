@@ -69,7 +69,11 @@ class MySceneCfg(InteractiveSceneCfg):
         spawn=sim_utils.DomeLightCfg(color=(0.13, 0.13, 0.13), intensity=1000.0),
     )
     contact_forces = ContactSensorCfg(
-        prim_path="{ENV_REGEX_NS}/Robot/.*", history_length=3, track_air_time=True, force_threshold=10.0, debug_vis=True
+        prim_path="{ENV_REGEX_NS}/Robot/.*", 
+        history_length=3, 
+        track_air_time=True, 
+        force_threshold=10.0, 
+        debug_vis=False
     )
 
 
@@ -130,21 +134,23 @@ class ObservationsCfg:
 
     @configclass
     class PrivilegedCfg(ObsGroup):
+
+        command_obs = ObsTerm(
+            func=mdp.motion_command_observations_critic,
+            params={"command_name": "motion", "num_past": 0, "num_future": 9}
+        )
         proprioception_obs = ObsTerm(
             func=mdp.proprioception_observations, 
             params={"command_name": "motion","history_length": 10, "apply_noise": False}
         )
-
-        command_obs = ObsTerm(
-            func=mdp.motion_command_observations,
-            params={"command_name": "motion", "num_past": 0, "num_future": 9}
-        )
-        motion_anchor_pos_b = ObsTerm(func=mdp.motion_anchor_pos_b, params={"command_name": "motion"}, history_length=10)
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel, history_length=10)
         
         body_pos = ObsTerm(func=mdp.robot_body_pos_b, params={"command_name": "motion"})
         body_ori = ObsTerm(func=mdp.robot_body_ori_b, params={"command_name": "motion"})
         
+        def __post_init__(self):
+            self.enable_corruption = True
+            self.concatenate_terms = True
 
     # observation groups
     policy: PolicyCfg = PolicyCfg()
@@ -161,10 +167,10 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
-            "static_friction_range": (0.6, 1.4),
+            "static_friction_range": (0.3, 1.6),
             "dynamic_friction_range": (0.3, 1.2),
-            "restitution_range": (0.0, 0.1),
-            "num_buckets": 256,
+            "restitution_range": (0.0, 0.5),
+            "num_buckets": 64,
         },
     )
 
@@ -188,13 +194,50 @@ class EventCfg:
         },
     )
 
-    rand_joint_parameter=EventTerm(
-        func=mdp.randomize_joint_parameters, mode="startup",
+    # 关节动力学域随机化拆两组：手臂（含左右臂全部链节）+ 头 2 DoF；其余为腿/踝/腰躯干（与 mirax2_1.py actuator 分组一致）
+    rand_joint_parameter_arms_head = EventTerm(
+        func=mdp.randomize_joint_parameters,
+        mode="startup",
         params={
-            "asset_cfg": SceneEntityCfg("robot", joint_names=".*"),
-            "armature_distribution_params": (0.01, 0.1),
-            "friction_distribution_params": (0.01, 0.03),
-            "operation" : "abs",
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    ".*_shoulder_pitch_joint",
+                    ".*_shoulder_roll_joint",
+                    ".*_shoulder_yaw_joint",
+                    ".*_elbow_pitch_joint",
+                    ".*_elbow_yaw_joint",
+                    ".*_wist_roll_joint",
+                    "head_yaw_joint",
+                    "head_pitch_joint",
+                ],
+            ),
+            "armature_distribution_params": (0.001, 0.05),
+            "friction_distribution_params": (0.001, 0.01),
+            "operation": "abs",
+        },
+    )
+    rand_joint_parameter_non_arm = EventTerm(
+        func=mdp.randomize_joint_parameters,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    ".*_hip_pitch_joint",
+                    ".*_hip_roll_joint",
+                    ".*_hip_yaw_joint",
+                    ".*_knee_joint",
+                    ".*_ankle_pitch_joint",
+                    ".*_ankle_roll_joint",
+                    "waist_yaw_joint",
+                    "waist_roll_joint",
+                    "torso_pitch_joint",
+                ],
+            ),
+            "armature_distribution_params": (0.005, 0.1),
+            "friction_distribution_params": (0.005, 0.03),
+            "operation": "abs",
         },
     )
 
@@ -328,7 +371,7 @@ class RewardsCfg:
     #     params={"command_name": "motion"},
     # )
 
-    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1.0e-1)
+    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-2.0e-1)
 
     # applied_torque_limits = RewTerm(func=mdp.applied_torque_limits, weight=-1e-1)
 
@@ -483,6 +526,7 @@ class TrackingEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.render_interval = self.decimation
         self.sim.physics_material = self.scene.terrain.physics_material
         self.sim.physx.gpu_max_rigid_patch_count = 10 * 2**15
+        self.sim.physx.gpu_collision_stack_size = 2**26
         # viewer settings
         self.viewer.eye = (1.5, 1.5, 1.5)
         # self.viewer.origin_type = "asset_root"

@@ -282,7 +282,7 @@ def _assert_sonic_policy_obs_matches_weights(policy: object) -> None:
 
     期望展平 policy 输入维度 = ``proprio_history_dim + cmd_window_flat_dim``，
     且 ``robot_encoder.fc1.in_features == cmd_window_flat_dim``，
-    ``actor.fc1.in_features == proprio_history_dim + token_dim``。
+    ``actor.fc1.in_features == proprio_history_dim + token_out_dim``（``token_out_dim`` 为 encoder 展平 token 维，可能为 ``token_dim * num_token_num``）。
     """
     enc_in = int(policy.robot_encoder.fc1.in_features)
     cfg_cmd = int(policy.cmd_window_flat_dim)
@@ -292,11 +292,11 @@ def _assert_sonic_policy_obs_matches_weights(policy: object) -> None:
             "Policy config 与 checkpoint 权重不一致，请勿导出。"
         )
     ph = int(policy.proprio_history_dim)
-    tok = int(policy.token_dim)
+    tok = int(policy.token_out_dim)
     act_in = int(policy.actor.fc1.in_features)
     if act_in != ph + tok:
         raise ValueError(
-            f"Sonic export: actor.fc1.in_features ({act_in}) != proprio_history_dim + token_dim ({ph + tok}). "
+            f"Sonic export: actor.fc1.in_features ({act_in}) != proprio_history_dim + token_out_dim ({ph + tok}). "
             "Policy 内部维度不一致，请勿导出。"
         )
 

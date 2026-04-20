@@ -179,6 +179,7 @@ class MotionLoader:
         curr_motion = np.load(self.motion_file, allow_pickle=True)
 
         poss = curr_motion["root_pos"][skip_frames:-skip_frames].copy()
+        # poss[:, 2] = poss[:, 2] - 0.275
         rots = curr_motion["root_rot"][skip_frames:-skip_frames, [3, 0, 1, 2]].copy()
         dof_pos = curr_motion["dof_pos"][skip_frames:-skip_frames].copy()
         rots, poss = self._align_rotations(rots, poss)

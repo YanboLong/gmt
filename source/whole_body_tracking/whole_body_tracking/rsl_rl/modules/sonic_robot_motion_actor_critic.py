@@ -26,14 +26,14 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from torch.distributions import Normal
-
+from vector_quantize_pytorch import FSQ
 from whole_body_tracking.rsl_rl.utils import resolve_nn_activation
 
 
 def _sonic_gated_linear(x: torch.Tensor, linear: nn.Linear) -> torch.Tensor:
     """h = W x + b; return h * sigmoid(h) — matches Gemm + Sigmoid + Mul in SONIC ONNX."""
     h = linear(x)
-    return h * torch.sigmoid(h)
+    return torch.nn.SiLU()(h)
 
 
 class FiniteScalarQuantizeSTE(nn.Module):
@@ -72,13 +72,21 @@ class SonicRobotMotionEncoder(nn.Module):
     ) -> None:
         super().__init__()
         self.token_dim = token_dim
+        self.num_token_num = 2
         h1, h2, h3, h4 = 2048, 1024, 512, 512
         self.fc1 = nn.Linear(cmd_flat_dim, h1)
         self.fc2 = nn.Linear(h1, h2)
         self.fc3 = nn.Linear(h2, h3)
         self.fc4 = nn.Linear(h3, h4)
-        self.fc_out = nn.Linear(h4, token_dim)
-        self.quantizer = FiniteScalarQuantizeSTE(token_dim, num_levels=num_levels)
+        self.fc_out = nn.Linear(h4, token_dim * self.num_token_num)
+        # FSQ 要求输入为 (b, n, d)，且 d == len(levels)；每维 token 标量用 num_levels 级量化
+        fsq_levels = [num_levels] * token_dim
+        self.quantizer = FSQ(levels=fsq_levels)
+
+    @property
+    def output_token_dim(self) -> int:
+        """展平后送入 policy 的 token 维数 = ``token_dim * num_token_num``。"""
+        return self.token_dim * self.num_token_num
 
     def forward(self, cmd_window: torch.Tensor) -> torch.Tensor:
         x = cmd_window.reshape(cmd_window.shape[0], -1)
@@ -87,7 +95,14 @@ class SonicRobotMotionEncoder(nn.Module):
         x = _sonic_gated_linear(x, self.fc3)
         x = _sonic_gated_linear(x, self.fc4)
         z = self.fc_out(x)
-        return self.quantizer(z)
+        # vector_quantize_pytorch.FSQ 需要 3D：(batch, seq, dim)；单 token 序列用 n=1
+        z = z.view(*z.shape[:-1], self.num_token_num, self.token_dim)
+        # z = z.repeat(1, self.num_token_num, 1)
+        token, _ = self.quantizer(z)
+        token = token.contiguous()
+        # 输出压回 (batch, token_dim) 供 policy 拼接
+        token = token.view(z.shape[0], -1)
+        return token
 
 
 class SonicControlDecoder(nn.Module):
@@ -183,7 +198,7 @@ class SonicRobotMotionActorCritic(nn.Module):
                 + str(list(kwargs.keys()))
             )
         super().__init__()
-        activation_fn = resolve_nn_activation(activation)
+        
         critic_hidden_dims = critic_hidden_dims or [256, 256, 256]
 
         self.proprio_dim = proprio_dim
@@ -211,14 +226,15 @@ class SonicRobotMotionActorCritic(nn.Module):
             token_dim=token_dim,
             num_levels=fsq_num_levels,
         )
+        self.token_out_dim = self.robot_encoder.output_token_dim
 
-        policy_in_dim = self.proprio_history_dim +  token_dim
+        policy_in_dim = self.proprio_history_dim + self.token_out_dim
         self.actor = SonicControlDecoder(policy_in_dim, num_actions)
 
         self.motion_ref_decoder: SonicMotionReferenceDecoder | None
         if enable_motion_reconstruction:
             self.motion_ref_decoder = SonicMotionReferenceDecoder(
-                token_dim=token_dim,
+                token_dim=self.token_out_dim,
                 cmd_flat_dim=self.cmd_window_flat_dim,
             )
         else:
@@ -228,7 +244,7 @@ class SonicRobotMotionActorCritic(nn.Module):
         prev_dim = num_critic_obs
         for hidden_dim in critic_hidden_dims:
             critic_layers.append(nn.Linear(prev_dim, hidden_dim))
-            critic_layers.append(activation_fn)
+            critic_layers.append(torch.nn.SiLU())
             prev_dim = hidden_dim
         critic_layers.append(nn.Linear(prev_dim, 1))
         self.critic = nn.Sequential(*critic_layers)
@@ -246,9 +262,14 @@ class SonicRobotMotionActorCritic(nn.Module):
         print("=" * 60)
         print("SonicRobotMotionActorCritic (robot-motion path only, Table 3 widths)")
         print("=" * 60)
-        print(f"  Robot encoder: cmd_flat={self.cmd_window_flat_dim} → FSQ token_dim={token_dim}, L={fsq_num_levels}")
+        print(
+            f"  Robot encoder: cmd_flat={self.cmd_window_flat_dim} → FSQ "
+            f"token_dim={token_dim}×{self.robot_encoder.num_token_num}={self.token_out_dim}, L={fsq_num_levels}"
+        )
         if self.motion_ref_decoder is not None:
-            print(f"  Motion ref decoder D_r: token_dim={token_dim} → cmd_flat={self.cmd_window_flat_dim} [2048,1024,512,512]")
+            print(
+                f"  Motion ref decoder D_r: token_in={self.token_out_dim} → cmd_flat={self.cmd_window_flat_dim} [2048,1024,512,512]"
+            )
         print(f"  Policy MLP in_dim={policy_in_dim} → {num_actions}")
         print(f"  Critic: {num_critic_obs} → {critic_hidden_dims} → 1")
         print("-" * 60)
@@ -266,8 +287,12 @@ class SonicRobotMotionActorCritic(nn.Module):
         else:
             raise ValueError(f"Unknown noise_std_type: {noise_std_type}")
 
+        print("std_clamp_min:", diag_std_min)
+        print("std_clamp_max:", diag_std_max)
         self.distribution: Normal | None = None
         Normal.set_default_validate_args(False)
+        # 由 ``update_distribution`` 写入，供 ``motion_reconstruction_loss(..., motion_token=...)`` 复用，避免同 batch 二次过 encoder
+        self._last_motion_token: torch.Tensor | None = None
 
     def _split_obs(self, observations: torch.Tensor):
         """与 TransformerActorCritic 相同的切分方式。"""
@@ -288,21 +313,31 @@ class SonicRobotMotionActorCritic(nn.Module):
             raise RuntimeError("motion_ref_decoder disabled (enable_motion_reconstruction=False)")
         return self.motion_ref_decoder(z)
 
-    def motion_reconstruction_loss(self, observations: torch.Tensor) -> torch.Tensor:
-        """L_recon 的单路项：mean(‖𝒟_r(z_r) − g_r‖²)（batch 上 MSE）。"""
+    def motion_reconstruction_loss(
+        self, observations: torch.Tensor, motion_token: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """L_recon 的单路项：mean(‖𝒟_r(z_r) − g_r‖²)（batch 上 MSE）。
+
+        若传入 ``motion_token``（与 ``update_distribution`` / ``_encode_with_token`` 中 ``robot_encoder`` 输出相同），
+        则不再重复前向 encoder，显存与算力更省；须与 ``observations`` 同 batch 维且来自同一条命令窗（数值上一致即可）。
+        """
         if self.motion_ref_decoder is None:
             return observations.new_zeros(())
-        _, cmd_window = self._split_obs(observations)
-        cmd_flat = cmd_window.reshape(cmd_window.shape[0], -1)
-        z = self.robot_encoder(cmd_window)
+        _, cmd_flat = self._split_obs(observations)
+        cmd_flat = cmd_flat.reshape(cmd_flat.shape[0], -1)
+        z = motion_token if motion_token is not None else self.robot_encoder(cmd_flat)
         pred = self.motion_ref_decoder(z)
         return F.mse_loss(pred, cmd_flat)
 
-    def _encode(self, observations: torch.Tensor) -> torch.Tensor:
+    def _encode_with_token(self, observations: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         proprio_flat, cmd_flat = self._split_obs(observations)
         token = self.robot_encoder(cmd_flat)
-        parts = [proprio_flat, token]
-        return torch.cat(parts, dim=-1)
+        actor_input = torch.cat([proprio_flat, token], dim=-1)
+        return actor_input, token
+
+    def _encode(self, observations: torch.Tensor) -> torch.Tensor:
+        actor_input, _ = self._encode_with_token(observations)
+        return actor_input
 
     def reset(self, dones=None):
         pass
@@ -322,22 +357,56 @@ class SonicRobotMotionActorCritic(nn.Module):
     def entropy(self):
         return self.distribution.entropy().sum(dim=-1)
 
+    def set_std(self):
+        if self.noise_std_type == "scalar":
+            with torch.no_grad():
+                if torch.any(torch.isnan(self.std)) or torch.any(torch.isinf(self.std)):
+                    self.std.data = torch.nan_to_num(
+                        self.std.data,
+                        nan=0.05,
+                        posinf=self.diag_std_max,
+                        neginf=self.diag_std_min,
+                    )
+                self.std.clamp_(min=self.diag_std_min, max=self.diag_std_max)
+            return self.std
+        elif self.noise_std_type == "log":
+            # First, handle NaN or inf in log_std
+            if torch.any(torch.isnan(self.log_std)) or torch.any(torch.isinf(self.log_std)):
+                print("[ERROR] log_std contains NaN or Inf! Resetting to safe values.")
+                with torch.no_grad():
+                    self.log_std.data = torch.log(torch.ones_like(self.log_std) * 0.5)
+            log_std_clamped = torch.clamp(
+                self.log_std,
+                min=torch.log(
+                    torch.tensor(self.diag_std_min, dtype=self.log_std.dtype, device=self.log_std.device)
+                ),
+                max=torch.log(
+                    torch.tensor(self.diag_std_max, dtype=self.log_std.dtype, device=self.log_std.device)
+                ),
+            )
+            std = torch.exp(log_std_clamped)
+            std = torch.clamp(std, min=self.diag_std_min, max=self.diag_std_max)
+            return std
+        else:
+            raise ValueError(f"Unknown noise_std_type: {self.noise_std_type}")
+
     def update_distribution(self, observations: torch.Tensor):
-        actor_input = self._encode(observations)
+        actor_input, token = self._encode_with_token(observations)
+        self._last_motion_token = token
         mean = self.actor(actor_input)
         # 对角 std 为无界 Parameter 时，Adam 可能在 step 与 clamp 之间把 std 更新为负/NaN；
         # Normal.sample 要求 std>=0，此处前向必须钳在合法区间（与 SONIC Table 4 一致时可设 1e-3~0.5）。
-        if self.noise_std_type == "scalar":
-            std = self.std.clamp(min=self.diag_std_min, max=self.diag_std_max).expand_as(mean)
-        elif self.noise_std_type == "log":
-            ls = self.log_std.clamp(
-                min=math.log(self.diag_std_min),
-                max=math.log(self.diag_std_max),
+        std = self.set_std()
+        # clamp 无法去掉 NaN；与 PPO 侧 nan_to_num 对齐，并尊重 diag_std 区间
+        if torch.any(torch.isnan(std)) or torch.any(torch.isinf(std)) or torch.any(std <= 0):
+            std = torch.nan_to_num(
+                std,
+                nan=self.diag_std_min,
+                posinf=self.diag_std_max,
+                neginf=self.diag_std_min,
             )
-            std = torch.exp(ls).expand_as(mean)
-        else:
-            raise ValueError(f"Unknown noise_std_type: {self.noise_std_type}")
-        self.distribution = Normal(mean, std)
+            std = std.clamp(min=self.diag_std_min, max=self.diag_std_max)
+        self.distribution = Normal(mean, std.clamp(min=self.diag_std_min))
 
     def act(self, observations: torch.Tensor, **kwargs) -> torch.Tensor:
         self.update_distribution(observations)

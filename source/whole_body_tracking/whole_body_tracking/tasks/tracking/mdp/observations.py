@@ -349,3 +349,32 @@ def motion_command_observations(
     command = torch.cat([joint_pos, joint_vel * 0.2, anchor_ori_b], dim=-1)
 
     return command.reshape(env.num_envs, -1)
+
+def motion_command_observations_critic(
+    env: ManagerBasedEnv, 
+    command_name: str = "motion", 
+    num_past: int = 10, 
+    num_future: int = 10) -> torch.Tensor:
+    command: MotionCommand = env.command_manager.get_term(command_name)
+
+    data = command.get_window_frames_batch(["body_quat_w", "body_pos_w", "joint_pos", "joint_vel"], num_past, num_future)
+    
+    anchor_quat_w = data["body_quat_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 4)
+    anchor_pos_w = data["body_pos_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 3)
+    num_frames = num_past + num_future + 1
+    # print(f"robot_body_ori_b: {command.cfg.body_names}")
+    anchor_pos_b, anchor_ori_b = subtract_frame_transforms(
+        command.robot_anchor_pos_w[:, None, :].repeat(1, num_frames, 1),
+        command.robot_anchor_quat_w[:, None, :].repeat(1, num_frames, 1),
+        anchor_pos_w,
+        anchor_quat_w,
+    )
+
+    mat = matrix_from_quat(anchor_ori_b)
+    anchor_ori_b = mat[..., :2].reshape(env.num_envs, num_frames, 6)
+
+    joint_pos = data["joint_pos"]
+    joint_vel = data["joint_vel"]
+    command = torch.cat([joint_pos, joint_vel * 0.2, anchor_pos_b, anchor_ori_b], dim=-1)
+
+    return command.reshape(env.num_envs, -1)

@@ -391,10 +391,11 @@ class PPO:
                 moe_balance_loss = self.policy.moe_layer.aux_loss
                 loss += moe_balance_loss
 
-            # SONIC-style motion reconstruction L_recon (encoder + motion ref decoder)
+            # SONIC-style motion reconstruction L_recon（复用 act/update_distribution 里已算的 z，避免同 mini-batch 二次过 encoder）
             motion_recon_loss = torch.tensor(0.0, device=self.device)
             if track_motion_recon:
-                motion_recon_loss = self.policy.motion_reconstruction_loss(obs_batch)
+                z_cached = getattr(self.policy, "_last_motion_token", None)
+                motion_recon_loss = self.policy.motion_reconstruction_loss(obs_batch, motion_token=z_cached)
                 loss += self.motion_reconstruction_coef * motion_recon_loss
 
             # Random Network Distillation loss
@@ -429,22 +430,22 @@ class PPO:
             if self.rnd_optimizer:
                 self.rnd_optimizer.step()
 
-            # 对角 std：每步后拉回合法区间并清理 NaN/Inf（与 Table 4 一致时由 cfg 指定上下界；未配置则用安全默认防止 Normal 崩溃）
-            smin = self.actor_std_clamp_min if self.actor_std_clamp_min is not None else 1e-6
-            smax = self.actor_std_clamp_max if self.actor_std_clamp_max is not None else 10.0
-            with torch.no_grad():
-                if hasattr(self.policy, "std"):
-                    self.policy.std.data = torch.nan_to_num(
-                        self.policy.std.data, nan=0.05, posinf=smax, neginf=smin
-                    )
-                    self.policy.std.clamp_(smin, smax)
-                elif hasattr(self.policy, "log_std"):
-                    lmin = math.log(smin) if smin > 0 else -20.0
-                    lmax = math.log(smax) if smax > 0 else 5.0
-                    self.policy.log_std.data = torch.nan_to_num(
-                        self.policy.log_std.data, nan=math.log(0.05), posinf=lmax, neginf=lmin
-                    )
-                    self.policy.log_std.clamp_(lmin, lmax)
+            # # 对角 std：每步后拉回合法区间并清理 NaN/Inf（与 Table 4 一致时由 cfg 指定上下界；未配置则用安全默认防止 Normal 崩溃）
+            # smin = self.actor_std_clamp_min if self.actor_std_clamp_min is not None else 1e-6
+            # smax = self.actor_std_clamp_max if self.actor_std_clamp_max is not None else 10.0
+            # with torch.no_grad():
+            #     if hasattr(self.policy, "std"):
+            #         self.policy.std.data = torch.nan_to_num(
+            #             self.policy.std.data, nan=0.05, posinf=smax, neginf=smin
+            #         )
+            #         self.policy.std.clamp_(smin, smax)
+            #     elif hasattr(self.policy, "log_std"):
+            #         lmin = math.log(smin) if smin > 0 else -20.0
+            #         lmax = math.log(smax) if smax > 0 else 5.0
+            #         self.policy.log_std.data = torch.nan_to_num(
+            #             self.policy.log_std.data, nan=math.log(0.05), posinf=lmax, neginf=lmin
+            #         )
+            #         self.policy.log_std.clamp_(lmin, lmax)
 
             # Store the losses
             if self.update_step % self.value_update_freq == 0 :

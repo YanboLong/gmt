@@ -12,7 +12,7 @@ _SONIC_TABLE4_ALGORITHM = dict(
     value_loss_coef=1.0,
     use_clipped_value_loss=True,
     clip_param=0.2,
-    entropy_coef=0.004,
+    entropy_coef=0.006,
     num_learning_epochs=5,
     num_mini_batches=4,
     learning_rate=2.0e-5,
@@ -84,10 +84,10 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     max_iterations = 60000
     save_interval = 500
     experiment_name = "MIRAX2.1_flat_sonic"
-    empirical_normalization = False
+    empirical_normalization = True
     clip_actions = 20.0
     policy = RslRlPpoSonicRobotMotionActorCriticCfg(
-        init_noise_std=0.5,
+        init_noise_std=0.05,
         actor_hidden_dims=[256, 256, 128],
         critic_hidden_dims=[1024, 512, 256, 128],
         activation="elu",
@@ -95,7 +95,7 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         history_length=10,
         cmd_per_frame_dim=64,
         cmd_window_len=10,
-        token_dim=64,
+        token_dim=32,
         fsq_num_levels=32,
         enable_motion_reconstruction=True,
     )
@@ -104,22 +104,3 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         **_SONIC_TABLE4_ALGORITHM,
     )
 
-
-LOW_FREQ_SCALE = 0.5
-
-
-@configclass
-class MIRAX2_1_FlatLowFreqPPORunnerCfg(MIRAX2_1_FlatPPORunnerCfg):
-    def __post_init__(self):
-        super().__post_init__()
-        self.num_steps_per_env = round(self.num_steps_per_env * LOW_FREQ_SCALE)
-        self.algorithm.gamma = self.algorithm.gamma ** (1 / LOW_FREQ_SCALE)
-        self.algorithm.lam = self.algorithm.lam ** (1 / LOW_FREQ_SCALE)
-
-@configclass
-class MIRAX2_1_FlatSonicLowFreqPPORunnerCfg(MIRAX2_1_FlatSonicPPORunnerCfg):
-    def __post_init__(self):
-        super().__post_init__()
-        self.num_steps_per_env = round(self.num_steps_per_env * LOW_FREQ_SCALE)
-        self.algorithm.gamma = self.algorithm.gamma ** (1 / LOW_FREQ_SCALE)
-        self.algorithm.lam = self.algorithm.lam ** (1 / LOW_FREQ_SCALE)
