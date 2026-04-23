@@ -1,0 +1,91 @@
+<mujoco model="ankle_parallel_closed_chain_motor_neg_x">
+  <!--
+    左腿胫骨系：A1(-0.048,0,0.245) B1(-0.048,-0.02123,0.25045) C1(-0.0315,-0.019,0)；
+    A2(-0.048,0,0.185) B2(-0.048,0.02123,0.19078) C2(-0.0315,0.019,0)。零位曲柄含 z 偏置；L1=0.251 L2=0.1915。
+  -->
+  <compiler angle="radian" autolimits="true" meshdir="../meshes/"/>
+  <option timestep="0.001" iterations="400" tolerance="1e-12" solver="Newton" integrator="implicitfast" gravity="0 0 -9.81"/>
+  <size njmax="400" nconmax="80"/>
+
+  <default>
+    <geom contype="0" conaffinity="0" rgba="0.6 0.6 0.65 1"/>
+    <joint damping="0.15" armature="0.002"/>
+    <equality solref="0.00015 1" solimp="0.9999 0.99999 1e-6 0.5 2"/>
+    <default class="collide">
+      <geom contype="1" conaffinity="1"/>
+    </default>
+  </default>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.35 0.35 0.35"/>
+    <global azimuth="140" elevation="-20"/>
+  </visual>
+
+  <worldbody>
+    <light pos="0 0 2" dir="0 0 -1"/>
+    <geom name="floor" class="collide" type="plane" size="3 3 0.01" rgba="0.92 0.91 0.89 1" pos="0 0 0"/>
+
+    <body name="tibia" pos="0 0 1.05">
+      <geom name="shin" type="cylinder" size="0.03 0.2" pos="0 0 0.2" rgba="0.75 0.76 0.8 1" mass="2" contype="0" conaffinity="0"/>
+
+      <body name="ankle_pitch_link" pos="0 0 0">
+        <joint name="ankle_pitch_joint" type="hinge" axis="0 1 0" range="-0.95 0.65" damping="0.8"/>
+        <geom type="cylinder" size="0.025 0.02" rgba="0.55 0.55 0.6 0.5" contype="0" conaffinity="0"/>
+        <body name="ankle_roll_link" pos="0 0 0">
+          <joint name="ankle_roll_joint" type="hinge" axis="1 0 0" range="-0.45 0.45" damping="0.8"/>
+          <body name="foot" pos="0 0 0">
+            <geom name="foot_sole" class="collide" type="box" size="0.16 0.07 0.02" pos="0.04 0 -0.04" rgba="0.25 0.45 0.85 1" mass="0.35"/>
+            <body name="C1_anchor" pos="-0.0315 -0.019 0">
+              <geom type="sphere" size="0.006" rgba="1 0.3 0.3 0.6" mass="0.001" contype="0" conaffinity="0"/>
+            </body>
+            <body name="C2_anchor" pos="-0.0315 0.019 0">
+              <geom type="sphere" size="0.006" rgba="0.3 1 0.3 0.6" mass="0.001" contype="0" conaffinity="0"/>
+            </body>
+          </body>
+        </body>
+      </body>
+
+      <body name="motor1_mount" pos="-0.048 0 0.245">
+        <geom type="sphere" size="0.008" rgba="0.9 0.7 0.2 1" mass="0.02" contype="0" conaffinity="0"/>
+        <body name="crank1">
+          <joint name="ankle_motor1_joint" type="hinge" axis="-1 0 0" range="-1.5 1.5" damping="0.15"/>
+          <geom name="crank1_bar" type="capsule" fromto="0 0 0 0 -0.02123 0.00545" size="0.007" mass="0.02"/>
+          <body name="rod1" pos="0 -0.02123 0.00545">
+            <joint name="ball_rod1_B" type="ball" damping="0.35"/>
+            <geom name="rod1_link" type="capsule" fromto="0 0 0 0.0165 0.00223 -0.25045" size="0.0055" rgba="0.85 0.35 0.15 1" mass="0.015"/>
+            <site name="rod1_tip" pos="0.0165 0.00223 -0.25045" size="0.003"/>
+          </body>
+        </body>
+      </body>
+
+      <body name="motor2_mount" pos="-0.048 0 0.185">
+        <geom type="sphere" size="0.008" rgba="0.9 0.7 0.2 1" mass="0.02" contype="0" conaffinity="0"/>
+        <body name="crank2">
+          <joint name="ankle_motor2_joint" type="hinge" axis="-1 0 0" range="-1.5 1.5" damping="0.15"/>
+          <geom name="crank2_bar" type="capsule" fromto="0 0 0 0 0.02123 0.00578" size="0.007" mass="0.02"/>
+          <body name="rod2" pos="0 0.02123 0.00578">
+            <joint name="ball_rod2_B" type="ball" damping="0.35"/>
+            <geom name="rod2_link" type="capsule" fromto="0 0 0 0.0165 -0.00223 -0.19078" size="0.0055" rgba="0.85 0.35 0.15 1" mass="0.015"/>
+            <site name="rod2_tip" pos="0.0165 -0.00223 -0.19078" size="0.003"/>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <equality>
+    <connect name="close_loop_1" body1="rod1" body2="C1_anchor" anchor="0.0165 0.00223 -0.25045"/>
+    <connect name="close_loop_2" body1="rod2" body2="C2_anchor" anchor="0.0165 -0.00223 -0.19078"/>
+  </equality>
+
+  <actuator>
+    <motor name="ankle_motor1" joint="ankle_motor1_joint" gear="1" ctrlrange="-120 120"/>
+    <motor name="ankle_motor2" joint="ankle_motor2_joint" gear="1" ctrlrange="-120 120"/>
+  </actuator>
+
+  <keyframe>
+    <key name="neutral_assembly"
+         qpos="0 0 0 1 0 0 0 0 1 0 0 0"
+         ctrl="0 0"/>
+  </keyframe>
+</mujoco>

@@ -5,6 +5,7 @@ from dataclasses import MISSING
 import isaaclab.sim as sim_utils
 from isaaclab.assets import ArticulationCfg, AssetBaseCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
+from isaaclab.managers import CurriculumTermCfg as CurrTerm
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
@@ -194,8 +195,20 @@ class EventCfg:
         },
     )
 
-    # 关节动力学域随机化拆两组：手臂（含左右臂全部链节）+ 头 2 DoF；其余为腿/踝/腰躯干（与 mirax2_1.py actuator 分组一致）
-    rand_joint_parameter_arms_head = EventTerm(
+    # 关节动力学域随机化。注意：
+    #   1) armature 用 scale 模式，以 actuator cfg 里的标称值（含并联投影 0.1434/0.307 等）为基线扰动 ±15%
+    #      (原先 abs(0.001,0.05)/(0.005,0.1) 会直接覆盖掉调校值，且把 torso_pitch=0.307 截到 ≤0.1, 严重失真)
+    #   2) friction 仍用 abs（URDF 默认 0，没有"标称值"可 scale），按手臂/躯干两档量级分别配置
+    rand_joint_armature_all = EventTerm(
+        func=mdp.randomize_joint_parameters,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", joint_names=[".*"]),
+            "armature_distribution_params": (0.85, 1.15),
+            "operation": "scale",
+        },
+    )
+    rand_joint_friction_arms_head = EventTerm(
         func=mdp.randomize_joint_parameters,
         mode="startup",
         params={
@@ -212,12 +225,11 @@ class EventCfg:
                     "head_pitch_joint",
                 ],
             ),
-            "armature_distribution_params": (0.001, 0.05),
             "friction_distribution_params": (0.001, 0.01),
             "operation": "abs",
         },
     )
-    rand_joint_parameter_non_arm = EventTerm(
+    rand_joint_friction_non_arm = EventTerm(
         func=mdp.randomize_joint_parameters,
         mode="startup",
         params={
@@ -235,7 +247,6 @@ class EventCfg:
                     "torso_pitch_joint",
                 ],
             ),
-            "armature_distribution_params": (0.005, 0.1),
             "friction_distribution_params": (0.005, 0.03),
             "operation": "abs",
         },
@@ -489,9 +500,103 @@ class TerminationsCfg:
 
 @configclass
 class CurriculumCfg:
-    """Curriculum terms for the MDP."""
+    """Curriculum terms for the MDP.
 
-    pass
+    自适应 std：根据近期真实跟踪误差的 EMA 逐步收紧各奖励项的 ``std``，
+    强制跟踪误差越来越小。所有项默认 ``monotonic=True``（只减不增），
+    并设置了 ``std_min`` 防止曲面塌陷。
+    """
+
+    anchor_pos_std = CurrTerm(
+        func=mdp.adaptive_std_from_tracking_error,
+        params={
+            "term_name": "motion_global_anchor_pos",
+            "command_name": "motion",
+            "error_type": "anchor_pos",
+            "k": 1.5,
+            "std_min": 0.08,
+            "std_max": 0.30,
+            "ema_alpha": 0.01,
+            "warmup_steps": 2000,
+            "update_every": 50,
+            "monotonic": True,
+        },
+    )
+    anchor_ori_std = CurrTerm(
+        func=mdp.adaptive_std_from_tracking_error,
+        params={
+            "term_name": "motion_global_anchor_ori",
+            "command_name": "motion",
+            "error_type": "anchor_ori",
+            "k": 1.5,
+            "std_min": 0.10,
+            "std_max": 0.40,
+            "ema_alpha": 0.01,
+            "warmup_steps": 2000,
+            "update_every": 50,
+            "monotonic": True,
+        },
+    )
+    body_pos_std = CurrTerm(
+        func=mdp.adaptive_std_from_tracking_error,
+        params={
+            "term_name": "motion_body_pos",
+            "command_name": "motion",
+            "error_type": "body_pos",
+            "k": 1.5,
+            "std_min": 0.10,
+            "std_max": 0.30,
+            "ema_alpha": 0.01,
+            "warmup_steps": 2000,
+            "update_every": 50,
+            "monotonic": True,
+        },
+    )
+    body_ori_std = CurrTerm(
+        func=mdp.adaptive_std_from_tracking_error,
+        params={
+            "term_name": "motion_body_ori",
+            "command_name": "motion",
+            "error_type": "body_ori",
+            "k": 1.5,
+            "std_min": 0.15,
+            "std_max": 0.40,
+            "ema_alpha": 0.01,
+            "warmup_steps": 2000,
+            "update_every": 50,
+            "monotonic": True,
+        },
+    )
+    body_lin_vel_std = CurrTerm(
+        func=mdp.adaptive_std_from_tracking_error,
+        params={
+            "term_name": "motion_body_lin_vel",
+            "command_name": "motion",
+            "error_type": "body_lin_vel",
+            "k": 1.5,
+            "std_min": 0.3,
+            "std_max": 1.0,
+            "ema_alpha": 0.01,
+            "warmup_steps": 4000,
+            "update_every": 100,
+            "monotonic": True,
+        },
+    )
+    body_ang_vel_std = CurrTerm(
+        func=mdp.adaptive_std_from_tracking_error,
+        params={
+            "term_name": "motion_body_ang_vel",
+            "command_name": "motion",
+            "error_type": "body_ang_vel",
+            "k": 1.5,
+            "std_min": 1.0,
+            "std_max": 3.14,
+            "ema_alpha": 0.01,
+            "warmup_steps": 4000,
+            "update_every": 100,
+            "monotonic": True,
+        },
+    )
 
 
 ##
