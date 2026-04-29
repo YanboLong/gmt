@@ -195,19 +195,6 @@ class EventCfg:
         },
     )
 
-    # 关节动力学域随机化。注意：
-    #   1) armature 用 scale 模式，以 actuator cfg 里的标称值（含并联投影 0.1434/0.307 等）为基线扰动 ±15%
-    #      (原先 abs(0.001,0.05)/(0.005,0.1) 会直接覆盖掉调校值，且把 torso_pitch=0.307 截到 ≤0.1, 严重失真)
-    #   2) friction 仍用 abs（URDF 默认 0，没有"标称值"可 scale），按手臂/躯干两档量级分别配置
-    rand_joint_armature_all = EventTerm(
-        func=mdp.randomize_joint_parameters,
-        mode="startup",
-        params={
-            "asset_cfg": SceneEntityCfg("robot", joint_names=[".*"]),
-            "armature_distribution_params": (0.8, 1.2),
-            "operation": "scale",
-        },
-    )
     rand_joint_friction_arms_head = EventTerm(
         func=mdp.randomize_joint_parameters,
         mode="startup",
@@ -225,6 +212,7 @@ class EventCfg:
                     "head_pitch_joint",
                 ],
             ),
+            "armature_distribution_params": (0.005, 0.1),
             "friction_distribution_params": (0.001, 0.01),
             "operation": "abs",
         },
@@ -247,6 +235,7 @@ class EventCfg:
                     "torso_pitch_joint",
                 ],
             ),
+            "armature_distribution_params": (0.01, 0.12),
             "friction_distribution_params": (0.005, 0.03),
             "operation": "abs",
         },
@@ -370,11 +359,28 @@ class RewardsCfg:
     #         "penalty_factor": 0.3},
     # )
 
-    # motion_joint_pos = RewTerm(
-    #     func=mdp.motion_joint_position_error_exp,
-    #     weight=1.0,
-    #     params={"command_name": "motion", "std": 0.6},
-    # )
+    motion_joint_pos = RewTerm(
+        func=mdp.motion_joint_position_error_exp,
+        weight=1.0,
+        params={
+            "command_name": "motion",
+            "std": 0.5,
+            # 仅手臂 + 头部关节（与 EventCfg.rand_joint_friction_arms_head 一致）
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    ".*_shoulder_pitch_joint",
+                    ".*_shoulder_roll_joint",
+                    ".*_shoulder_yaw_joint",
+                    ".*_elbow_pitch_joint",
+                    ".*_elbow_yaw_joint",
+                    ".*_wist_roll_joint",
+                    "head_yaw_joint",
+                    "head_pitch_joint",
+                ],
+            ),
+        },
+    )
 
     # anchor_height_error_penalty = RewTerm(
     #     func=mdp.anchor_height_error_penalty,
@@ -419,30 +425,30 @@ class RewardsCfg:
         },
     )
 
-    # contact_forces = RewTerm(
-    #     func=mdp.contact_forces,
-    #     weight=-0.005,
-    #     params={
-    #         "sensor_cfg": SceneEntityCfg(
-    #             "contact_forces",
-    #             body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
-    #         ),
-    #         "threshold": 300,
-    #     },
-    # )
+    contact_forces = RewTerm(
+        func=mdp.contact_forces,
+        weight=-0.005,
+        params={
+            "sensor_cfg": SceneEntityCfg(
+                "contact_forces",
+                body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
+            ),
+            "threshold": 300,
+        },
+    )
 
-    # foot_sliding_penalty = RewTerm(
-    #     func=mdp.foot_sliding_penalty,
-    #     weight=-2.0,
-    #     params={
-    #         "asset_cfg": SceneEntityCfg("robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"]),
-    #         "sensor_cfg": SceneEntityCfg(
-    #             "contact_forces",
-    #             body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
-    #         ),
-    #         "contact_threshold": 5.0,
-    #     },
-    # )
+    foot_sliding_penalty = RewTerm(
+        func=mdp.foot_sliding_penalty,
+        weight=-0.5,
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"]),
+            "sensor_cfg": SceneEntityCfg(
+                "contact_forces",
+                body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
+            ),
+            "contact_threshold": 5.0,
+        },
+    )
 
 
 @configclass

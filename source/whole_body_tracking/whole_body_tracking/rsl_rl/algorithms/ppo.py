@@ -56,6 +56,7 @@ class PPO:
         adaptive_lr_max: float = 1e-2,
         actor_std_clamp_min: float | None = None,
         actor_std_clamp_max: float | None = None,
+        max_grad_norm_critic: float | None = None,
     ):
         # device-related parameters
         print("======ppo device ",device)
@@ -99,20 +100,18 @@ class PPO:
         # PPO components
         self.policy = policy
         self.policy.to(self.device)
-        # Create separate optimizers for actor and critic
+        # 按模块归属拆分 actor / critic 参数，便于分别使用独立优化器、学习率与梯度裁剪阈值
         critic_param_ids = set()
         if hasattr(self.policy, "critic"):
             critic_param_ids = set(id(p) for p in self.policy.critic.parameters())
         elif hasattr(self.policy, "critic_heads"):
             for head in self.policy.critic_heads:
                 critic_param_ids.update(id(p) for p in head.parameters())
-        actor_params = [p for p in self.policy.parameters() if id(p) not in critic_param_ids]
-        critic_params = [p for p in self.policy.parameters() if id(p) in critic_param_ids]
-        self.actor_optimizer = optim.Adam(actor_params, lr=1e-4)
-        self.critic_optimizer = optim.Adam(critic_params, lr=1e-3)
+        self.actor_params = [p for p in self.policy.parameters() if id(p) not in critic_param_ids]
+        self.critic_params = [p for p in self.policy.parameters() if id(p) in critic_param_ids]
         self.critic_learning_rate = critic_learning_rate if critic_learning_rate is not None else learning_rate
-        self.actor_optimizer = optim.Adam(actor_params, lr=learning_rate)
-        self.critic_optimizer = optim.Adam(critic_params, lr=self.critic_learning_rate)
+        self.actor_optimizer = optim.Adam(self.actor_params, lr=learning_rate)
+        self.critic_optimizer = optim.Adam(self.critic_params, lr=self.critic_learning_rate)
         self.adaptive_lr_min = adaptive_lr_min
         self.adaptive_lr_max = adaptive_lr_max
         self.actor_std_clamp_min = actor_std_clamp_min
@@ -130,6 +129,12 @@ class PPO:
         self.gamma = gamma
         self.lam = lam
         self.max_grad_norm = max_grad_norm
+        # Critic 参数量远小于 actor，若与 actor 共用一个 clip_grad_norm，联合 norm 会被 actor 主导、
+        # critic 实际未被缩放；此外 SONIC 习惯把 actor 的 clip 压得较狠（如 0.1），但 critic 需要更大的
+        # 步长，独立阈值可避免 value 训练被 actor 的 clip 带偏。缺省沿用 ``max_grad_norm`` 保持向后兼容。
+        self.max_grad_norm_critic = (
+            max_grad_norm_critic if max_grad_norm_critic is not None else max_grad_norm
+        )
         self.use_clipped_value_loss = use_clipped_value_loss
         self.desired_kl = desired_kl
         self.schedule = schedule
@@ -422,7 +427,11 @@ class PPO:
                 self.reduce_parameters()
 
             # Apply the gradients
-            nn.utils.clip_grad_norm_(self.policy.parameters(), self.max_grad_norm)
+            # 分组裁剪：各组按自身 L2 范数独立缩放，避免参数量大的 actor 支配联合 clip 尺度（SONIC
+            # actor ~ 数千万 vs critic ~ 百万），进而让 critic 梯度在 ``max_grad_norm`` 很小时几乎未被
+            # 有效更新。两组都返回裁剪前的范数，方便后续按需日志化。
+            nn.utils.clip_grad_norm_(self.actor_params, self.max_grad_norm)
+            nn.utils.clip_grad_norm_(self.critic_params, self.max_grad_norm_critic)
             self.actor_optimizer.step()
             if self.update_step % self.value_update_freq == 0:
                 self.critic_optimizer.step()

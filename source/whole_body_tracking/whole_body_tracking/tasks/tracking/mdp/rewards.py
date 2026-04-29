@@ -111,10 +111,27 @@ def motion_global_body_angular_velocity_error_exp(
     )
     return torch.exp(-error.mean(-1) / std**2) - penalty_factor * error.mean(-1)
 
-def motion_joint_position_error_exp(env: ManagerBasedRLEnv, command_name: str, std: float) -> torch.Tensor:
+def motion_joint_position_error_exp(
+    env: ManagerBasedRLEnv,
+    command_name: str,
+    std: float,
+    asset_cfg: SceneEntityCfg | None = None,
+) -> torch.Tensor:
+    """参考与当前机器人关节位置误差的指数奖励。
+
+    ``asset_cfg`` 为 ``None`` 时与原先一致：对所有关节求平方和。
+    若传入 ``SceneEntityCfg(..., joint_names=[...])``，则只对匹配关节求
+    ``Σ (q_ref - q)^2``（与 MotionCommand 缓存的 ``joint_pos`` 顺序一致）。
+    """
     command: MotionCommand = env.command_manager.get_term(command_name)
-    error = torch.sum(torch.square(command.joint_pos - command.robot_joint_pos), dim=-1)
-    # print(torch.exp(-error / std**2))
+    ref = command.joint_pos
+    cur = command.robot_joint_pos
+    if asset_cfg is not None:
+        j_ids = asset_cfg.joint_ids
+        if j_ids != slice(None):
+            ref = ref[:, j_ids]
+            cur = cur[:, j_ids]
+    error = torch.sum(torch.square(ref - cur), dim=-1)
     return torch.exp(-error / std**2)
 
 def feet_contact_time(env: ManagerBasedRLEnv, sensor_cfg: SceneEntityCfg, threshold: float) -> torch.Tensor:

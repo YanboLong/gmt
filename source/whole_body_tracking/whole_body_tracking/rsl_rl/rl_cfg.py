@@ -129,6 +129,23 @@ class RslRlPpoSonicRobotMotionActorCriticCfg(RslRlPpoActorCriticCfg):
     diag_std_max: float = 0.5
     """策略对角噪声上界（与 Table 4 上限一致）。"""
 
+    history_encoder_type: str = "flatten"
+    """本体历史编码方式：``"flatten"``（默认，向后兼容：原 SONIC 全展平）或 ``"cnn"``（沿时间
+    做 1D 卷积压缩为 ``history_emb_dim``，同时把最新帧作为 skip 拼入 actor 输入，缓解当前帧被
+    长历史淹没、MLP 对时序顺序无感的问题）。"""
+
+    history_emb_dim: int = 256
+    """``history_encoder_type=="cnn"`` 时 CNN encoder 的输出维度。"""
+
+    history_cnn_kernel_size: list[int] | None = None
+    """CNN encoder 每层卷积核大小；``None`` 时使用 ``CNNHistoryEncoder`` 默认 ``[4, 3]``。"""
+
+    history_cnn_filter_size: list[int] | None = None
+    """CNN encoder 每层通道数；``None`` 时使用默认 ``[32, 16]``。"""
+
+    history_cnn_stride_size: list[int] | None = None
+    """CNN encoder 每层步长；``None`` 时使用默认 ``[2, 1]``。"""
+
 
 
 @configclass
@@ -204,7 +221,13 @@ class RslRlPpoAlgorithmCfg:
 
 
     max_grad_norm: float = MISSING
-    """The maximum gradient norm."""
+    """The maximum gradient norm (applied to actor parameters)."""
+
+    max_grad_norm_critic: float | None = None
+    """Critic 的独立梯度范数裁剪阈值；``None`` 表示与 actor 共用 ``max_grad_norm``。
+
+    建议当 ``max_grad_norm`` 压得较狠（如 SONIC 的 0.1）时设置一个更大的值（如 1.0），
+    避免 critic 梯度被 actor 的 clip 尺度所带偏。"""
 
     value_loss_coef: float = MISSING
     """The coefficient for the value loss."""

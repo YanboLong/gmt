@@ -27,13 +27,14 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.distributions import Normal
 from vector_quantize_pytorch import FSQ
+from whole_body_tracking.rsl_rl.modules.transformer_actor_critic import CNNHistoryEncoder
 from whole_body_tracking.rsl_rl.utils import resolve_nn_activation
 
 
 def _sonic_gated_linear(x: torch.Tensor, linear: nn.Linear) -> torch.Tensor:
     """h = W x + b; return h * sigmoid(h) — matches Gemm + Sigmoid + Mul in SONIC ONNX."""
     h = linear(x)
-    return torch.nn.SiLU()(h)
+    return F.silu(h)
 
 
 class FiniteScalarQuantizeSTE(nn.Module):
@@ -78,15 +79,16 @@ class SonicRobotMotionEncoder(nn.Module):
         self.fc2 = nn.Linear(h1, h2)
         self.fc3 = nn.Linear(h2, h3)
         self.fc4 = nn.Linear(h3, h4)
-        self.fc_out = nn.Linear(h4, token_dim * self.num_token_num)
+        self.fc_out = nn.Linear(h4, token_dim)
         # FSQ 要求输入为 (b, n, d)，且 d == len(levels)；每维 token 标量用 num_levels 级量化
-        fsq_levels = [num_levels] * token_dim
-        self.quantizer = FSQ(levels=fsq_levels)
+        # fsq_levels = [num_levels] * token_dim
+        # self.quantizer = FSQ(levels=fsq_levels)
+        self.quantizer = FiniteScalarQuantizeSTE(dim=token_dim, num_levels=num_levels)
 
     @property
     def output_token_dim(self) -> int:
         """展平后送入 policy 的 token 维数 = ``token_dim * num_token_num``。"""
-        return self.token_dim * self.num_token_num
+        return self.token_dim
 
     def forward(self, cmd_window: torch.Tensor) -> torch.Tensor:
         x = cmd_window.reshape(cmd_window.shape[0], -1)
@@ -95,13 +97,14 @@ class SonicRobotMotionEncoder(nn.Module):
         x = _sonic_gated_linear(x, self.fc3)
         x = _sonic_gated_linear(x, self.fc4)
         z = self.fc_out(x)
-        # vector_quantize_pytorch.FSQ 需要 3D：(batch, seq, dim)；单 token 序列用 n=1
-        z = z.view(*z.shape[:-1], self.num_token_num, self.token_dim)
-        # z = z.repeat(1, self.num_token_num, 1)
-        token, _ = self.quantizer(z)
-        token = token.contiguous()
-        # 输出压回 (batch, token_dim) 供 policy 拼接
-        token = token.view(z.shape[0], -1)
+        token = self.quantizer(z)
+        # # vector_quantize_pytorch.FSQ 需要 3D：(batch, seq, dim)；单 token 序列用 n=1
+        # z = z.view(*z.shape[:-1], self.num_token_num, self.token_dim)
+        # # z = z.repeat(1, self.num_token_num, 1)
+        # token, _ = self.quantizer(z)
+        # token = token.contiguous()
+        # # 输出压回 (batch, token_dim) 供 policy 拼接
+        # token = token.view(z.shape[0], -1)
         return token
 
 
@@ -190,6 +193,12 @@ class SonicRobotMotionActorCritic(nn.Module):
         enable_motion_reconstruction: bool = True,
         diag_std_min: float = 1e-3,
         diag_std_max: float = 0.5,
+        # ---- 本体历史编码器 ----
+        history_encoder_type: str = "flatten",
+        history_emb_dim: int = 256,
+        history_cnn_kernel_size: list[int] | None = None,
+        history_cnn_filter_size: list[int] | None = None,
+        history_cnn_stride_size: list[int] | None = None,
         **kwargs,
     ) -> None:
         if kwargs:
@@ -213,12 +222,14 @@ class SonicRobotMotionActorCritic(nn.Module):
         self.proprio_history_dim = history_length * proprio_dim
         self.cmd_window_flat_dim = cmd_window_len * cmd_per_frame_dim
         expected_actor_obs = self.proprio_history_dim + self.cmd_window_flat_dim
-
+        # 多出的维度按 TransformerActorCritic 的约定当作 ``other_obs`` 追加到 actor 输入尾部，
+        # 避免之前只打印警告却静默丢弃导致的隐性 bug
+        self.other_obs_dim = max(0, num_actor_obs - expected_actor_obs)
         if num_actor_obs != expected_actor_obs:
             print(
                 f"[SonicRobotMotionActorCritic] WARNING: num_actor_obs={num_actor_obs} != "
                 f"expected={expected_actor_obs} (proprio_history={self.proprio_history_dim} + "
-                f"cmd_window={self.cmd_window_flat_dim}). Treating extra dims as other_obs."
+                f"cmd_window={self.cmd_window_flat_dim}). Using other_obs_dim={self.other_obs_dim}."
             )
 
         self.robot_encoder = SonicRobotMotionEncoder(
@@ -228,7 +239,37 @@ class SonicRobotMotionActorCritic(nn.Module):
         )
         self.token_out_dim = self.robot_encoder.output_token_dim
 
-        policy_in_dim = self.proprio_history_dim + self.token_out_dim
+        # ---- 本体历史编码器 ----
+        # "flatten"：保留原逻辑（历史展平直接喂 MLP）；
+        # "cnn"：用 ``CNNHistoryEncoder`` 沿时间轴做 1D 卷积压缩为 ``history_emb_dim``，
+        #        并在 actor 输入里显式拼一份 ``proprio_current``（最新帧），缓解当前帧
+        #        被长历史淹没、MLP 对时序顺序无感的问题。
+        history_encoder_type = history_encoder_type.lower()
+        if history_encoder_type == "flatten":
+            self.history_encoder = None
+            self.history_out_dim = self.proprio_history_dim
+            self.include_proprio_current = False
+        elif history_encoder_type == "cnn":
+            self.history_encoder = CNNHistoryEncoder(
+                obs_dim=proprio_dim,
+                emb_dim=history_emb_dim,
+                seq_len=history_length,
+                kernel_size=history_cnn_kernel_size,
+                filter_size=history_cnn_filter_size,
+                stride_size=history_cnn_stride_size,
+            )
+            self.history_out_dim = history_emb_dim
+            self.include_proprio_current = True
+        else:
+            raise ValueError(
+                f"Unknown history_encoder_type: {history_encoder_type}. Choices: 'flatten', 'cnn'."
+            )
+        self.history_encoder_type = history_encoder_type
+
+        current_frame_dim = proprio_dim if self.include_proprio_current else 0
+        policy_in_dim = (
+            current_frame_dim + self.history_out_dim + self.token_out_dim + self.other_obs_dim
+        )
         self.actor = SonicControlDecoder(policy_in_dim, num_actions)
 
         self.motion_ref_decoder: SonicMotionReferenceDecoder | None
@@ -259,9 +300,22 @@ class SonicRobotMotionActorCritic(nn.Module):
             else 0
         )
 
+        hist_params = (
+            sum(p.numel() for p in self.history_encoder.parameters()) if self.history_encoder is not None else 0
+        )
+
         print("=" * 60)
         print("SonicRobotMotionActorCritic (robot-motion path only, Table 3 widths)")
         print("=" * 60)
+        if self.history_encoder is None:
+            print(
+                f"  History: flatten  proprio={proprio_dim}×T={history_length}={self.proprio_history_dim}"
+            )
+        else:
+            print(
+                f"  History: cnn      proprio={proprio_dim}×T={history_length} → emb={self.history_out_dim}"
+                f"  (+current_frame={proprio_dim})"
+            )
         print(
             f"  Robot encoder: cmd_flat={self.cmd_window_flat_dim} → FSQ "
             f"token_dim={token_dim}×{self.robot_encoder.num_token_num}={self.token_out_dim}, L={fsq_num_levels}"
@@ -270,12 +324,16 @@ class SonicRobotMotionActorCritic(nn.Module):
             print(
                 f"  Motion ref decoder D_r: token_in={self.token_out_dim} → cmd_flat={self.cmd_window_flat_dim} [2048,1024,512,512]"
             )
-        print(f"  Policy MLP in_dim={policy_in_dim} → {num_actions}")
+        print(
+            f"  Policy MLP in_dim={policy_in_dim} → {num_actions}"
+            f"  (other_obs_dim={self.other_obs_dim})"
+        )
         print(f"  Critic: {num_critic_obs} → {critic_hidden_dims} → 1")
         print("-" * 60)
         print(
-            f"  Params — robot_enc: {enc_params:,}  motion_dec: {dec_r_params:,}  actor: {act_params:,}  "
-            f"critic: {cri_params:,}  total: {total_params:,}"
+            f"  Params — history_enc: {hist_params:,}  robot_enc: {enc_params:,}  "
+            f"motion_dec: {dec_r_params:,}  actor: {act_params:,}  critic: {cri_params:,}  "
+            f"total: {total_params:,}"
         )
         print("=" * 60)
 
@@ -295,13 +353,21 @@ class SonicRobotMotionActorCritic(nn.Module):
         self._last_motion_token: torch.Tensor | None = None
 
     def _split_obs(self, observations: torch.Tensor):
-        """与 TransformerActorCritic 相同的切分方式。"""
+        """拆分为 (proprio_flat, cmd_flat, other_obs)。
+
+        与 TransformerActorCritic 对齐：``proprio_flat`` 仍保持展平布局以便下游复用；
+        ``other_obs`` 承接超过 ``expected_actor_obs`` 的尾部维度，避免静默丢失。
+        """
         idx = 0
         proprio_flat = observations[:, idx : idx + self.proprio_history_dim]
-    
         idx += self.proprio_history_dim
         cmd_flat = observations[:, idx : idx + self.cmd_window_flat_dim]
-        return proprio_flat, cmd_flat
+        idx += self.cmd_window_flat_dim
+        if self.other_obs_dim > 0:
+            other_obs = observations[:, idx : idx + self.other_obs_dim]
+        else:
+            other_obs = None
+        return proprio_flat, cmd_flat, other_obs
 
     def encode_robot_motion_token(self, cmd_window: torch.Tensor) -> torch.Tensor:
         """z = FSQ(E_r(g_r))，供自定义 loss（如 L_token / L_cycle）使用。"""
@@ -323,16 +389,33 @@ class SonicRobotMotionActorCritic(nn.Module):
         """
         if self.motion_ref_decoder is None:
             return observations.new_zeros(())
-        _, cmd_flat = self._split_obs(observations)
+        _, cmd_flat, _ = self._split_obs(observations)
         cmd_flat = cmd_flat.reshape(cmd_flat.shape[0], -1)
         z = motion_token if motion_token is not None else self.robot_encoder(cmd_flat)
         pred = self.motion_ref_decoder(z)
         return F.mse_loss(pred, cmd_flat)
 
     def _encode_with_token(self, observations: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        proprio_flat, cmd_flat = self._split_obs(observations)
+        proprio_flat, cmd_flat, other_obs = self._split_obs(observations)
         token = self.robot_encoder(cmd_flat)
-        actor_input = torch.cat([proprio_flat, token], dim=-1)
+
+        parts: list[torch.Tensor] = []
+        if self.history_encoder is None:
+            # flatten 模式：保持原行为，本体历史作为长向量直接接入 MLP
+            parts.append(proprio_flat)
+        else:
+            # CNN 模式：reshape 成 (B, T, D) 后沿时间做 1D 卷积压缩到 ``history_emb_dim``；
+            # 同时显式拼一份最新帧（``CircularBuffer`` 保证 ``[:, -1, :]`` 为当前帧）作为 skip 路径，
+            # 让 policy 不必从压缩 embedding 里再还原当前状态
+            proprio_history = proprio_flat.view(-1, self.history_length, self.proprio_dim)
+            history_feat = self.history_encoder(proprio_history)
+            if self.include_proprio_current:
+                parts.append(proprio_history[:, -1, :])
+            parts.append(history_feat)
+        parts.append(token)
+        if other_obs is not None:
+            parts.append(other_obs)
+        actor_input = torch.cat(parts, dim=-1)
         return actor_input, token
 
     def _encode(self, observations: torch.Tensor) -> torch.Tensor:

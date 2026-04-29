@@ -46,7 +46,7 @@ python scripts/sim2sim_g1.py
 
 python scripts/rsl_rl/train.py --task Tracking-Flat-MIRAX2-Wo-State-Estimation-v0 --num_envs 16384 --headless --logger tensorboard --motion_file ./data/mirax2/beyond_npz/ --run_name gmt 
 
-exportGMT_DIST_PHYSICAL_GPUS=4,5,6,7
+export GMT_DIST_PHYSICAL_GPUS=4,5,6,7
 python -m torch.distributed.run --standalone --nproc_per_node=2 scripts/rsl_rl/train.py \
   --task Tracking-Flat-MIRAX2.1-Sonic-v0 \
   --num_envs 8192 --headless --logger tensorboard --run_name gmt \

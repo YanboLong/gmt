@@ -140,11 +140,14 @@ class _OnnxMotionPolicyExporterSonic(_OnnxPolicyExporterSonic):
     def export(self, path, filename):
         self.to("cpu")
         # 与 rsl_rl.exporter._OnnxPolicyExporterSonic 一致：cmd 展平维以 encoder 第一层为准（已在校验中与 cfg 对齐）
-        input_features = self.proprio_history_dim + self.robot_encoder.fc1.in_features
+        input_features = (
+            self.proprio_history_dim + self.robot_encoder.fc1.in_features + self.other_obs_dim
+        )
         if self.verbose:
+            extra = f", other={self.other_obs_dim}" if self.other_obs_dim else ""
             print(
                 f"[Sonic motion ONNX] obs dim={input_features} "
-                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={self.robot_encoder.fc1.in_features})"
+                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={self.robot_encoder.fc1.in_features}{extra})"
             )
         obs = torch.zeros(1, input_features)
         time_step = torch.zeros(1, 1)
