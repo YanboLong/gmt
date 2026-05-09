@@ -101,6 +101,9 @@ class OnPolicyRunner:
         self.alg: PPO | Distillation = alg_class(
             policy, device=self.device, **self.alg_cfg, multi_gpu_cfg=self.multi_gpu_cfg
         )
+        # 初始化异常日志（路径与 TensorBoard 日志目录一致）；每张 GPU 写各自的文件
+        if log_dir is not None and hasattr(self.alg, "set_log_dir"):
+            self.alg.set_log_dir(log_dir, rank=self.gpu_global_rank if self.is_distributed else 0)
 
         # store training configuration
         self.num_steps_per_env = self.cfg["num_steps_per_env"]

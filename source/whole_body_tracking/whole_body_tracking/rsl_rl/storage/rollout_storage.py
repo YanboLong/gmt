@@ -150,6 +150,13 @@ class RolloutStorage:
         self.step = 0
 
     def compute_returns(self, last_values, gamma, lam, normalize_advantage: bool = True):
+        # 个别 env 在物理发散时 reward / V 会出现 NaN/Inf，GAE 反传会把整条轨迹写坏；
+        # 若只清零 advantages 而不清理 returns，PPO 的 value_loss 仍会用坏 returns → loss=NaN → 整轮 skip。
+        _rmax = 50.0
+        torch.nan_to_num_(self.rewards, nan=0.0, posinf=_rmax, neginf=-_rmax)
+        torch.nan_to_num_(self.values, nan=0.0, posinf=_rmax, neginf=-_rmax)
+        last_values = torch.nan_to_num(last_values.detach(), nan=0.0, posinf=_rmax, neginf=-_rmax)
+
         advantage = 0
         for step in reversed(range(self.num_transitions_per_env)):
             # if we are at the last step, bootstrap the return value
@@ -166,12 +173,22 @@ class RolloutStorage:
             # Return: R_t = A(s_t, a_t) + V(s_t)
             self.returns[step] = advantage + self.values[step]
 
+        torch.nan_to_num_(self.returns, nan=0.0, posinf=_rmax, neginf=-_rmax)
+        self.returns.clamp_(-_rmax, _rmax)
+
         # Compute the advantages
         self.advantages = self.returns - self.values
+        torch.nan_to_num_(self.advantages, nan=0.0, posinf=_rmax, neginf=-_rmax)
         # Normalize the advantages if flag is set
         # This is to prevent double normalization (i.e. if per minibatch normalization is used)
         if normalize_advantage:
-            self.advantages = (self.advantages - self.advantages.mean()) / (self.advantages.std() + 1e-8)
+            adv_std = self.advantages.std()
+            if not torch.isfinite(adv_std) or adv_std < 1e-8:
+                # advantages 包含 inf/NaN 或全为常数（仿真爆炸时 std 可能为 inf 或 0）
+                # → 直接清零，等效于本轮跳过 actor 更新，避免 0/inf=NaN 污染整轮
+                self.advantages.zero_()
+            else:
+                self.advantages = (self.advantages - self.advantages.mean()) / (adv_std + 1e-8)
 
     # for distillation
     def generator(self):

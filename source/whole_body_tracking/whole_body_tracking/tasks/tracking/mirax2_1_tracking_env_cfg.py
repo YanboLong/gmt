@@ -375,28 +375,28 @@ class RewardsCfg:
     #         "penalty_factor": 0.3},
     # )
 
-    # motion_joint_pos = RewTerm(
-    #     func=mdp.motion_joint_position_error_exp,
-    #     weight=1.0,
-    #     params={
-    #         "command_name": "motion",
-    #         "std": 0.5,
-    #         # 仅手臂 + 头部关节（与 EventCfg.rand_joint_friction_arms_head 一致）
-    #         "asset_cfg": SceneEntityCfg(
-    #             "robot",
-    #             joint_names=[
-    #                 ".*_shoulder_pitch_joint",
-    #                 ".*_shoulder_roll_joint",
-    #                 ".*_shoulder_yaw_joint",
-    #                 ".*_elbow_pitch_joint",
-    #                 ".*_elbow_yaw_joint",
-    #                 ".*_wist_roll_joint",
-    #                 "head_yaw_joint",
-    #                 "head_pitch_joint",
-    #             ],
-    #         ),
-    #     },
-    # )
+    motion_joint_pos = RewTerm(
+        func=mdp.motion_joint_position_error_exp,
+        weight=0.5,
+        params={
+            "command_name": "motion",
+            "std": 0.5,
+            # 仅手臂 + 头部关节（与 EventCfg.rand_joint_friction_arms_head 一致）
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    ".*_shoulder_pitch_joint",
+                    ".*_shoulder_roll_joint",
+                    ".*_shoulder_yaw_joint",
+                    ".*_elbow_pitch_joint",
+                    ".*_elbow_yaw_joint",
+                    ".*_wist_roll_joint",
+                    "head_yaw_joint",
+                    "head_pitch_joint",
+                ],
+            ),
+        },
+    )
 
     # anchor_height_error_penalty = RewTerm(
     #     func=mdp.anchor_height_error_penalty,
