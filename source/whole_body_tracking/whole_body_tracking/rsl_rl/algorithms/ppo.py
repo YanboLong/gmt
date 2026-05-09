@@ -57,6 +57,7 @@ class PPO:
         actor_std_clamp_min: float | None = None,
         actor_std_clamp_max: float | None = None,
         max_grad_norm_critic: float | None = None,
+        body_pos_aux_coef: float = 0.0,
     ):
         # device-related parameters
         print("======ppo device ",device)
@@ -143,9 +144,12 @@ class PPO:
         self.update_step = 0
         self.value_update_freq: int = value_update_freq
         self.motion_reconstruction_coef = motion_reconstruction_coef
+        self.body_pos_aux_coef = body_pos_aux_coef
         print("cirtic update freq:", self.value_update_freq)
         if self.motion_reconstruction_coef > 0.0:
             print("motion_reconstruction_coef:", self.motion_reconstruction_coef)
+        if self.body_pos_aux_coef > 0.0:
+            print("body_pos_aux_coef:", self.body_pos_aux_coef)
 
         self.gradient_penalty_coef_schedule = [0.001, 0.006, 500, 2000]
         self.counter = 0
@@ -188,11 +192,14 @@ class PPO:
         self.transition.privileged_observations = critic_obs
         return self.transition.actions
 
-    def process_env_step(self, rewards, dones, infos):
+    def process_env_step(self, rewards, dones, infos, next_critic_obs=None):
         # Record the rewards and dones
         # Note: we clone here because later on we bootstrap the rewards based on timeouts
         self.transition.rewards = rewards.clone()
         self.transition.dones = dones
+        # Record next privileged observations for auxiliary losses (e.g., predicting next frame body pos)
+        if next_critic_obs is not None:
+            self.transition.next_privileged_observations = next_critic_obs.clone()
         
         # Compute the intrinsic rewards and add to extrinsic rewards
         if self.rnd:
@@ -239,8 +246,12 @@ class PPO:
         mean_gradient_penalty_loss = 0
         mean_moe_balance_loss = 0
         mean_motion_recon_loss = 0.0
+        mean_body_pos_aux_loss = 0.0
         track_motion_recon = self.motion_reconstruction_coef > 0.0 and callable(
             getattr(self.policy, "motion_reconstruction_loss", None)
+        )
+        track_body_pos_aux = self.body_pos_aux_coef > 0.0 and callable(
+            getattr(self.policy, "body_pos_auxiliary_loss", None)
         )
         # -- RND loss
         if self.rnd:
@@ -273,6 +284,7 @@ class PPO:
             hid_states_batch,
             masks_batch,
             rnd_state_batch,
+            next_critic_obs_batch,
         ) in generator:
 
             # number of augmentations per sample
@@ -403,6 +415,20 @@ class PPO:
                 motion_recon_loss = self.policy.motion_reconstruction_loss(obs_batch, motion_token=z_cached)
                 loss += self.motion_reconstruction_coef * motion_recon_loss
 
+            # 任务空间辅助损失：motion token 解码 motion_body_pos，history encoder 解码 robot_body_pos
+            body_pos_aux_loss = torch.tensor(0.0, device=self.device)
+            if track_body_pos_aux:
+                z_cached = getattr(self.policy, "_last_motion_token", None)
+                history_cached = getattr(self.policy, "_last_history_feature", None)
+                body_pos_aux_loss = self.policy.body_pos_auxiliary_loss(
+                    obs_batch,
+                    critic_obs_batch,
+                    motion_token=z_cached,
+                    history_feature=history_cached,
+                    next_critic_observations=next_critic_obs_batch,
+                )
+                loss += self.body_pos_aux_coef * body_pos_aux_loss
+
             # Random Network Distillation loss
             if self.rnd:
                 # predict the embedding and the target
@@ -465,6 +491,8 @@ class PPO:
             mean_moe_balance_loss += moe_balance_loss.item()
             if track_motion_recon:
                 mean_motion_recon_loss += motion_recon_loss.item()
+            if track_body_pos_aux:
+                mean_body_pos_aux_loss += body_pos_aux_loss.item()
 
             # -- RND loss
             if mean_rnd_loss is not None:
@@ -483,6 +511,8 @@ class PPO:
         mean_moe_balance_loss /= num_updates
         if track_motion_recon:
             mean_motion_recon_loss /= num_updates
+        if track_body_pos_aux:
+            mean_body_pos_aux_loss /= num_updates
         # -- For RND
         if mean_rnd_loss is not None:
             mean_rnd_loss /= num_updates
@@ -501,6 +531,7 @@ class PPO:
             "gradient_penalty_coef": gradient_penalty_coef,
             "moe_balance": mean_moe_balance_loss,
             "motion_reconstruction": mean_motion_recon_loss if track_motion_recon else 0.0,
+            "body_pos_aux": mean_body_pos_aux_loss if track_body_pos_aux else 0.0,
         }
         if self.rnd:
             loss_dict["rnd"] = mean_rnd_loss

@@ -249,6 +249,10 @@ class RslRlPpoAlgorithmCfg:
     """SONIC L_recon 系数。>0 且策略实现 ``motion_reconstruction_loss`` 时，
     在 PPO 的 ``update()`` 中与 surrogate / entropy 一并反传。默认 0 不改变现有实验。"""
 
+    body_pos_aux_coef: float = 0.0
+    """SONIC 任务空间辅助损失系数。>0 且策略实现 ``body_pos_auxiliary_loss`` 时，
+    让 motion token 解码 ``motion_body_pos``，history encoder 解码 ``robot_body_pos``。"""
+
 
     rnd_cfg: RslRlRndCfg | None = None
     """The configuration for the Random Network Distillation (RND) module. Default is None,

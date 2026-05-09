@@ -107,7 +107,8 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         history_cnn_stride_size=[1, 2],
     )
     algorithm = WbtRslRlPpoAlgorithmCfg(
-        motion_reconstruction_coef=1.0,
+        motion_reconstruction_coef=0.5,
+        body_pos_aux_coef=0.5,
         **_SONIC_TABLE4_ALGORITHM,
     )
 

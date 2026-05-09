@@ -248,15 +248,18 @@ class OnPolicyRunner:
                     obs, rewards, dones = (obs.to(self.device), rewards.to(self.device), dones.to(self.device))
                     # perform normalization
                     obs = self.obs_normalizer(obs)
+                    # Record next privileged obs before updating current privileged_obs
                     if self.privileged_obs_type is not None:
-                        privileged_obs = self.privileged_obs_normalizer(
+                        next_privileged_obs = self.privileged_obs_normalizer(
                             infos["observations"][self.privileged_obs_type].to(self.device)
                         )
                     else:
-                        privileged_obs = obs
+                        next_privileged_obs = obs
 
-                    # process the step
-                    self.alg.process_env_step(rewards, dones, infos)
+                    # process the step (pass next privileged obs for auxiliary losses)
+                    self.alg.process_env_step(rewards, dones, infos, next_privileged_obs)
+                    # Update privileged_obs to next step for next iteration
+                    privileged_obs = next_privileged_obs
 
                     # Extract intrinsic rewards (only for logging)
                     intrinsic_rewards = self.alg.intrinsic_rewards if self.alg.rnd else None

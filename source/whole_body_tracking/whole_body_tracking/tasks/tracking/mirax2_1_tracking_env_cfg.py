@@ -121,12 +121,24 @@ class ObservationsCfg:
 
         proprioception_obs = ObsTerm(
             func=mdp.proprioception_observations, 
-            params={"command_name": "motion","history_length": 10, "apply_noise": True}
+            params={"command_name": "motion","history_length": 10, "apply_noise": True},
+            clip=(-50, 50)
         )
 
         command_obs = ObsTerm(
             func=mdp.motion_command_observations,
-            params={"command_name": "motion", "num_past": 0, "num_future": 9}
+            params={"command_name": "motion", "num_past": 0, "num_future": 9, "step": 1, 
+                    # "override_asset_cfg": SceneEntityCfg("robot", joint_names=[ ".*_shoulder_pitch_joint", 
+                    #                                                             ".*_shoulder_roll_joint", 
+                    #                                                             ".*_shoulder_yaw_joint", 
+                    #                                                             ".*_elbow_pitch_joint", 
+                    #                                                             ".*_elbow_yaw_joint", 
+                    #                                                             ".*_wist_roll_joint", 
+                    #                                                             "head_yaw_joint", 
+                    #                                                             "head_pitch_joint"]),
+                    # "override_step": 1,
+                    },
+            clip=(-50, 50)
         )
 
         def __post_init__(self):
@@ -138,16 +150,20 @@ class ObservationsCfg:
 
         command_obs = ObsTerm(
             func=mdp.motion_command_observations_critic,
-            params={"command_name": "motion", "num_past": 0, "num_future": 9}
+            params={"command_name": "motion", "num_past": 0, "num_future": 9, "step": 1},
+            clip=(-50, 50)
         )
         proprioception_obs = ObsTerm(
             func=mdp.proprioception_observations, 
-            params={"command_name": "motion","history_length": 10, "apply_noise": False}
+            params={"command_name": "motion","history_length": 10, "apply_noise": False},
+            clip=(-50, 50)
         )
-        base_lin_vel = ObsTerm(func=mdp.base_lin_vel, history_length=10)
+        base_lin_vel = ObsTerm(func=mdp.base_lin_vel, history_length=10, clip=(-50, 50))
         
-        body_pos = ObsTerm(func=mdp.robot_body_pos_b, params={"command_name": "motion"})
-        body_ori = ObsTerm(func=mdp.robot_body_ori_b, params={"command_name": "motion"})
+        robot_body_pos = ObsTerm(func=mdp.robot_body_pos_b, params={"command_name": "motion"}, clip=(-50, 50))
+        motion_body_pos = ObsTerm(func=mdp.motion_body_pos_b, params={"command_name": "motion"}, clip=(-50, 50))
+
+        # body_ori = ObsTerm(func=mdp.robot_body_ori_b, params={"command_name": "motion"}, clip=(-50, 50))
         
         def __post_init__(self):
             self.enable_corruption = True
@@ -359,28 +375,28 @@ class RewardsCfg:
     #         "penalty_factor": 0.3},
     # )
 
-    motion_joint_pos = RewTerm(
-        func=mdp.motion_joint_position_error_exp,
-        weight=1.0,
-        params={
-            "command_name": "motion",
-            "std": 0.5,
-            # 仅手臂 + 头部关节（与 EventCfg.rand_joint_friction_arms_head 一致）
-            "asset_cfg": SceneEntityCfg(
-                "robot",
-                joint_names=[
-                    ".*_shoulder_pitch_joint",
-                    ".*_shoulder_roll_joint",
-                    ".*_shoulder_yaw_joint",
-                    ".*_elbow_pitch_joint",
-                    ".*_elbow_yaw_joint",
-                    ".*_wist_roll_joint",
-                    "head_yaw_joint",
-                    "head_pitch_joint",
-                ],
-            ),
-        },
-    )
+    # motion_joint_pos = RewTerm(
+    #     func=mdp.motion_joint_position_error_exp,
+    #     weight=1.0,
+    #     params={
+    #         "command_name": "motion",
+    #         "std": 0.5,
+    #         # 仅手臂 + 头部关节（与 EventCfg.rand_joint_friction_arms_head 一致）
+    #         "asset_cfg": SceneEntityCfg(
+    #             "robot",
+    #             joint_names=[
+    #                 ".*_shoulder_pitch_joint",
+    #                 ".*_shoulder_roll_joint",
+    #                 ".*_shoulder_yaw_joint",
+    #                 ".*_elbow_pitch_joint",
+    #                 ".*_elbow_yaw_joint",
+    #                 ".*_wist_roll_joint",
+    #                 "head_yaw_joint",
+    #                 "head_pitch_joint",
+    #             ],
+    #         ),
+    #     },
+    # )
 
     # anchor_height_error_penalty = RewTerm(
     #     func=mdp.anchor_height_error_penalty,
@@ -475,22 +491,22 @@ class TerminationsCfg:
                 "curriculum_s": 3600,
                 "curriculum_schedule": "linear"},
     )
-    foot_body_pos = DoneTerm(
-        func=mdp.bad_motion_body_pos_z_only,
-        params={
-            "command_name": "motion",
-            "threshold": 0.25,
-            "body_names": [
-                "left_ankle_roll_link",
-                "right_ankle_roll_link"
-            ],
-            "curriculum_initial_threshold": 0.4,
-            "curriculum_final_threshold": 0.15,
-            "curriculum_warmup_s": 200,
-            "curriculum_s": 7200,
-            "curriculum_schedule": "linear"
-        },
-    )
+    # foot_body_pos = DoneTerm(
+    #     func=mdp.bad_motion_body_pos_z_only,
+    #     params={
+    #         "command_name": "motion",
+    #         "threshold": 0.25,
+    #         "body_names": [
+    #             "left_ankle_roll_link",
+    #             "right_ankle_roll_link"
+    #         ],
+    #         "curriculum_initial_threshold": 0.4,
+    #         "curriculum_final_threshold": 0.15,
+    #         "curriculum_warmup_s": 200,
+    #         "curriculum_s": 7200,
+    #         "curriculum_schedule": "linear"
+    #     },
+    # )
     # hand_body_pos = DoneTerm(
     #     func=mdp.bad_motion_body_pos_z_only,
     #     params={

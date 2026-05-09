@@ -4,6 +4,7 @@ import torch
 from typing import TYPE_CHECKING
 
 from isaaclab.utils.buffers import CircularBuffer, DelayBuffer
+from isaaclab.managers import SceneEntityCfg
 from isaaclab.assets.articulation.articulation import math_utils
 from isaaclab.utils.math import (
     matrix_from_quat,
@@ -108,6 +109,30 @@ def robot_body_ori_b(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
     mat = matrix_from_quat(ori_b)
     return mat[..., :2].reshape(mat.shape[0], -1)
 
+def motion_body_pos_b(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
+    command: MotionCommand = env.command_manager.get_term(command_name)
+    num_bodies = len(command.cfg.body_names)
+    pos_b, _ = subtract_frame_transforms(
+        command.anchor_pos_w[:, None, :].repeat(1, num_bodies, 1),
+        command.anchor_quat_w[:, None, :].repeat(1, num_bodies, 1),
+        command.body_pos_w,
+        command.body_quat_w,
+    )
+
+    return pos_b.view(env.num_envs, -1)
+
+def motion_body_ori_b(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
+    command: MotionCommand = env.command_manager.get_term(command_name)
+
+    num_bodies = len(command.cfg.body_names)
+    _, ori_b = subtract_frame_transforms(
+        command.anchor_pos_w[:, None, :].repeat(1, num_bodies, 1),
+        command.anchor_quat_w[:, None, :].repeat(1, num_bodies, 1),
+        command.body_pos_w,
+        command.body_quat_w,
+    )
+    mat = matrix_from_quat(ori_b)
+    return mat[..., :2].reshape(mat.shape[0], -1)
 
 def motion_anchor_pos_b(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
@@ -320,14 +345,31 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     proprioception_history = proprioception_buffer.buffer.reshape(env.num_envs, -1)  # 展平: (num_envs, history_length * feature_dim)
     return proprioception_history
 
+
+def _joint_indices_from_asset_cfg(command: MotionCommand, asset_cfg: SceneEntityCfg) -> torch.Tensor | slice:
+    """使用 Isaac Lab 已解析的 ``SceneEntityCfg.joint_ids`` 获取 motion joint index。"""
+    if asset_cfg.joint_ids == slice(None):
+        return slice(None)
+    return torch.tensor(asset_cfg.joint_ids, dtype=torch.long, device=command.device)
+
+
 def motion_command_observations(
     env: ManagerBasedEnv, 
     command_name: str = "motion", 
     num_past: int = 10, 
-    num_future: int = 10) -> torch.Tensor:
+    num_future: int = 10,
+    step: int = 1,
+    override_asset_cfg: SceneEntityCfg | None = None,
+    override_step: int | None = None,
+) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
 
-    data = command.get_window_frames_batch(["body_quat_w", "body_pos_w", "joint_pos", "joint_vel"], num_past, num_future)
+    data = command.get_window_frames_batch(
+        ["body_quat_w", "body_pos_w", "joint_pos", "joint_vel"],
+        num_past,
+        num_future,
+        step=step,
+    )
     
     anchor_quat_w = data["body_quat_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 4)
     anchor_pos_w = data["body_pos_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 3)
@@ -345,11 +387,23 @@ def motion_command_observations(
 
     joint_pos = data["joint_pos"]
     joint_vel = data["joint_vel"]
+    if override_asset_cfg is not None and override_step is not None and override_step != step:
+        override_joint_ids = _joint_indices_from_asset_cfg(command, override_asset_cfg)
+        override_data = command.get_window_frames_batch(
+            ["joint_pos", "joint_vel"],
+            num_past,
+            num_future,
+            step=override_step,
+        )
+        joint_pos = joint_pos.clone()
+        joint_vel = joint_vel.clone()
+        joint_pos[:, :, override_joint_ids] = override_data["joint_pos"][:, :, override_joint_ids]
+        joint_vel[:, :, override_joint_ids] = override_data["joint_vel"][:, :, override_joint_ids]
 
     # joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
     # joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.2, 0.2)
     # anchor_ori_b = anchor_ori_b + torch.empty_like(anchor_ori_b).uniform_(-0.03, 0.03)
-    command = torch.cat([joint_pos, joint_vel * 0.2, anchor_ori_b], dim=-1)
+    command = torch.cat([joint_pos, joint_vel, anchor_ori_b], dim=-1)
 
     return command.reshape(env.num_envs, -1)
 
@@ -357,10 +411,19 @@ def motion_command_observations_critic(
     env: ManagerBasedEnv, 
     command_name: str = "motion", 
     num_past: int = 10, 
-    num_future: int = 10) -> torch.Tensor:
+    num_future: int = 10,
+    step: int = 1,
+    override_asset_cfg: SceneEntityCfg | None = None,
+    override_step: int | None = None,
+) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
 
-    data = command.get_window_frames_batch(["body_quat_w", "body_pos_w", "joint_pos", "joint_vel"], num_past, num_future)
+    data = command.get_window_frames_batch(
+        ["body_quat_w", "body_pos_w", "joint_pos", "joint_vel"],
+        num_past,
+        num_future,
+        step=step,
+    )
     
     anchor_quat_w = data["body_quat_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 4)
     anchor_pos_w = data["body_pos_w"][:, :, command.motion_anchor_body_index]  # (num_envs, num_frames, 3)
@@ -378,6 +441,18 @@ def motion_command_observations_critic(
 
     joint_pos = data["joint_pos"]
     joint_vel = data["joint_vel"]
-    command = torch.cat([joint_pos, joint_vel * 0.2, anchor_pos_b, anchor_ori_b], dim=-1)
+    if override_asset_cfg is not None and override_step is not None and override_step != step:
+        override_joint_ids = _joint_indices_from_asset_cfg(command, override_asset_cfg)
+        override_data = command.get_window_frames_batch(
+            ["joint_pos", "joint_vel"],
+            num_past,
+            num_future,
+            step=override_step,
+        )
+        joint_pos = joint_pos.clone()
+        joint_vel = joint_vel.clone()
+        joint_pos[:, :, override_joint_ids] = override_data["joint_pos"][:, :, override_joint_ids]
+        joint_vel[:, :, override_joint_ids] = override_data["joint_vel"][:, :, override_joint_ids]
+    command = torch.cat([joint_pos, joint_vel, anchor_pos_b, anchor_ori_b], dim=-1)
 
     return command.reshape(env.num_envs, -1)

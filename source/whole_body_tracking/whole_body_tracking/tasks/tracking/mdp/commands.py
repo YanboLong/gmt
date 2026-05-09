@@ -317,27 +317,39 @@ class MotionCommand(CommandTerm):
         indices = self._get_future_indices(num_future)
         return {attr: self.get_future_frames(attr, num_future, indices) for attr in attrs}
 
-    def _get_window_indices(self, num_past: int, num_future: int) -> torch.Tensor:
+    def _get_window_indices(self, num_past: int, num_future: int, step: int = 1) -> torch.Tensor:
         """计算前N帧 + 当前帧 + 后N帧的全局索引。
         
-        返回索引顺序：[t-num_past, ..., t-1, t, t+1, ..., t+num_future]
+        返回索引顺序：[t-num_past*step, ..., t-step, t, t+step, ..., t+num_future*step]
         
         Args:
             num_past: 过去帧数量
             num_future: 未来帧数量
+            step: 相邻两帧的时间步间隔。step=1 为连续帧，step=2 为隔一帧取一帧。
             
         Returns:
             全局索引张量，形状为 (num_envs, num_past + 1 + num_future)
         """
+        if step < 1:
+            raise ValueError(f"step must be >= 1, got {step}")
         lengths = self.motion_lengths[self.motion_indices]
-        # 过去帧偏移: [-num_past, ..., -1]，当前帧: [0]，未来帧: [1, ..., num_future]
-        offsets = torch.arange(-num_past, num_future + 1, device=self.device)  # (-num_past, ..., 0, ..., num_future)
+        # 过去帧偏移: [-num_past*step, ..., -step]，当前帧: [0]，未来帧: [step, ..., num_future*step]
+        offsets = torch.arange(
+            -num_past * step, num_future * step + 1, step, device=self.device
+        )
         # 计算局部时间步，clamp到[0, length-1]
         t = torch.clamp(self.time_steps[:, None] + offsets, min=0)
         t = torch.minimum(t, lengths[:, None] - 1)
         return self.motion_offsets[self.motion_indices][:, None] + t  # (num_envs, num_past + 1 + num_future)
 
-    def get_window_frames(self, attr: str, num_past: int = 4, num_future: int = 4, indices: torch.Tensor | None = None) -> torch.Tensor:
+    def get_window_frames(
+        self,
+        attr: str,
+        num_past: int = 4,
+        num_future: int = 4,
+        indices: torch.Tensor | None = None,
+        step: int = 1,
+    ) -> torch.Tensor:
         """获取前N帧 + 当前帧 + 后N帧的数据。
         
         Args:
@@ -345,12 +357,13 @@ class MotionCommand(CommandTerm):
             num_past: 过去帧数量
             num_future: 未来帧数量
             indices: 预计算的索引，可复用避免重复计算
+            step: 相邻两帧的时间步间隔
             
         Returns:
             形状为 (num_envs, num_past + 1 + num_future, *feature_shape) 的张量
         """
         if indices is None:
-            indices = self._get_window_indices(num_past, num_future)
+            indices = self._get_window_indices(num_past, num_future, step)
         num_frames = indices.shape[1]
         tensor = self.motion_tensors[attr]
         frames = tensor[indices.view(-1)].view(self.num_envs, num_frames, *tensor.shape[1:])
@@ -358,19 +371,26 @@ class MotionCommand(CommandTerm):
             frames = frames + self._env.scene.env_origins[:, None, None, :]
         return frames
 
-    def get_window_frames_batch(self, attrs: list[str], num_past: int = 4, num_future: int = 4) -> dict[str, torch.Tensor]:
+    def get_window_frames_batch(
+        self,
+        attrs: list[str],
+        num_past: int = 4,
+        num_future: int = 4,
+        step: int = 1,
+    ) -> dict[str, torch.Tensor]:
         """批量获取多个属性的窗口帧（前N + 当前 + 后N），共享索引计算。
         
         Args:
             attrs: motion 张量属性名列表
             num_past: 过去帧数量
             num_future: 未来帧数量
+            step: 相邻两帧的时间步间隔
             
         Returns:
             字典，key为属性名，value为形状 (num_envs, num_past + 1 + num_future, *feature_shape) 的张量
         """
-        indices = self._get_window_indices(num_past, num_future)
-        return {attr: self.get_window_frames(attr, num_past, num_future, indices) for attr in attrs}
+        indices = self._get_window_indices(num_past, num_future, step)
+        return {attr: self.get_window_frames(attr, num_past, num_future, indices, step) for attr in attrs}
 
     @property
     def joint_pos(self) -> torch.Tensor:

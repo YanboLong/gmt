@@ -74,12 +74,14 @@ class SonicRobotMotionEncoder(nn.Module):
         super().__init__()
         self.token_dim = token_dim
         self.num_token_num = 2
-        h1, h2, h3, h4 = 2048, 1024, 512, 512
+        #h1, h2, h3, h4 = 2048, 1024, 512, 512
+        h1, h2, h3  = 1024, 512, 256
         self.fc1 = nn.Linear(cmd_flat_dim, h1)
         self.fc2 = nn.Linear(h1, h2)
         self.fc3 = nn.Linear(h2, h3)
-        self.fc4 = nn.Linear(h3, h4)
-        self.fc_out = nn.Linear(h4, token_dim)
+        #self.fc4 = nn.Linear(h3, h4)
+        #self.fc_out = nn.Linear(h4, token_dim)
+        self.fc_out = nn.Linear(h3, token_dim)
         # FSQ 要求输入为 (b, n, d)，且 d == len(levels)；每维 token 标量用 num_levels 级量化
         # fsq_levels = [num_levels] * token_dim
         # self.quantizer = FSQ(levels=fsq_levels)
@@ -95,7 +97,7 @@ class SonicRobotMotionEncoder(nn.Module):
         x = _sonic_gated_linear(x, self.fc1)
         x = _sonic_gated_linear(x, self.fc2)
         x = _sonic_gated_linear(x, self.fc3)
-        x = _sonic_gated_linear(x, self.fc4)
+        # x = _sonic_gated_linear(x, self.fc4)
         z = self.fc_out(x)
         token = self.quantizer(z)
         # # vector_quantize_pytorch.FSQ 需要 3D：(batch, seq, dim)；单 token 序列用 n=1
@@ -116,22 +118,23 @@ class SonicControlDecoder(nn.Module):
 
     def __init__(self, in_dim: int, num_actions: int) -> None:
         super().__init__()
-        h = [2048, 2048, 1024, 1024, 512, 512]
+        # h = [2048, 2048, 1024, 1024, 512, 512]
+        h = [1024, 512, 512, 256]
         self.fc1 = nn.Linear(in_dim, h[0])
         self.fc2 = nn.Linear(h[0], h[1])
         self.fc3 = nn.Linear(h[1], h[2])
         self.fc4 = nn.Linear(h[2], h[3])
-        self.fc5 = nn.Linear(h[3], h[4])
-        self.fc6 = nn.Linear(h[4], h[5])
-        self.fc_out = nn.Linear(h[5], num_actions)
+        # self.fc5 = nn.Linear(h[3], h[4])
+        # self.fc6 = nn.Linear(h[4], h[5])
+        self.fc_out = nn.Linear(h[3], num_actions)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = _sonic_gated_linear(x, self.fc1)
         x = _sonic_gated_linear(x, self.fc2)
         x = _sonic_gated_linear(x, self.fc3)
         x = _sonic_gated_linear(x, self.fc4)
-        x = _sonic_gated_linear(x, self.fc5)
-        x = _sonic_gated_linear(x, self.fc6)
+        # x = _sonic_gated_linear(x, self.fc5)
+        # x = _sonic_gated_linear(x, self.fc6)
         return self.fc_out(x)
 
 
@@ -144,18 +147,42 @@ class SonicMotionReferenceDecoder(nn.Module):
 
     def __init__(self, token_dim: int, cmd_flat_dim: int) -> None:
         super().__init__()
-        h1, h2, h3, h4 = 2048, 1024, 512, 512
+        # h1, h2, h3, h4 = 2048, 1024, 512, 512
+        h1, h2, h3 = 1024, 512, 256
         self.fc1 = nn.Linear(token_dim, h1)
         self.fc2 = nn.Linear(h1, h2)
         self.fc3 = nn.Linear(h2, h3)
-        self.fc4 = nn.Linear(h3, h4)
-        self.fc_out = nn.Linear(h4, cmd_flat_dim)
+        # self.fc4 = nn.Linear(h3, h4)
+        # self.fc_out = nn.Linear(h4, cmd_flat_dim)
+        self.fc_out = nn.Linear(h3, cmd_flat_dim)
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
         x = _sonic_gated_linear(z, self.fc1)
         x = _sonic_gated_linear(x, self.fc2)
         x = _sonic_gated_linear(x, self.fc3)
-        x = _sonic_gated_linear(x, self.fc4)
+        # x = _sonic_gated_linear(x, self.fc4)
+        return self.fc_out(x)
+
+
+class SonicAuxiliaryDecoder(nn.Module):
+    """轻量辅助解码器：从 token / history embedding 解码任务空间监督目标。"""
+
+    def __init__(self, in_dim: int, out_dim: int) -> None:
+        super().__init__()
+        # h1, h2, h3, h4 = 2048, 1024, 512, 512
+        h1, h2, h3 = 1024, 512, 256
+        self.fc1 = nn.Linear(in_dim, h1)
+        self.fc2 = nn.Linear(h1, h2)
+        self.fc3 = nn.Linear(h2, h3)
+        # self.fc4 = nn.Linear(h3, h4)
+        # self.fc_out = nn.Linear(h4, out_dim)
+        self.fc_out = nn.Linear(h3, out_dim)
+
+    def forward(self, z: torch.Tensor) -> torch.Tensor:
+        x = _sonic_gated_linear(z, self.fc1)
+        x = _sonic_gated_linear(x, self.fc2)
+        x = _sonic_gated_linear(x, self.fc3)
+        # x = _sonic_gated_linear(x, self.fc4)
         return self.fc_out(x)
 
 
@@ -215,6 +242,7 @@ class SonicRobotMotionActorCritic(nn.Module):
         self.cmd_per_frame_dim = cmd_per_frame_dim
         self.cmd_window_len = cmd_window_len
         self.token_dim = token_dim
+        self.num_critic_obs = num_critic_obs
         self.enable_motion_reconstruction = enable_motion_reconstruction
         self.diag_std_min = float(diag_std_min)
         self.diag_std_max = float(diag_std_max)
@@ -280,6 +308,30 @@ class SonicRobotMotionActorCritic(nn.Module):
             )
         else:
             self.motion_ref_decoder = None
+        # critic observation 当前约定：
+        # [critic_command_obs | proprioception_obs | base_lin_vel_history | robot_body_pos | motion_body_pos]
+        # 其中 critic_command_obs 比 actor command 每帧多 anchor_pos_b(3)。
+        self.critic_command_flat_dim = self.cmd_window_len * (self.cmd_per_frame_dim + 3)
+        self.critic_body_pos_prefix_dim = self.critic_command_flat_dim + self.proprio_history_dim + 3 * self.history_length
+        body_pos_tail_dim = self.num_critic_obs - self.critic_body_pos_prefix_dim
+        if body_pos_tail_dim > 0 and body_pos_tail_dim % 2 == 0:
+            self.body_pos_dim = body_pos_tail_dim // 2
+            self.motion_body_pos_decoder: SonicAuxiliaryDecoder | None = SonicAuxiliaryDecoder(
+                in_dim=self.token_out_dim,
+                out_dim=self.body_pos_dim,
+            )
+            self.robot_body_pos_decoder: SonicAuxiliaryDecoder | None = SonicAuxiliaryDecoder(
+                in_dim=self.history_out_dim,
+                out_dim=self.body_pos_dim,
+            )
+        else:
+            self.body_pos_dim = 0
+            self.motion_body_pos_decoder = None
+            self.robot_body_pos_decoder = None
+            print(
+                "[SonicRobotMotionActorCritic] WARNING: cannot infer body_pos_dim from critic obs. "
+                f"num_critic_obs={num_critic_obs}, expected_prefix={self.critic_body_pos_prefix_dim}."
+            )
 
         critic_layers: list[nn.Module] = []
         prev_dim = num_critic_obs
@@ -297,6 +349,12 @@ class SonicRobotMotionActorCritic(nn.Module):
         dec_r_params = (
             sum(p.numel() for p in self.motion_ref_decoder.parameters())
             if self.motion_ref_decoder is not None
+            else 0
+        )
+        body_pos_aux_params = (
+            sum(p.numel() for p in self.motion_body_pos_decoder.parameters())
+            + sum(p.numel() for p in self.robot_body_pos_decoder.parameters())
+            if self.motion_body_pos_decoder is not None and self.robot_body_pos_decoder is not None
             else 0
         )
 
@@ -325,6 +383,9 @@ class SonicRobotMotionActorCritic(nn.Module):
                 f"  Motion ref decoder D_r: token_in={self.token_out_dim} → cmd_flat={self.cmd_window_flat_dim} [2048,1024,512,512]"
             )
         print(
+            f"  Body pos aux decoders: token/history → body_pos={self.body_pos_dim} [512,256]"
+        )
+        print(
             f"  Policy MLP in_dim={policy_in_dim} → {num_actions}"
             f"  (other_obs_dim={self.other_obs_dim})"
         )
@@ -332,7 +393,8 @@ class SonicRobotMotionActorCritic(nn.Module):
         print("-" * 60)
         print(
             f"  Params — history_enc: {hist_params:,}  robot_enc: {enc_params:,}  "
-            f"motion_dec: {dec_r_params:,}  actor: {act_params:,}  critic: {cri_params:,}  "
+            f"motion_dec: {dec_r_params:,}  body_pos_aux: {body_pos_aux_params:,}  "
+            f"actor: {act_params:,}  critic: {cri_params:,}  "
             f"total: {total_params:,}"
         )
         print("=" * 60)
@@ -351,6 +413,7 @@ class SonicRobotMotionActorCritic(nn.Module):
         Normal.set_default_validate_args(False)
         # 由 ``update_distribution`` 写入，供 ``motion_reconstruction_loss(..., motion_token=...)`` 复用，避免同 batch 二次过 encoder
         self._last_motion_token: torch.Tensor | None = None
+        self._last_history_feature: torch.Tensor | None = None
 
     def _split_obs(self, observations: torch.Tensor):
         """拆分为 (proprio_flat, cmd_flat, other_obs)。
@@ -395,6 +458,56 @@ class SonicRobotMotionActorCritic(nn.Module):
         pred = self.motion_ref_decoder(z)
         return F.mse_loss(pred, cmd_flat)
 
+    def _split_body_pos_targets(self, critic_observations: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        if self.body_pos_dim <= 0:
+            raise RuntimeError("body_pos_dim is not available; check critic observation layout.")
+        robot_body_pos = critic_observations[
+            :, self.critic_body_pos_prefix_dim : self.critic_body_pos_prefix_dim + self.body_pos_dim
+        ]
+        motion_body_pos = critic_observations[
+            :, self.critic_body_pos_prefix_dim + self.body_pos_dim : self.critic_body_pos_prefix_dim + 2 * self.body_pos_dim
+        ]
+        return robot_body_pos, motion_body_pos
+
+    def body_pos_auxiliary_loss(
+        self,
+        observations: torch.Tensor,
+        critic_observations: torch.Tensor,
+        motion_token: torch.Tensor | None = None,
+        history_feature: torch.Tensor | None = None,
+        next_critic_observations: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """任务空间辅助监督：
+
+        - motion token 解码 ``motion_body_pos``，让未来参考 token 更关注关键跟踪点位置。
+        - history encoder 解码 ``robot_body_pos``，让本体历史特征携带当前机器人任务空间状态。
+
+        若传入 ``next_critic_observations``，则目标为下一帧的 body_pos（预测任务）；
+        否则目标为当前帧的 body_pos（重构任务）。
+        """
+        if self.motion_body_pos_decoder is None or self.robot_body_pos_decoder is None:
+            return observations.new_zeros(())
+
+        proprio_flat, cmd_flat, _ = self._split_obs(observations)
+        z = motion_token if motion_token is not None else self.robot_encoder(cmd_flat)
+        if history_feature is None:
+            history_feature = self._encode_history_feature(proprio_flat)
+
+        # Use next frame target if provided (prediction), otherwise current frame (reconstruction)
+        target_source = next_critic_observations if next_critic_observations is not None else critic_observations
+        target_robot_body_pos, target_motion_body_pos = self._split_body_pos_targets(target_source)
+        pred_motion_body_pos = self.motion_body_pos_decoder(z)
+        pred_robot_body_pos = self.robot_body_pos_decoder(history_feature)
+        return F.mse_loss(pred_motion_body_pos, target_motion_body_pos) + F.mse_loss(
+            pred_robot_body_pos, target_robot_body_pos
+        )
+
+    def _encode_history_feature(self, proprio_flat: torch.Tensor) -> torch.Tensor:
+        if self.history_encoder is None:
+            return proprio_flat
+        proprio_history = proprio_flat.view(-1, self.history_length, self.proprio_dim)
+        return self.history_encoder(proprio_history)
+
     def _encode_with_token(self, observations: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         proprio_flat, cmd_flat, other_obs = self._split_obs(observations)
         token = self.robot_encoder(cmd_flat)
@@ -402,6 +515,7 @@ class SonicRobotMotionActorCritic(nn.Module):
         parts: list[torch.Tensor] = []
         if self.history_encoder is None:
             # flatten 模式：保持原行为，本体历史作为长向量直接接入 MLP
+            history_feat = proprio_flat
             parts.append(proprio_flat)
         else:
             # CNN 模式：reshape 成 (B, T, D) 后沿时间做 1D 卷积压缩到 ``history_emb_dim``；
@@ -412,6 +526,7 @@ class SonicRobotMotionActorCritic(nn.Module):
             if self.include_proprio_current:
                 parts.append(proprio_history[:, -1, :])
             parts.append(history_feat)
+        self._last_history_feature = history_feat
         parts.append(token)
         if other_obs is not None:
             parts.append(other_obs)
