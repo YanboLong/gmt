@@ -289,7 +289,7 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names="torso_pitch_link"),
-            "com_range": {"x": (-0.08, 0.08), "y": (-0.1, 0.1), "z": (-0.1, 0.1)},
+            "com_range": {"x": (-0.025, 0.025), "y": (-0.025, 0.025), "z": (-0.025, 0.025)},
         },
     )
 
@@ -337,7 +337,7 @@ class RewardsCfg:
 
     motion_body_pos = RewTerm(
         func=mdp.motion_relative_body_position_error_exp,
-        weight=1.0,
+        weight=1.5,
         params={"command_name": "motion", "std": 0.3},
     )
 
@@ -404,7 +404,7 @@ class RewardsCfg:
     #     params={"command_name": "motion"},
     # )
 
-    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-2.0e-1)
+    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1.0e-1)
 
     # applied_torque_limits = RewTerm(func=mdp.applied_torque_limits, weight=-1e-1)
 
@@ -453,18 +453,18 @@ class RewardsCfg:
         },
     )
 
-    foot_sliding_penalty = RewTerm(
-        func=mdp.foot_sliding_penalty,
-        weight=-0.5,
-        params={
-            "asset_cfg": SceneEntityCfg("robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"]),
-            "sensor_cfg": SceneEntityCfg(
-                "contact_forces",
-                body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
-            ),
-            "contact_threshold": 5.0,
-        },
-    )
+    # foot_sliding_penalty = RewTerm(
+    #     func=mdp.foot_sliding_penalty,
+    #     weight=-0.5,
+    #     params={
+    #         "asset_cfg": SceneEntityCfg("robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"]),
+    #         "sensor_cfg": SceneEntityCfg(
+    #             "contact_forces",
+    #             body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
+    #         ),
+    #         "contact_threshold": 5.0,
+    #     },
+    # )
 
 
 @configclass
@@ -551,7 +551,7 @@ class CurriculumCfg:
             "command_name": "motion",
             "error_type": "anchor_ori",
             "k": 1.5,
-            "std_min": 0.10,
+            "std_min": 0.05,
             "std_max": 0.40,
             "ema_alpha": 0.01,
             "warmup_steps": 2000,
@@ -566,7 +566,7 @@ class CurriculumCfg:
             "command_name": "motion",
             "error_type": "body_pos",
             "k": 1.5,
-            "std_min": 0.10,
+            "std_min": 0.05,
             "std_max": 0.30,
             "ema_alpha": 0.01,
             "warmup_steps": 2000,

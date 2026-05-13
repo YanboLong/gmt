@@ -282,18 +282,17 @@ def _sonic_expected_policy_in_dim(policy: object) -> int:
     current = int(policy.proprio_dim) if bool(getattr(policy, "include_proprio_current", False)) else 0
     hist_out = int(getattr(policy, "history_out_dim", policy.proprio_history_dim))
     tok = int(policy.token_out_dim)
-    other = int(getattr(policy, "other_obs_dim", 0))
-    return current + hist_out + tok + other
+    return current + hist_out + tok
 
 
 def _assert_sonic_policy_obs_matches_weights(policy: object) -> None:
     """Sonic 策略：标称 obs 切分须与网络权重一致，否则导出的 ONNX 输入维会错。
 
-    期望展平 policy 输入维度 = ``proprio_history_dim + cmd_window_flat_dim + other_obs_dim``，
+    期望展平 policy 输入维度 = ``proprio_history_dim + cmd_window_flat_dim``，
     且 ``robot_encoder.fc1.in_features == cmd_window_flat_dim``，
     ``actor.fc1.in_features`` 与 ``policy_in_dim`` 一致：
-    ``flatten`` 时为 ``proprio_history_dim + token_out_dim + other_obs_dim``；
-    ``cnn`` 时为 ``proprio_dim + history_out_dim + token_out_dim + other_obs_dim``（含当前帧拼接）。
+    ``flatten`` 时为 ``proprio_history_dim + token_out_dim``；
+    ``cnn`` 时为 ``proprio_dim + history_out_dim + token_out_dim``（含当前帧拼接）。
     """
     enc_in = int(policy.robot_encoder.fc1.in_features)
     cfg_cmd = int(policy.cmd_window_flat_dim)
@@ -307,8 +306,58 @@ def _assert_sonic_policy_obs_matches_weights(policy: object) -> None:
     if act_in != exp_in:
         raise ValueError(
             f"Sonic export: actor.fc1.in_features ({act_in}) != expected policy_in_dim ({exp_in}). "
-            "Policy 内部维度（本体历史 flatten/cnn、token、other_obs）与权重不一致，请勿导出。"
+            "Policy 内部维度（本体历史 flatten/cnn、token）与权重不一致，请勿导出。"
         )
+
+
+class _OnnxSonicCommandEncoderExport(torch.nn.Module):
+    """ONNX：``cmd_flat`` → FSQ token（与 ``SonicRobotMotionActorCritic.encode_robot_motion_token`` 一致）。"""
+
+    def __init__(self, robot_encoder: torch.nn.Module):
+        super().__init__()
+        self.robot_encoder = robot_encoder
+
+    def forward(self, cmd_flat: torch.Tensor) -> torch.Tensor:
+        return self.robot_encoder(cmd_flat)
+
+
+class _OnnxSonicDecoderExport(torch.nn.Module):
+    """ONNX：本体历史分支 + ``SonicControlDecoder`` 一段图。
+
+    输入 ``motion_token`` 须与独立导出的 ``_OnnxSonicCommandEncoderExport`` 输出一致；
+    拼接顺序与 ``SonicRobotMotionActorCritic._encode_with_token`` 相同：
+    ``concat(proprio_feat, motion_token)`` → ``actor``。
+    """
+
+    def __init__(
+        self,
+        actor: torch.nn.Module,
+        history_encoder: torch.nn.Module | None,
+        include_proprio_current: bool,
+        proprio_dim: int,
+        history_length: int,
+    ):
+        super().__init__()
+        self.actor = actor
+        self.history_encoder = history_encoder
+        self.include_proprio_current = include_proprio_current
+        self.proprio_dim = proprio_dim
+        self.history_length = history_length
+
+    def _proprio_feat(self, proprio_flat: torch.Tensor) -> torch.Tensor:
+        if self.history_encoder is None:
+            return proprio_flat
+        proprio_history = proprio_flat.view(-1, self.history_length, self.proprio_dim)
+        history_feat = self.history_encoder(proprio_history)
+        parts: list[torch.Tensor] = []
+        if self.include_proprio_current:
+            parts.append(proprio_history[:, -1, :])
+        parts.append(history_feat)
+        return torch.cat(parts, dim=-1)
+
+    def forward(self, proprio_flat: torch.Tensor, motion_token: torch.Tensor) -> torch.Tensor:
+        p = self._proprio_feat(proprio_flat)
+        return self.actor(torch.cat([p, motion_token], dim=-1))
 
 
 class _OnnxPolicyExporterSonic(torch.nn.Module):
@@ -317,7 +366,7 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
     ``obs`` → 切分本体历史与命令窗 →（可选 CNN 历史编码 + 当前帧）→ ``robot_encoder``（含 FSQ）→ 拼接 token
     → ``SonicControlDecoder``。不包含 critic / 采样噪声，导出为动作均值，供部署推理。
 
-    ONNX 输入 ``obs`` 形状为 ``[batch, proprio_history_dim + cmd_window_flat_dim + other_obs_dim]``，
+    ONNX 输入 ``obs`` 形状为 ``[batch, proprio_history_dim + cmd_window_flat_dim]``，
     与训练时 policy 组观测展平长度一致；``history_encoder_type=='cnn'`` 时本体历史在图内经 CNN 压缩后再进 MLP。
     """
 
@@ -336,7 +385,8 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
         self.cmd_window_len = policy.cmd_window_len
         self.proprio_history_dim = policy.proprio_history_dim
         self.cmd_window_flat_dim = policy.cmd_window_flat_dim
-        self.other_obs_dim = int(getattr(policy, "other_obs_dim", 0))
+        self.history_out_dim = int(getattr(policy, "history_out_dim", policy.proprio_history_dim))
+        self.token_out_dim = int(policy.token_out_dim)
         if normalizer:
             self.normalizer = copy.deepcopy(normalizer)
         else:
@@ -347,16 +397,11 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
         proprio_flat = observations[:, idx : idx + self.proprio_history_dim]
         idx += self.proprio_history_dim
         cmd_flat = observations[:, idx : idx + self.cmd_window_flat_dim]
-        idx += self.cmd_window_flat_dim
-        if self.other_obs_dim > 0:
-            other_obs = observations[:, idx : idx + self.other_obs_dim]
-        else:
-            other_obs = None
-        return proprio_flat, cmd_flat, other_obs
+        return proprio_flat, cmd_flat
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.normalizer(x)
-        proprio_flat, cmd_flat, other_obs = self._split_obs(x)
+        proprio_flat, cmd_flat = self._split_obs(x)
         token = self.robot_encoder(cmd_flat)
         parts: list[torch.Tensor] = []
         if self.history_encoder is None:
@@ -368,8 +413,6 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
                 parts.append(proprio_history[:, -1, :])
             parts.append(history_feat)
         parts.append(token)
-        if other_obs is not None:
-            parts.append(other_obs)
         actor_input = torch.cat(parts, dim=-1)
         return self.actor(actor_input)
 
@@ -377,14 +420,11 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
         os.makedirs(path, exist_ok=True)
         self.to("cpu")
         # 与 __init__ 中校验一致；显式用 encoder 第一层输入维作为 cmd 展平长度（= cmd_window_flat_dim）
-        input_features = (
-            self.proprio_history_dim + self.robot_encoder.fc1.in_features + self.other_obs_dim
-        )
+        input_features = self.proprio_history_dim + self.robot_encoder.fc1.in_features
         if self.verbose:
-            extra = f", other={self.other_obs_dim}" if self.other_obs_dim else ""
             print(
                 f"[Sonic ONNX] obs dim={input_features} "
-                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={self.robot_encoder.fc1.in_features}{extra})"
+                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={self.robot_encoder.fc1.in_features})"
             )
         obs = torch.zeros(1, input_features)
         torch.onnx.export(
@@ -398,6 +438,106 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
             output_names=["actions"],
             dynamic_axes={},
         )
+
+    def proprio_feat_dim(self) -> int:
+        """与 ``forward`` 中拼入 ``actor`` 之前的 proprio 段总维一致（不含 token）。"""
+        if self.history_encoder is None:
+            return self.proprio_history_dim
+        current = self.proprio_dim if self.include_proprio_current else 0
+        return current + self.history_out_dim
+
+    def export_command_encoder_onnx(self, path: str, filename: str = "policy_cmd_encoder.onnx") -> None:
+        """导出命令编码器：输入 ``cmd_flat`` ``[B, cmd_window_flat_dim]``，输出 token ``[B, token_out_dim]``。"""
+        os.makedirs(path, exist_ok=True)
+        self.to("cpu")
+        m = _OnnxSonicCommandEncoderExport(self.robot_encoder).eval()
+        cmd_dim = int(self.robot_encoder.fc1.in_features)
+        dummy = torch.zeros(1, cmd_dim)
+        if self.verbose:
+            print(f"[Sonic ONNX segment] cmd_encoder: in={cmd_dim}, out={self.token_out_dim} -> {filename}")
+        torch.onnx.export(
+            m,
+            dummy,
+            os.path.join(path, filename),
+            export_params=True,
+            opset_version=14,
+            verbose=self.verbose,
+            input_names=["cmd_flat"],
+            output_names=["motion_token"],
+            dynamic_axes={},
+        )
+
+    def export_proprio_and_decoder_onnx(
+        self, path: str, filename: str = "policy_proprio_decoder.onnx"
+    ) -> None:
+        """导出本体分支 + 控制解码器 ONNX：输入 ``proprio_flat``, ``motion_token``；输出 ``actions``。"""
+        os.makedirs(path, exist_ok=True)
+        self.to("cpu")
+        m = _OnnxSonicDecoderExport(
+            self.actor,
+            self.history_encoder,
+            self.include_proprio_current,
+            self.proprio_dim,
+            self.history_length,
+        ).eval()
+        dummy_p = torch.zeros(1, self.proprio_history_dim)
+        dummy_z = torch.zeros(1, self.token_out_dim)
+        if self.verbose:
+            print(
+                f"[Sonic ONNX segment] proprio+decoder: proprio_in={self.proprio_history_dim}, "
+                f"token_in={self.token_out_dim}, actor_in={int(self.actor.fc1.in_features)} -> {filename}"
+            )
+        torch.onnx.export(
+            m,
+            (dummy_p, dummy_z),
+            os.path.join(path, filename),
+            export_params=True,
+            opset_version=14,
+            verbose=self.verbose,
+            input_names=["proprio_flat", "motion_token"],
+            output_names=["actions"],
+            dynamic_axes={},
+        )
+
+    def export_segmented_onnx(
+        self,
+        path: str,
+        cmd_encoder_filename: str = "policy_cmd_encoder.onnx",
+        proprio_decoder_filename: str = "policy_proprio_decoder.onnx",
+    ) -> None:
+        """写出两段 ONNX：命令编码器 +（本体分支与控制解码器合并）。
+
+        部署：``normalizer(obs)`` 后切片，再 ``z = cmd_encoder(cmd_flat)``，
+        ``actions = proprio_decoder(proprio_flat, z)``。
+        """
+        self.export_command_encoder_onnx(path, cmd_encoder_filename)
+        self.export_proprio_and_decoder_onnx(path, proprio_decoder_filename)
+
+
+def export_sonic_policy_onnx_segments(
+    policy: object,
+    path: str,
+    normalizer: object | None = None,
+    verbose: bool = False,
+    *,
+    cmd_encoder_filename: str = "policy_cmd_encoder.onnx",
+    proprio_decoder_filename: str = "policy_proprio_decoder.onnx",
+) -> None:
+    """将 ``SonicRobotMotionActorCritic`` 拆成两段 ONNX（命令编码 / 本体+控制解码）。
+
+    见 ``_OnnxPolicyExporterSonic.export_segmented_onnx``。``normalizer`` 不写入子图，
+    部署端须对完整观测先做与训练相同的归一化再切片。
+    """
+    if not hasattr(policy, "robot_encoder"):
+        raise TypeError("export_sonic_policy_onnx_segments 仅支持带 robot_encoder 的 Sonic 策略（SonicRobotMotionActorCritic）。")
+    if not os.path.exists(path):
+        os.makedirs(path, exist_ok=True)
+    exporter = _OnnxPolicyExporterSonic(policy, normalizer, verbose)
+    exporter.export_segmented_onnx(
+        path,
+        cmd_encoder_filename=cmd_encoder_filename,
+        proprio_decoder_filename=proprio_decoder_filename,
+    )
 
 
 class _TorchPolicyExporterSonic(_OnnxPolicyExporterSonic):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import gc
 from pathlib import Path
 from typing import Iterable
 
@@ -373,13 +374,15 @@ def main():
 
     success, skipped, failed = 0, 0, 0
     for motion_file in inputs:
-        out_file = output_dir / (motion_file.stem + ".npz")
+        out_file = output_dir / motion_file.relative_to(input_dir).with_suffix(".npz")
+        out_file.parent.mkdir(parents=True, exist_ok=True)
         if out_file.exists() and not args_cli.overwrite:
             print(f"[SKIP] {motion_file} -> {out_file} 已存在，使用 --overwrite 覆盖")
             skipped += 1
             continue
 
         print(f"[RUN] {motion_file} -> {out_file}")
+        motion = None
         try:
             motion = MotionLoader(
                 motion_file=str(motion_file),
@@ -395,6 +398,11 @@ def main():
         except Exception as exc:  # noqa: BLE001
             failed += 1
             print(f"[FAIL] {motion_file}，异常：{exc}")
+        finally:
+            del motion
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
     print(f"[DONE] 成功 {success} 个，跳过 {skipped} 个，失败 {failed} 个；输出目录：{output_dir}")
     simulation_app.close()

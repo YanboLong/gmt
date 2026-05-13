@@ -484,11 +484,27 @@ class PPO:
             # original batch size
             original_batch_size = obs_batch.shape[0]
 
-            # buffer 中极少数 NaN/Inf（GAE 前即存在或数值边界）会使 value_loss=NaN → 整轮 skip_backward
+            # buffer 中极少数 NaN/Inf：回报/优势已处理；观测来自仿真偶发非有限时若不清理会污染
+            # actor/critic/motion_recon 前向，使 surrogate/value/motion 整 batch 的 mean 变 NaN。
             with torch.no_grad():
                 returns_batch = torch.nan_to_num(returns_batch, nan=0.0, posinf=50.0, neginf=-50.0)
                 advantages_batch = torch.nan_to_num(advantages_batch, nan=0.0, posinf=50.0, neginf=-50.0)
                 target_values_batch = torch.nan_to_num(target_values_batch, nan=0.0, posinf=50.0, neginf=-50.0)
+                obs_batch = torch.nan_to_num(obs_batch, nan=0.0, posinf=50.0, neginf=-50.0).clamp(
+                    -50.0, 50.0
+                )
+                critic_obs_batch = torch.nan_to_num(
+                    critic_obs_batch, nan=0.0, posinf=50.0, neginf=-50.0
+                ).clamp(-50.0, 50.0)
+                next_critic_obs_batch = torch.nan_to_num(
+                    next_critic_obs_batch, nan=0.0, posinf=50.0, neginf=-50.0
+                ).clamp(-50.0, 50.0)
+                actions_batch = torch.nan_to_num(actions_batch, nan=0.0, posinf=50.0, neginf=-50.0).clamp(
+                    -50.0, 50.0
+                )
+                old_actions_log_prob_batch = torch.nan_to_num(
+                    old_actions_log_prob_batch, nan=0.0, posinf=50.0, neginf=-50.0
+                ).clamp(-50.0, 50.0)
 
             # check if we should normalize advantages per mini batch
             if self.normalize_advantage_per_mini_batch:

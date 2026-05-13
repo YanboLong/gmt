@@ -18,6 +18,38 @@ from whole_body_tracking.rsl_rl.exporter import (
 )
 from whole_body_tracking.tasks.tracking.mdp import MotionCommand
 
+def list_to_csv_str(arr, *, decimals: int = 3, delimiter: str = ",") -> str:
+    fmt = f"{{:.{decimals}f}}"
+    return delimiter.join(
+        fmt.format(x) if isinstance(x, (int, float)) else str(x) for x in arr  # numbers → format, strings → as-is
+    )
+
+
+def attach_onnx_metadata(env: ManagerBasedRLEnv, run_path: str, path: str, filename="policy.onnx") -> None:
+    onnx_path = os.path.join(path, filename)
+    metadata = {
+        "run_path": run_path,
+        "joint_names": env.scene["robot"].data.joint_names,
+        "joint_stiffness": env.scene["robot"].data.default_joint_stiffness[0].cpu().tolist(),
+        "joint_damping": env.scene["robot"].data.default_joint_damping[0].cpu().tolist(),
+        "default_joint_pos": env.scene["robot"].data.default_joint_pos_nominal.cpu().tolist(),
+        "command_names": env.command_manager.active_terms,
+        "observation_names": env.observation_manager.active_terms["policy"],
+        "action_scale": env.action_manager.get_term("joint_pos")._scale[0].cpu().tolist(),
+        "anchor_body_name": env.command_manager.get_term("motion").cfg.anchor_body_name,
+        "body_names": env.command_manager.get_term("motion").cfg.body_names,
+    }
+
+    model = onnx.load(onnx_path)
+
+    for k, v in metadata.items():
+        entry = onnx.StringStringEntryProto()
+        entry.key = k
+        entry.value = list_to_csv_str(v) if isinstance(v, list) else str(v)
+        model.metadata_props.append(entry)
+
+    onnx.save(model, onnx_path)
+
 
 def export_motion_policy_as_onnx(
     env: ManagerBasedRLEnv,
@@ -35,6 +67,8 @@ def export_motion_policy_as_onnx(
         policy_exporter = _OnnxMotionPolicyExporterTransformer(env, actor_critic, normalizer, verbose)
     elif hasattr(actor_critic, "robot_encoder"):
         policy_exporter = _OnnxMotionPolicyExporterSonic(env, actor_critic, normalizer, verbose)
+        policy_exporter.export_segmented_onnx(path, "gmt_encoder.onnx", "gmt_decoder.onnx")
+        attach_onnx_metadata(env, "none", path, "gmt_decoder.onnx")
     else:
         policy_exporter = _OnnxMotionPolicyExporter(env, actor_critic, normalizer, verbose)
     policy_exporter.export(path, filename)
@@ -140,14 +174,11 @@ class _OnnxMotionPolicyExporterSonic(_OnnxPolicyExporterSonic):
     def export(self, path, filename):
         self.to("cpu")
         # 与 rsl_rl.exporter._OnnxPolicyExporterSonic 一致：cmd 展平维以 encoder 第一层为准（已在校验中与 cfg 对齐）
-        input_features = (
-            self.proprio_history_dim + self.robot_encoder.fc1.in_features + self.other_obs_dim
-        )
+        input_features = self.proprio_history_dim + self.robot_encoder.fc1.in_features
         if self.verbose:
-            extra = f", other={self.other_obs_dim}" if self.other_obs_dim else ""
             print(
                 f"[Sonic motion ONNX] obs dim={input_features} "
-                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={self.robot_encoder.fc1.in_features}{extra})"
+                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={self.robot_encoder.fc1.in_features})"
             )
         obs = torch.zeros(1, input_features)
         time_step = torch.zeros(1, 1)
@@ -286,34 +317,4 @@ class _OnnxMotionPolicyExporterTransformer1(_OnnxPolicyExporterTransformer1):
         )
 
 
-def list_to_csv_str(arr, *, decimals: int = 3, delimiter: str = ",") -> str:
-    fmt = f"{{:.{decimals}f}}"
-    return delimiter.join(
-        fmt.format(x) if isinstance(x, (int, float)) else str(x) for x in arr  # numbers → format, strings → as-is
-    )
 
-
-def attach_onnx_metadata(env: ManagerBasedRLEnv, run_path: str, path: str, filename="policy.onnx") -> None:
-    onnx_path = os.path.join(path, filename)
-    metadata = {
-        "run_path": run_path,
-        "joint_names": env.scene["robot"].data.joint_names,
-        "joint_stiffness": env.scene["robot"].data.default_joint_stiffness[0].cpu().tolist(),
-        "joint_damping": env.scene["robot"].data.default_joint_damping[0].cpu().tolist(),
-        "default_joint_pos": env.scene["robot"].data.default_joint_pos_nominal.cpu().tolist(),
-        "command_names": env.command_manager.active_terms,
-        "observation_names": env.observation_manager.active_terms["policy"],
-        "action_scale": env.action_manager.get_term("joint_pos")._scale[0].cpu().tolist(),
-        "anchor_body_name": env.command_manager.get_term("motion").cfg.anchor_body_name,
-        "body_names": env.command_manager.get_term("motion").cfg.body_names,
-    }
-
-    model = onnx.load(onnx_path)
-
-    for k, v in metadata.items():
-        entry = onnx.StringStringEntryProto()
-        entry.key = k
-        entry.value = list_to_csv_str(v) if isinstance(v, list) else str(v)
-        model.metadata_props.append(entry)
-
-    onnx.save(model, onnx_path)

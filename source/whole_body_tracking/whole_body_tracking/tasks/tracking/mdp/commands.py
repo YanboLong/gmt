@@ -199,15 +199,29 @@ class MotionCommand(CommandTerm):
         self._cached_body_lin_vel_w = torch.zeros(self.num_envs, num_bodies, 3, device=self.device)
         self._cached_body_ang_vel_w = torch.zeros(self.num_envs, num_bodies, 3, device=self.device)
 
-        self.bin_counts = torch.tensor(
-            [int(motion.time_step_total // (1 / (env.cfg.decimation * env.cfg.sim.dt))) + 1 for motion in self.motion_loaders],
-            device=self.device,
-            dtype=torch.long,
-        )
+        sim_dt = float(env.cfg.decimation * env.cfg.sim.dt)
+        bin_dur = self.cfg.adaptive_bin_duration_s
+        if bin_dur is not None and bin_dur > 0:
+            self.bin_counts = torch.tensor(
+                [
+                    max(1, int(math.ceil(motion.time_step_total * sim_dt / bin_dur)))
+                    for motion in self.motion_loaders
+                ],
+                device=self.device,
+                dtype=torch.long,
+            )
+        else:
+            self.bin_counts = torch.tensor(
+                [int(motion.time_step_total // (1 / sim_dt)) + 1 for motion in self.motion_loaders],
+                device=self.device,
+                dtype=torch.long,
+            )
         self.max_bin_count = int(self.bin_counts.max().item())
         # 2D 张量: (num_motions, max_bin_count)，多余部分为 0
         self.bin_failed_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
+        self.bin_total_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
         self._current_bin_failed = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
+        self._current_bin_total = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
         self.kernel = torch.tensor(
             [self.cfg.adaptive_lambda**i for i in range(self.cfg.adaptive_kernel_size)], device=self.device
         )
@@ -223,6 +237,7 @@ class MotionCommand(CommandTerm):
         self.metrics["error_body_rot_global"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["error_joint_pos"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["error_joint_vel"] = torch.zeros(self.num_envs, device=self.device)
+        self.metrics["mpjpe"] = torch.zeros(self.num_envs, device=self.device)  # Mean Per-Joint Position Error (mm)
         self.metrics["sampling_entropy"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["sampling_top1_prob"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["sampling_top1_bin"] = torch.zeros(self.num_envs, device=self.device)
@@ -660,6 +675,12 @@ class MotionCommand(CommandTerm):
         self.metrics["error_joint_pos"] = torch.norm(self.joint_pos - self.robot_joint_pos, dim=-1)
         self.metrics["error_joint_vel"] = torch.norm(self.joint_vel - self.robot_joint_vel, dim=-1)
 
+        # MPJPE (Mean Per-Joint Position Error): root-relative, in millimeters (mm)
+        # This is the standard metric used in motion tracking literature
+        self.metrics["mpjpe"] = (
+            torch.norm(self.body_pos_relative_w - self.robot_body_pos_w, dim=-1).mean(dim=-1) * 1000.0
+        )
+
         self._update_motion_stats()
 
     def _update_motion_stats(self):
@@ -765,15 +786,20 @@ class MotionCommand(CommandTerm):
             if self._in_motion_sampling_warmup():
                 continue
 
+            current_bin_index = torch.clamp(
+                (time_steps_sel * bin_count) // max(motion_length, 1), 0, bin_count - 1
+            )
+            self._current_bin_total[motion_idx].zero_()
+            self._current_bin_total[motion_idx, :bin_count] = torch.bincount(
+                current_bin_index, minlength=bin_count
+            ).float()
+
             episode_failed = self._env.termination_manager.terminated[selected_envs]
             if torch.any(episode_failed):
                 # 更新运动级别失败计数
                 num_failed = episode_failed.sum()
                 self.motion_fail_counts[motion_idx] += num_failed.float()
 
-                current_bin_index = torch.clamp(
-                    (time_steps_sel * bin_count) // max(motion_length, 1), 0, bin_count - 1
-                )
                 fail_bins = current_bin_index[episode_failed]
                 self._current_bin_failed[motion_idx].zero_()
                 self._current_bin_failed[motion_idx, :bin_count] = torch.bincount(fail_bins, minlength=bin_count).float()
@@ -794,10 +820,16 @@ class MotionCommand(CommandTerm):
 
             bin_count = int(self.bin_counts[motion_idx].item())
             bin_failed_count = self.bin_failed_counts[motion_idx, :bin_count]
+            bin_total_count = self.bin_total_counts[motion_idx, :bin_count]
             motion_length = self.motion_lengths[motion_idx]
 
             # sampling probabilities（conv1d 保持原逻辑）
-            sampling_probabilities = bin_failed_count + self.cfg.adaptive_uniform_ratio / float(bin_count)
+            # 低样本 bin 不放大失败计数，避免偶发失败导致过度聚焦。
+            reliability = (
+                bin_total_count / max(self.cfg.adaptive_bin_min_count_for_full_weight, 1e-12)
+            ).clamp(0.0, 1.0)
+            effective_failed = bin_failed_count * reliability
+            sampling_probabilities = effective_failed + self.cfg.adaptive_uniform_ratio / float(bin_count)
             sampling_probabilities = torch.nn.functional.pad(
                 sampling_probabilities.unsqueeze(0).unsqueeze(0),
                 (0, self.cfg.adaptive_kernel_size - 1),
@@ -806,6 +838,37 @@ class MotionCommand(CommandTerm):
             sampling_probabilities = torch.nn.functional.conv1d(
                 sampling_probabilities, self.kernel.view(1, 1, -1)
             ).view(-1)
+
+            # 对“高失败率且样本充分”的极端 bin 做降权，避免其长期山头采样预算。
+            bin_fail_rate = bin_failed_count / (bin_total_count + 1e-6)
+            hard_bin_mask = (bin_total_count >= self.cfg.adaptive_bin_hard_fail_min_count) & (
+                bin_fail_rate >= self.cfg.adaptive_bin_hard_fail_threshold
+            )
+            if torch.any(hard_bin_mask):
+                sampling_probabilities = sampling_probabilities.clone()
+                sampling_probabilities[hard_bin_mask] *= self.cfg.adaptive_bin_hard_fail_attenuation
+
+            # 用迭代投影将每个 bin 的概率约束在 [min_mult, max_mult] x uniform_prob 之内。
+            # 直接 clamp -> normalize 会放大剩余 bin（分母变小），导致 top1 超出上限；
+            # 迭代做法：normalize -> clamp -> 重复，通常 3-5 次即收敛。
+            uniform_prob = 1.0 / float(bin_count)
+            max_p = self.cfg.adaptive_bin_max_uniform_mult * uniform_prob
+            min_p_hard = self.cfg.adaptive_bin_hard_min_uniform_mult * uniform_prob
+            min_p_normal = self.cfg.adaptive_bin_min_uniform_mult * uniform_prob
+            non_hard_mask = ~hard_bin_mask
+            for _ in range(20):
+                s = sampling_probabilities.sum()
+                if s <= 0:
+                    sampling_probabilities = torch.ones(bin_count, device=self.device)
+                    break
+                sampling_probabilities = sampling_probabilities / s
+                new_p = sampling_probabilities.clamp(max=max_p)
+                new_p[hard_bin_mask] = new_p[hard_bin_mask].clamp(min=min_p_hard)
+                new_p[non_hard_mask] = new_p[non_hard_mask].clamp(min=min_p_normal)
+                if (new_p - sampling_probabilities).abs().max() < 1e-6:
+                    sampling_probabilities = new_p
+                    break
+                sampling_probabilities = new_p
             sampling_probabilities = sampling_probabilities / sampling_probabilities.sum()
 
             sampled_bins = torch.multinomial(sampling_probabilities, len(selected_envs), replacement=True)
@@ -925,7 +988,9 @@ class MotionCommand(CommandTerm):
         # 向量化更新 bin_failed_counts（2D 张量操作，无循环）
         alpha = self.cfg.adaptive_alpha
         self.bin_failed_counts = alpha * self._current_bin_failed + (1 - alpha) * self.bin_failed_counts
+        self.bin_total_counts = alpha * self._current_bin_total + (1 - alpha) * self.bin_total_counts
         self._current_bin_failed.zero_()
+        self._current_bin_total.zero_()
 
     def _set_debug_vis_impl(self, debug_vis: bool):
         if debug_vis:
@@ -999,6 +1064,20 @@ class MotionCommandCfg(CommandTermCfg):
     adaptive_lambda: float = 0.8
     adaptive_uniform_ratio: float = 0.1
     adaptive_alpha: float = 0.001
+    # 低于该样本数的 bin，失败计数会按比例降权（防止少量偶发失败放大）。
+    adaptive_bin_min_count_for_full_weight: float = 20.0
+    # 若某 bin 样本数 >= min_count 且失败率 >= threshold，则视为 hard-fail bin 并降权。
+    adaptive_bin_hard_fail_min_count: float = 20.0
+    adaptive_bin_hard_fail_threshold: float = 0.98
+    adaptive_bin_hard_fail_attenuation: float = 0.2
+    # 采样概率裁剪倍数（相对 uniform_prob=1/bin_count）。
+    adaptive_bin_max_uniform_mult: float = 3.0
+    adaptive_bin_min_uniform_mult: float = 0.33
+    # hard-fail bin 的专用下限（通常应小于 adaptive_bin_min_uniform_mult）。
+    adaptive_bin_hard_min_uniform_mult: float = 0.02
+    # 自适应采样沿时间轴划分的 bin 时长（秒）。整条 motion 时长按 motion 帧数×(decimation*sim.dt) 换算为秒后，
+    # bin 个数为 ceil(时长 / 该值)，至少 1 个 bin。None 表示沿用旧公式（与 sim_dt 相关的分段，约按整秒量级）。
+    adaptive_bin_duration_s: float | None = 5.0
 
     # 频率抖动：模拟不稳定的采样频率
     motion_freq_jitter_prob: float = 0.01  # 发生抖动的概率（0=禁用）

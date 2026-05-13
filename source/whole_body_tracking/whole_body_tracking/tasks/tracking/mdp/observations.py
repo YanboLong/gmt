@@ -329,7 +329,7 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     
     # 拼接所有本体感受特征
     # proprioception_features = torch.cat([motion_anchor_ori_b_noise, base_projected_gravity, base_ang, joint_pos, joint_vel, last_act], dim=-1)
-    proprioception_features = torch.cat([joint_pos, joint_vel * 0.2, base_projected_gravity, base_ang, last_act], dim=-1)
+    proprioception_features = torch.cat([joint_pos, joint_vel, base_projected_gravity, base_ang, last_act], dim=-1)
     
     # 获取或创建历史buffer
     proprioception_buffer = _get_or_create_buffer(env, history_length=history_length)

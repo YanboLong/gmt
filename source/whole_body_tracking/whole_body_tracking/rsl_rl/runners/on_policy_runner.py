@@ -212,6 +212,10 @@ class OnPolicyRunner:
         obs, extras = self.env.get_observations()
         privileged_obs = extras["observations"].get(self.privileged_obs_type, obs)
         obs, privileged_obs = obs.to(self.device), privileged_obs.to(self.device)
+        obs = torch.nan_to_num(obs, nan=0.0, posinf=50.0, neginf=-50.0).clamp(-50.0, 50.0)
+        privileged_obs = torch.nan_to_num(
+            privileged_obs, nan=0.0, posinf=50.0, neginf=-50.0
+        ).clamp(-50.0, 50.0)
         self.train_mode()  # switch to train mode (for dropout for example)
 
         # Book keeping
@@ -251,11 +255,15 @@ class OnPolicyRunner:
                     obs, rewards, dones = (obs.to(self.device), rewards.to(self.device), dones.to(self.device))
                     # perform normalization
                     obs = self.obs_normalizer(obs)
+                    obs = torch.nan_to_num(obs, nan=0.0, posinf=50.0, neginf=-50.0).clamp(-50.0, 50.0)
                     # Record next privileged obs before updating current privileged_obs
                     if self.privileged_obs_type is not None:
                         next_privileged_obs = self.privileged_obs_normalizer(
                             infos["observations"][self.privileged_obs_type].to(self.device)
                         )
+                        next_privileged_obs = torch.nan_to_num(
+                            next_privileged_obs, nan=0.0, posinf=50.0, neginf=-50.0
+                        ).clamp(-50.0, 50.0)
                     else:
                         next_privileged_obs = obs
 
