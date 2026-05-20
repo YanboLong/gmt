@@ -268,4 +268,4 @@ for a in MIRAX2_1_CYLINDER_CFG.actuators.values():
         s = {n: s for n in names}
     for n in names:
         if n in e and n in s and s[n]:
-            MIRAX2_1_ACTION_SCALE[n] = 0.5 * e[n] / s[n]
+            MIRAX2_1_ACTION_SCALE[n] = 0.25 * e[n] / s[n]

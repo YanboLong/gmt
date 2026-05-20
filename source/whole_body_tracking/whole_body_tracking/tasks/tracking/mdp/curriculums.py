@@ -10,6 +10,7 @@ std 逐步收紧到 ``k * EMA(err)``，并在 ``[std_min, std_max]`` 内 clamp�
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -68,6 +69,7 @@ def _compute_tracking_error(
 
 # 跨调用持久化的 EMA 状态：{term_name -> {"ema": float, "std": float}}。
 _STATE: dict[str, dict[str, float]] = {}
+_PUSH_VELOCITY_STATE: dict[tuple[int, str], dict[str, tuple[float, float]]] = {}
 
 
 def adaptive_std_from_tracking_error(
@@ -127,3 +129,112 @@ def adaptive_std_from_tracking_error(
             state["std"] = float(target)
 
     return torch.tensor(state["std"], device=env.device)
+
+
+def action_scale_curriculum(
+    env: "ManagerBasedRLEnv",
+    env_ids: Sequence[int],
+    action_term_name: str = "joint_pos",
+    initial_scale_mult: float = 2.0,
+    final_scale_mult: float = 1.0,
+    warmup_steps: int = 2_000,
+    ramp_steps: int = 20_000,
+    schedule: str = "linear",
+    update_every: int = 50,
+) -> torch.Tensor:
+    """Curriculum on action scale: high early, then decay to nominal."""
+    del env_ids
+    term = env.action_manager.get_term(action_term_name)
+    if not hasattr(term, "_scale_nominal_for_curriculum"):
+        term._scale_nominal_for_curriculum = term._scale.clone()
+
+    step = int(env.common_step_counter)
+    if step <= warmup_steps:
+        mult = float(initial_scale_mult)
+    elif ramp_steps <= 0:
+        mult = float(final_scale_mult)
+    else:
+        x = min(1.0, max(0.0, float(step - warmup_steps) / float(ramp_steps)))
+        if schedule == "cosine":
+            x = 0.5 * (1.0 - math.cos(math.pi * x))
+        mult = float(initial_scale_mult + (final_scale_mult - initial_scale_mult) * x)
+
+    if step % max(1, update_every) == 0:
+        term._scale[:] = term._scale_nominal_for_curriculum * mult
+    return torch.tensor(mult, device=env.device)
+
+
+def push_velocity_curriculum(
+    env: "ManagerBasedRLEnv",
+    env_ids: Sequence[int],
+    term_name: str = "push_robot",
+    initial_velocity_mult: float = 0.0,
+    final_velocity_mult: float = 1.0,
+    warmup_steps: int = 2_000,
+    ramp_steps: int = 20_000,
+    schedule: str = "linear",
+    update_every: int = 50,
+) -> torch.Tensor:
+    """Curriculum on push velocity range: from weak to configured strength."""
+    del env_ids
+    step = int(env.common_step_counter)
+    term_cfg = env.event_manager.get_term_cfg(term_name)
+
+    cache_key = (id(env), term_name)
+    if cache_key not in _PUSH_VELOCITY_STATE:
+        _PUSH_VELOCITY_STATE[cache_key] = {
+            k: (float(v[0]), float(v[1])) for k, v in term_cfg.params["velocity_range"].items()
+        }
+    nominal_range = _PUSH_VELOCITY_STATE[cache_key]
+
+    if step <= warmup_steps:
+        mult = float(initial_velocity_mult)
+    elif ramp_steps <= 0:
+        mult = float(final_velocity_mult)
+    else:
+        x = min(1.0, max(0.0, float(step - warmup_steps) / float(ramp_steps)))
+        if schedule == "cosine":
+            x = 0.5 * (1.0 - math.cos(math.pi * x))
+        mult = float(initial_velocity_mult + (final_velocity_mult - initial_velocity_mult) * x)
+
+    if step % max(1, update_every) == 0:
+        # 防御式清理：避免旧版本把缓存字段写入 params 后继续透传到事件函数。
+        term_cfg.params.pop("velocity_range_nominal_for_curriculum", None)
+        new_velocity_range = {
+            k: (float(v[0]) * mult, float(v[1]) * mult) for k, v in nominal_range.items()
+        }
+        term_cfg.params["velocity_range"] = new_velocity_range
+        env.event_manager.set_term_cfg(term_name, term_cfg)
+    return torch.tensor(mult, device=env.device)
+
+
+def reward_weight_curriculum(
+    env: "ManagerBasedRLEnv",
+    env_ids: Sequence[int],
+    term_name: str,
+    initial_weight: float,
+    final_weight: float,
+    warmup_steps: int = 2_000,
+    ramp_steps: int = 20_000,
+    schedule: str = "linear",
+    update_every: int = 50,
+) -> torch.Tensor:
+    """Curriculum on reward term weight."""
+    del env_ids
+    step = int(env.common_step_counter)
+    if step <= warmup_steps:
+        weight = float(initial_weight)
+    elif ramp_steps <= 0:
+        weight = float(final_weight)
+    else:
+        x = min(1.0, max(0.0, float(step - warmup_steps) / float(ramp_steps)))
+        if schedule == "cosine":
+            x = 0.5 * (1.0 - math.cos(math.pi * x))
+        weight = float(initial_weight + (final_weight - initial_weight) * x)
+
+    if step % max(1, update_every) == 0:
+        term_cfg = env.reward_manager.get_term_cfg(term_name)
+        if abs(float(term_cfg.weight) - weight) > 1e-8:
+            term_cfg.weight = weight
+            env.reward_manager.set_term_cfg(term_name, term_cfg)
+    return torch.tensor(weight, device=env.device)

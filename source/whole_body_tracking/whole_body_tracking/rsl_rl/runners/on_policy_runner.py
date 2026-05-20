@@ -513,16 +513,31 @@ class OnPolicyRunner:
         # -- load current learning iteration
         if resumed_training:
             self.current_learning_iteration = loaded_dict["iter"]
+            resume_step = int(self.current_learning_iteration * self.num_steps_per_env)
+            # 同步 env.common_step_counter，确保 Curriculum/Event 的 step 计数在 resume 后连续
+            try:
+                env = getattr(self.env, "unwrapped", self.env)
+                if hasattr(env, "common_step_counter"):
+                    counter = getattr(env, "common_step_counter")
+                    if isinstance(counter, torch.Tensor):
+                        counter.fill_(resume_step)
+                    else:
+                        setattr(env, "common_step_counter", resume_step)
+                    if not self.disable_logs:
+                        print(f"[Resume] set env.common_step_counter = {resume_step}")
+            except (AttributeError, KeyError, TypeError) as e:
+                if not self.disable_logs:
+                    print(f"[Resume] skip set common_step_counter: {e}")
+
             # 同步 MotionCommand._global_sim_step，使 warmup/ramp/curriculum 调度正确
             try:
                 env = getattr(self.env, "unwrapped", self.env)
                 if hasattr(env, "command_manager"):
                     cmd = env.command_manager.get_term("motion")
                     if hasattr(cmd, "set_global_sim_step"):
-                        step = self.current_learning_iteration * self.num_steps_per_env
-                        cmd.set_global_sim_step(step)
+                        cmd.set_global_sim_step(resume_step)
                         if not self.disable_logs:
-                            print(f"[Resume] set motion command _global_sim_step = {step}")
+                            print(f"[Resume] set motion command _global_sim_step = {resume_step}")
             except (AttributeError, KeyError) as e:
                 if not self.disable_logs:
                     print(f"[Resume] skip set_global_sim_step: {e}")

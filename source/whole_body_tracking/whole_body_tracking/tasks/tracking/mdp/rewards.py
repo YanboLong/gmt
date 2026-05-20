@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import torch
 from typing import TYPE_CHECKING
 
@@ -193,3 +194,42 @@ def knee_negative_power_penalty(
     P_tilde = torch.clamp(-P - deadband, min=0.0)  # 超出死区的负功率
     c_knee = torch.sum(torch.square(P_tilde / power_norm), dim=-1)  # (num_envs,)
     return c_knee
+
+
+_LPF_ACTION_STATE: dict[int, torch.Tensor] = {}
+
+
+def action_high_freq_l2(
+    env: ManagerBasedRLEnv,
+    cutoff_hz: float = 5.0,
+) -> torch.Tensor:
+    """惩罚动作中的高频分量：``||a_t - LPF(a_t)||²``。
+
+    LPF 为单极 EMA 一阶低通：``y_t = (1-α)·y_{t-1} + α·a_t``，``α = dt/(RC+dt)``，
+    ``RC = 1/(2π·fc)``。把 fc 设在关节运动主频之上（人形通常 < 3Hz），即可让
+    ``a - LPF(a)`` 主要捕获 chatter / 高频抖。
+
+    与 ``action_rate_l2`` 的区别：rate L2 只看相邻两步差分，等效一个 6dB/oct 高通；
+    本项是 ``a - LPF(a)``，频域上是更陡的高通（阻带衰减更大），对真机相关的 ~5Hz 以上
+    抖动更敏感，同时几乎不限制 < 1Hz 的主指令幅度。
+    """
+    a = env.action_manager.action
+
+    ctrl_dt = float(getattr(env, "step_dt", env.cfg.sim.dt * env.cfg.decimation))
+    rc = 1.0 / (2.0 * math.pi * max(float(cutoff_hz), 1e-6))
+    alpha = ctrl_dt / (rc + ctrl_dt)
+
+    key = id(env)
+    state = _LPF_ACTION_STATE.get(key)
+    if state is None or state.shape != a.shape or state.device != a.device:
+        state = a.detach().clone()
+        _LPF_ACTION_STATE[key] = state
+
+    if hasattr(env, "episode_length_buf"):
+        reset_mask = env.episode_length_buf == 0
+        if reset_mask.any():
+            state[reset_mask] = a[reset_mask].detach()
+
+    state.mul_(1.0 - alpha).add_(a.detach(), alpha=alpha)
+
+    return torch.sum(torch.square(a - state), dim=1)
