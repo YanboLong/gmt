@@ -12,7 +12,7 @@ import torch
 from collections import deque
 
 import whole_body_tracking.rsl_rl
-from whole_body_tracking.rsl_rl.algorithms import PPO, Distillation
+from whole_body_tracking.rsl_rl.algorithms import PPO, AMPPPO, Distillation
 from whole_body_tracking.rsl_rl.env import VecEnv
 from whole_body_tracking.rsl_rl.modules import (
     ActorCritic,
@@ -41,7 +41,7 @@ class OnPolicyRunner:
         self._configure_multi_gpu()
 
         # resolve training type depending on the algorithm
-        if self.alg_cfg["class_name"] == "PPO":
+        if self.alg_cfg["class_name"] in ("PPO", "AMPPPO"):
             self.training_type = "rl"
         elif self.alg_cfg["class_name"] == "Distillation":
             self.training_type = "distillation"
@@ -101,6 +101,9 @@ class OnPolicyRunner:
         self.alg: PPO | Distillation = alg_class(
             policy, device=self.device, **self.alg_cfg, multi_gpu_cfg=self.multi_gpu_cfg
         )
+        # 给算法注入 env 引用（AMPPPO 用于构造判别器和 expert buffer；PPO 基类无操作）
+        if hasattr(self.alg, "bind_env"):
+            self.alg.bind_env(env)
         # 初始化异常日志（路径与 TensorBoard 日志目录一致）；每张 GPU 写各自的文件
         if log_dir is not None and hasattr(self.alg, "set_log_dir"):
             self.alg.set_log_dir(log_dir, rank=self.gpu_global_rank if self.is_distributed else 0)
@@ -267,6 +270,12 @@ class OnPolicyRunner:
                     else:
                         next_privileged_obs = obs
 
+                    # AMP 风格奖励：基类 PPO 返回 None 不影响；AMPPPO 会算 amp 奖励并把
+                    # 当前帧 policy AMP 观测写入 replay buffer
+                    amp_reward = self.alg.amp_step(self.env, dones)
+                    if amp_reward is not None:
+                        rewards = rewards + amp_reward.to(rewards.device)
+
                     # process the step (pass next privileged obs for auxiliary losses)
                     self.alg.process_env_step(rewards, dones, infos, next_privileged_obs)
                     # Update privileged_obs to next step for next iteration
@@ -314,6 +323,10 @@ class OnPolicyRunner:
 
             # update policy
             loss_dict = self.alg.update()
+            # AMP 判别器更新（基类返回空 dict 不影响日志）
+            amp_log = self.alg.update_amp()
+            if amp_log:
+                loss_dict.update(amp_log)
 
             stop = time.time()
             learn_time = stop - start
@@ -470,6 +483,13 @@ class OnPolicyRunner:
         if self.empirical_normalization:
             saved_dict["obs_norm_state_dict"] = self.obs_normalizer.state_dict()
             saved_dict["privileged_obs_norm_state_dict"] = self.privileged_obs_normalizer.state_dict()
+        # -- Extra state from algorithm subclasses (e.g. AMPPPO 持久化判别器/optimizer/normalizer)
+        try:
+            extra = self.alg.extra_state_dict()
+            if extra:
+                saved_dict.update(extra)
+        except Exception as e:  # 兼容旧算法实现，不阻断 save
+            print(f"[Runner] alg.extra_state_dict failed: {e}")
 
         # save model
         torch.save(saved_dict, path)
@@ -510,6 +530,11 @@ class OnPolicyRunner:
             # -- RND optimizer if used
             if self.alg.rnd:
                 self.alg.rnd_optimizer.load_state_dict(loaded_dict["rnd_optimizer_state_dict"])
+        # -- Extra state from algorithm subclasses (AMPPPO 判别器/optimizer/normalizer 等)
+        try:
+            self.alg.load_extra_state_dict(loaded_dict)
+        except Exception as e:
+            print(f"[Runner] alg.load_extra_state_dict failed: {e}")
         # -- load current learning iteration
         if resumed_training:
             self.current_learning_iteration = loaded_dict["iter"]

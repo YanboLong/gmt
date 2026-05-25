@@ -2,6 +2,7 @@ from isaaclab.utils import configclass
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlPpoActorCriticCfg, RslRlPpoAlgorithmCfg
 
 from whole_body_tracking.rsl_rl.rl_cfg import (
+    RslRlAmpCfg,
     RslRlPpoAlgorithmCfg as WbtRslRlPpoAlgorithmCfg,
     RslRlPpoSonicRobotMotionActorCriticCfg,
     RslRlPpoTransformerActorCriticCfg,
@@ -109,6 +110,41 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     algorithm = WbtRslRlPpoAlgorithmCfg(
         motion_reconstruction_coef=0.5,
         body_pos_aux_coef=0.5,
+        **_SONIC_TABLE4_ALGORITHM,
+    )
+
+
+@configclass
+class MIRAX2_1_FlatSonicAMPPPORunnerCfg(MIRAX2_1_FlatSonicPPORunnerCfg):
+    """SONIC PPO + AMP（Wasserstein 判别器风格奖励）。
+
+    专家数据直接复用 ``CommandsCfg.motion`` 的 MotionLoader（同一份 motion_files），
+    在算法初始化时按文件采样权重把所有帧离线算出 AMP 观测（root vel/h/grav + joint pos/vel）
+    并放进 GPU 上的 pool。训练时每 PPO 迭代后多走 ``num_mini_batches`` 次判别器更新。
+    """
+
+    experiment_name = "MIRAX2.1_flat_sonic_amp"
+    algorithm = WbtRslRlPpoAlgorithmCfg(
+        class_name="AMPPPO",
+        motion_reconstruction_coef=1.0,
+        body_pos_aux_coef=0.0,
+        amp_cfg=RslRlAmpCfg(
+            command_name="motion",
+            amp_reward_coef=1.0,
+            hidden_layer_sizes=(1024, 512, 256),
+            eta=0.3,
+            num_heads=8,
+            history_length=6,  # 6 步频间隔 ≈ legged_lab 默认（gap=5 steps，约 100ms@50Hz）
+            expert_buffer_size=2_000_000,
+            replay_buffer_size=2_000_000,
+            learning_rate=1e-3,
+            grad_penalty_lambda=5.0,
+            num_mini_batches=4,
+            batch_size=4096,
+            use_normalizer=False,
+            amp_root_body_name="base_link",
+
+        ),
         **_SONIC_TABLE4_ALGORITHM,
     )
 

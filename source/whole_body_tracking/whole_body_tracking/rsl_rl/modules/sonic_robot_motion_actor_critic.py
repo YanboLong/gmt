@@ -75,14 +75,14 @@ class SonicRobotMotionEncoder(nn.Module):
         self.token_dim = token_dim
         self.num_token_num = 2
         self.fsq_token_dim = token_dim // self.num_token_num
-        #h1, h2, h3, h4 = 2048, 1024, 512, 512
-        h1, h2, h3  = 1024, 512, 256
+        h1, h2, h3, h4 = 2048, 1024, 512, 512
+        # h1, h2, h3  = 1024, 512, 256
         self.fc1 = nn.Linear(cmd_flat_dim, h1)
         self.fc2 = nn.Linear(h1, h2)
         self.fc3 = nn.Linear(h2, h3)
-        #self.fc4 = nn.Linear(h3, h4)
-        #self.fc_out = nn.Linear(h4, token_dim)
-        self.fc_out = nn.Linear(h3, token_dim)
+        self.fc4 = nn.Linear(h3, h4)
+        self.fc_out = nn.Linear(h4, token_dim)
+        # self.fc_out = nn.Linear(h3, token_dim)
         # FSQ 要求输入为 (b, n, d)，且 d == len(levels)；每维 token 标量用 num_levels 级量化
         fsq_levels = [num_levels] * self.fsq_token_dim
         self.quantizer = FSQ(levels=fsq_levels)
@@ -99,7 +99,7 @@ class SonicRobotMotionEncoder(nn.Module):
         x = _sonic_gated_linear(x, self.fc1)
         x = _sonic_gated_linear(x, self.fc2)
         x = _sonic_gated_linear(x, self.fc3)
-        # x = _sonic_gated_linear(x, self.fc4)
+        x = _sonic_gated_linear(x, self.fc4)
         z = self.fc_out(x)
         # token = self.quantizer(z)
         # vector_quantize_pytorch.FSQ 需要 3D：(batch, seq, dim)；单 token 序列用 n=1
@@ -120,23 +120,23 @@ class SonicControlDecoder(nn.Module):
 
     def __init__(self, in_dim: int, num_actions: int) -> None:
         super().__init__()
-        # h = [2048, 2048, 1024, 1024, 512, 512]
-        h = [1024, 512, 512, 256]
+        h = [2048, 2048, 1024, 1024, 512, 512]
+        # h = [1024, 512, 512, 256]
         self.fc1 = nn.Linear(in_dim, h[0])
         self.fc2 = nn.Linear(h[0], h[1])
         self.fc3 = nn.Linear(h[1], h[2])
         self.fc4 = nn.Linear(h[2], h[3])
-        # self.fc5 = nn.Linear(h[3], h[4])
-        # self.fc6 = nn.Linear(h[4], h[5])
-        self.fc_out = nn.Linear(h[3], num_actions)
+        self.fc5 = nn.Linear(h[3], h[4])
+        self.fc6 = nn.Linear(h[4], h[5])
+        self.fc_out = nn.Linear(h[5], num_actions)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = _sonic_gated_linear(x, self.fc1)
         x = _sonic_gated_linear(x, self.fc2)
         x = _sonic_gated_linear(x, self.fc3)
         x = _sonic_gated_linear(x, self.fc4)
-        # x = _sonic_gated_linear(x, self.fc5)
-        # x = _sonic_gated_linear(x, self.fc6)
+        x = _sonic_gated_linear(x, self.fc5)
+        x = _sonic_gated_linear(x, self.fc6)
         return self.fc_out(x)
 
 
@@ -149,20 +149,20 @@ class SonicMotionReferenceDecoder(nn.Module):
 
     def __init__(self, token_dim: int, cmd_flat_dim: int) -> None:
         super().__init__()
-        # h1, h2, h3, h4 = 2048, 1024, 512, 512
-        h1, h2, h3 = 1024, 512, 256
+        h1, h2, h3, h4 = 2048, 1024, 512, 512
+        # h1, h2, h3 = 1024, 512, 256
         self.fc1 = nn.Linear(token_dim, h1)
         self.fc2 = nn.Linear(h1, h2)
         self.fc3 = nn.Linear(h2, h3)
-        # self.fc4 = nn.Linear(h3, h4)
-        # self.fc_out = nn.Linear(h4, cmd_flat_dim)
-        self.fc_out = nn.Linear(h3, cmd_flat_dim)
+        self.fc4 = nn.Linear(h3, h4)
+        self.fc_out = nn.Linear(h4, cmd_flat_dim)
+        # self.fc_out = nn.Linear(h3, cmd_flat_dim)
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
         x = _sonic_gated_linear(z, self.fc1)
         x = _sonic_gated_linear(x, self.fc2)
         x = _sonic_gated_linear(x, self.fc3)
-        # x = _sonic_gated_linear(x, self.fc4)
+        x = _sonic_gated_linear(x, self.fc4)
         return self.fc_out(x)
 
 
@@ -309,25 +309,29 @@ class SonicRobotMotionActorCritic(nn.Module):
         # 其中 critic_command_obs 比 actor command 每帧多 anchor_pos_b(3)。
         self.critic_command_flat_dim = self.cmd_window_len * (self.cmd_per_frame_dim + 3)
         self.critic_body_pos_prefix_dim = self.critic_command_flat_dim + self.proprio_history_dim + 3 * self.history_length
-        body_pos_tail_dim = self.num_critic_obs - self.critic_body_pos_prefix_dim
-        if body_pos_tail_dim > 0 and body_pos_tail_dim % 2 == 0:
-            self.body_pos_dim = body_pos_tail_dim // 2
-            self.motion_body_pos_decoder: SonicAuxiliaryDecoder | None = SonicAuxiliaryDecoder(
-                in_dim=self.token_out_dim,
-                out_dim=self.body_pos_dim,
-            )
-            self.robot_body_pos_decoder: SonicAuxiliaryDecoder | None = SonicAuxiliaryDecoder(
-                in_dim=self.history_out_dim,
-                out_dim=self.body_pos_dim,
-            )
-        else:
-            self.body_pos_dim = 0
-            self.motion_body_pos_decoder = None
-            self.robot_body_pos_decoder = None
-            print(
-                "[SonicRobotMotionActorCritic] WARNING: cannot infer body_pos_dim from critic obs. "
-                f"num_critic_obs={num_critic_obs}, expected_prefix={self.critic_body_pos_prefix_dim}."
-            )
+        # body_pos_tail_dim = self.num_critic_obs - self.critic_body_pos_prefix_dim
+        # if body_pos_tail_dim > 0 and body_pos_tail_dim % 2 == 0:
+        #     self.body_pos_dim = body_pos_tail_dim // 2
+        #     self.motion_body_pos_decoder: SonicAuxiliaryDecoder | None = SonicAuxiliaryDecoder(
+        #         in_dim=self.token_out_dim,
+        #         out_dim=self.body_pos_dim,
+        #     )
+        #     self.robot_body_pos_decoder: SonicAuxiliaryDecoder | None = SonicAuxiliaryDecoder(
+        #         in_dim=self.history_out_dim,
+        #         out_dim=self.body_pos_dim,
+        #     )
+        # else:
+        #     self.body_pos_dim = 0
+        #     self.motion_body_pos_decoder = None
+        #     self.robot_body_pos_decoder = None
+        #     print(
+        #         "[SonicRobotMotionActorCritic] WARNING: cannot infer body_pos_dim from critic obs. "
+        #         f"num_critic_obs={num_critic_obs}, expected_prefix={self.critic_body_pos_prefix_dim}."
+        #     )
+
+        self.body_pos_dim = 0
+        self.motion_body_pos_decoder = None
+        self.robot_body_pos_decoder = None
 
         critic_layers: list[nn.Module] = []
         prev_dim = num_critic_obs

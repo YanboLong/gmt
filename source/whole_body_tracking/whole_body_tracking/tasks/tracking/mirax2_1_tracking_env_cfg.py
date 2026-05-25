@@ -289,7 +289,7 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names="torso_pitch_link"),
-            "com_range": {"x": (-0.025, 0.025), "y": (-0.025, 0.025), "z": (-0.025, 0.025)},
+            "com_range": {"x": (-0.08, 0.08), "y": (-0.1, 0.1), "z": (-0.1, 0.1)},
         },
     )
 
@@ -469,9 +469,9 @@ class RewardsCfg:
                 body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
             ),
             "contact_threshold": 5.0,
-            "command_name": "motion",
-            # 仅当参考 motion 中 ankle_roll_link 世界系水平线速度 ||v_xy|| < 阈值 (m/s) 时才惩罚该脚滑动
-            "motion_ref_link_lin_vel_xy_threshold": 0.2,
+            # "command_name": "motion",
+            # # 仅当参考 motion 中 ankle_roll_link 世界系水平线速度 ||v_xy|| < 阈值 (m/s) 时才惩罚该脚滑动
+            # "motion_ref_link_lin_vel_xy_threshold": 0.2,
         },
     )
 
@@ -667,7 +667,7 @@ class CurriculumCfg:
         func=mdp.action_scale_curriculum,
         params={
             "action_term_name": "joint_pos",
-            "initial_scale_mult": 2.0,
+            "initial_scale_mult": 1.5,
             "final_scale_mult": 1.0,
             "warmup_steps": 240000, # 10000 policy iterations
             "ramp_steps": 480000,   # 20000 policy iterations
@@ -680,8 +680,8 @@ class CurriculumCfg:
         func=mdp.push_velocity_curriculum,
         params={
             "term_name": "push_robot",
-            "initial_velocity_mult": 0.0,
-            "final_velocity_mult": 1.0,
+            "initial_velocity_mult": 0.5,
+            "final_velocity_mult": 1.2,
             "warmup_steps": 120000, # 5000 policy iterations
             "ramp_steps": 480000,   # 20000 policy iterations
             "schedule": "linear",

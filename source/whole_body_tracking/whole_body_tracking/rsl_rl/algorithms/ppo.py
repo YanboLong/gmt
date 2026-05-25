@@ -343,6 +343,30 @@ class PPO:
         self._anomaly_logger = AnomalyLogger(log_dir=log_dir, rank=rank)
         print(f"[PPO][rank={rank}] AnomalyLogger → {self._anomaly_logger.path}")
 
+    # ------------------------------------------------------------------
+    # 默认空钩子：可由子类（如 ``AMPPPO``）覆盖。这样 runner 可以无差别调用，
+    # 而不需要做 isinstance 判断，老 PPO 行为完全不变。
+    # ------------------------------------------------------------------
+    def bind_env(self, env) -> None:
+        """让算法持有 env 引用（基类无操作）。"""
+        return None
+
+    def amp_step(self, env, dones=None) -> torch.Tensor | None:
+        """返回当前步要追加到 reward 的 AMP 风格奖励；基类返回 ``None`` 表示不启用。"""
+        return None
+
+    def update_amp(self) -> dict:
+        """训练 AMP 判别器并返回 log 字典；基类返回空 dict。"""
+        return {}
+
+    def extra_state_dict(self) -> dict:
+        """子类可附带额外状态供 runner ``save()`` 持久化（如判别器权重）。"""
+        return {}
+
+    def load_extra_state_dict(self, state: dict) -> None:
+        """与 ``extra_state_dict`` 对偶；基类无操作。"""
+        return None
+
     def init_storage(
         self, training_type, num_envs, num_transitions_per_env, actor_obs_shape, critic_obs_shape, actions_shape
     ):

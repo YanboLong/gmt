@@ -171,6 +171,81 @@ class RslRlPpoActorCriticRecurrentCfg(RslRlPpoActorCriticCfg):
 
 
 @configclass
+class RslRlAmpCfg:
+    """AMP（Adversarial Motion Priors）风格奖励配置。
+
+    expert AMP 观测直接从 ``MotionCommand.motion_loaders`` 离线计算并按帧权重采样；
+    AMP 观测维度自动推断为 ``10 + 2 * num_joints``（root_lin_vel_b/ang_vel_b/h +
+    gravity_b + joint_pos/vel）。
+    """
+
+    command_name: str = "motion"
+    """MotionCommand 在 ``CommandsCfg`` 中的注册名。"""
+
+    amp_reward_coef: float = 1.0
+    """风格奖励的全局缩放系数（实际 reward = coef * 2 * clamp(1 - (tanh(η·D)-1)²/4, 0, ∞)）。"""
+
+    hidden_layer_sizes: tuple[int, ...] = (512, 256)
+    """判别器 MLP trunk 隐藏层。"""
+
+    eta: float = 0.3
+    """tanh 软边界系数 η，论文建议 (0.1, 0.5)。"""
+
+    use_tanh: bool = True
+    """是否用 tanh 限制判别器输出（Wasserstein 软边界）。"""
+
+    num_heads: int = 4
+    """MoE 头数量。"""
+
+    gate_hidden: int = 128
+    """gating MLP 隐藏维度。"""
+
+    gate_temp: float = 1.0
+    """gate softmax 温度。"""
+
+    gate_entropy_coef: float = 1e-3
+    """gate 输出熵正则系数（鼓励多 head 多样性）。"""
+
+    amp_root_body_name: str | None = None
+    """AMP 单帧 root 刚体名；``None`` 时用 ``MotionCommand.cfg.body_names[0]``（mirax2.1 为 base_link）。
+    勿与 ``anchor_body_name``（torso_pitch_link）混用。"""
+
+    history_length: int = 2
+    """AMP 观测使用的滚动单帧 buffer 长度；最终 AMP 观测取 ``[oldest, newest]`` 拼接。
+
+    - ``history_length = 2`` → 连续两帧（gap = 1 step）。
+    - ``history_length = 6`` → 间隔 5 步两帧（gap = 5 steps），近似 legged_lab 默认。
+
+    专家侧也按相同 ``gap = history_length - 1`` 在 motion 帧序列中错位配对采样，
+    保证两侧观测分布完全一致。
+    """
+
+    expert_buffer_size: int | None = 200_000
+    """expert pool 上限；None 表示保留所有 motion 帧。建议按显存设置。"""
+
+    replay_buffer_size: int = 200_000
+    """policy AMP 观测 FIFO 缓冲容量。"""
+
+    learning_rate: float = 1e-3
+    """判别器 Adam 学习率。"""
+
+    max_grad_norm: float = 10.0
+    """判别器梯度裁剪。"""
+
+    grad_penalty_lambda: float = 5.0
+    """弱梯度惩罚权重初值；超类内部按 |E[D_e]−E[D_π]| 自适应缩放。"""
+
+    num_mini_batches: int = 4
+    """每个 PPO update 之后训练判别器的 mini-batch 次数。"""
+
+    batch_size: int = 1024
+    """判别器 mini-batch 大小（expert / policy 各取该尺寸）。"""
+
+    use_normalizer: bool = True
+    """是否用 EmpiricalNormalization 同时归一化 expert / policy 观测。"""
+
+
+@configclass
 class RslRlPpoAlgorithmCfg:
     """Configuration for the PPO algorithm."""
 
@@ -258,6 +333,9 @@ class RslRlPpoAlgorithmCfg:
     """The configuration for the Random Network Distillation (RND) module. Default is None,
     in which case RND is not used.
     """
+
+    amp_cfg: RslRlAmpCfg | None = None
+    """AMP（Adversarial Motion Priors）风格奖励配置；非空时算法应改为 ``AMPPPO``。"""
 
 
 #########################
