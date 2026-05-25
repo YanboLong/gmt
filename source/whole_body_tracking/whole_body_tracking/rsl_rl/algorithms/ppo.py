@@ -284,8 +284,8 @@ class PPO:
         self.actor_params = [p for p in self.policy.parameters() if id(p) not in critic_param_ids]
         self.critic_params = [p for p in self.policy.parameters() if id(p) in critic_param_ids]
         self.critic_learning_rate = critic_learning_rate if critic_learning_rate is not None else learning_rate
-        self.actor_optimizer = optim.Adam(self.actor_params, lr=learning_rate)
-        self.critic_optimizer = optim.Adam(self.critic_params, lr=self.critic_learning_rate)
+        self.actor_optimizer = optim.AdamW(self.actor_params, lr=learning_rate)
+        self.critic_optimizer = optim.AdamW(self.critic_params, lr=self.critic_learning_rate)
         self.adaptive_lr_min = adaptive_lr_min
         self.adaptive_lr_max = adaptive_lr_max
         self.actor_std_clamp_min = actor_std_clamp_min

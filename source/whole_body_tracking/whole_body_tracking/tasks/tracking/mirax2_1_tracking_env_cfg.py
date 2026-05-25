@@ -469,9 +469,9 @@ class RewardsCfg:
                 body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
             ),
             "contact_threshold": 5.0,
-            # "command_name": "motion",
-            # # 仅当参考 motion 中 ankle_roll_link 世界系水平线速度 ||v_xy|| < 阈值 (m/s) 时才惩罚该脚滑动
-            # "motion_ref_link_lin_vel_xy_threshold": 0.2,
+            "command_name": "motion",
+            # 仅当参考 motion 中 ankle_roll_link 世界系水平线速度 ||v_xy|| < 阈值 (m/s) 时才惩罚该脚滑动
+            "motion_ref_link_lin_vel_xy_threshold": 0.2,
         },
     )
 

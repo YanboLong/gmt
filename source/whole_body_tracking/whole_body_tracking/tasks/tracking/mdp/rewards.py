@@ -18,6 +18,18 @@ def _get_body_indexes(command: MotionCommand, body_names: list[str] | None) -> l
     return [i for i, name in enumerate(command.cfg.body_names) if (body_names is None) or (name in body_names)]
 
 
+def _motion_body_row_indices(command: MotionCommand, body_names_in_order: list[str]) -> torch.Tensor:
+    """将 ``MotionCommand.cfg.body_names`` 中的 link 名映射为 ``body_*_w`` 张量的行下标（顺序与 ``body_names_in_order`` 一致）。"""
+    name_to_i = {n: i for i, n in enumerate(command.cfg.body_names)}
+    missing = [n for n in body_names_in_order if n not in name_to_i]
+    if missing:
+        raise ValueError(
+            f"foot_sliding_penalty: motion reference bodies {missing} not in MotionCommand.cfg.body_names: "
+            f"{command.cfg.body_names}"
+        )
+    return torch.tensor([name_to_i[n] for n in body_names_in_order], dtype=torch.long, device=command.device)
+
+
 def motion_global_anchor_position_error_exp(env: ManagerBasedRLEnv, command_name: str, std: float) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
     error = torch.sum(torch.square(command.anchor_pos_w - command.robot_anchor_pos_w), dim=-1)
@@ -151,11 +163,23 @@ def foot_sliding_penalty(
         body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
     ),
     contact_threshold: float = 10.0,
+    command_name: str = "motion",
+    motion_ref_link_lin_vel_xy_threshold: float | None = None,
+    motion_ref_link_body_names: list[str] | None = ["left_ankle_roll_link", "right_ankle_roll_link"],
 ) -> torch.Tensor:
     """脚掌滑动惩罚：接触地面时 penalize 水平速度，抑制打滑。
 
     当脚掌接触力 > threshold 时认为着地，此时脚掌应有零水平速度。
     penalty = Σ (in_contact × ||vel_xy||²)
+
+    若 ``motion_ref_link_lin_vel_xy_threshold`` 不为 ``None``：仅当参考 motion 中
+    对应 ``ankle_roll_link``（或其它指定 link）在世界系下水平线速度模
+    ``||v_xy||`` 小于该阈值（m/s）时，该脚的滑动项才计入，避免参考里脚本身在
+    平面内快速扫过时仍强行惩罚仿真脚的水平速度。
+
+    ``motion_ref_link_body_names`` 为 ``None`` 时默认
+    ``["left_ankle_roll_link", "right_ankle_roll_link"]``，顺序须与左右脚掌
+    在 ``asset_cfg`` / ``sensor_cfg`` 中的列顺序一致。
     """
     from isaaclab.assets import Articulation
 
@@ -167,7 +191,16 @@ def foot_sliding_penalty(
     # 接触判断：接触力 > threshold 为着地
     net_forces = contact_sensor.data.net_forces_w_history[:, 0, sensor_cfg.body_ids, :]  # (num_envs, num_feet, 3)
     in_contact = torch.norm(net_forces, dim=-1) > contact_threshold  # (num_envs, num_feet)
-    penalty = torch.sum(in_contact.float() * vel_xy_sq, dim=-1)  # (num_envs,)
+    penalty_per_foot = in_contact.float() * vel_xy_sq
+    if motion_ref_link_lin_vel_xy_threshold is not None:
+        command: MotionCommand = env.command_manager.get_term(command_name)
+        link_names = motion_ref_link_body_names or ["left_ankle_roll_link", "right_ankle_roll_link"]
+        row_i = _motion_body_row_indices(command, link_names)
+        ref_v_xy = command.body_lin_vel_w[:, row_i, :2]  # (num_envs, num_feet, 2)
+        ref_xy_speed = torch.norm(ref_v_xy, dim=-1)
+        motion_gate = (ref_xy_speed < motion_ref_link_lin_vel_xy_threshold).float()
+        penalty_per_foot = penalty_per_foot * motion_gate
+    penalty = torch.sum(penalty_per_foot, dim=-1)  # (num_envs,)
     return penalty
 
 

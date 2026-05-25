@@ -82,9 +82,9 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint": 14.0,
             },
             stiffness={
-                ".*_hip_pitch_joint": 140,  # I_eff≈0.984, wn≈11.9, zeta≈0.77
-                ".*_hip_roll_joint": 140,   # I_eff≈1.024, wn≈11.7, zeta≈0.75
-                ".*_knee_joint": 150,       # I_eff≈0.174, wn≈29.4, zeta≈0.80
+                ".*_hip_pitch_joint": 150,  # I_eff≈0.984, wn≈11.9, zeta≈0.77
+                ".*_hip_roll_joint": 150,   # I_eff≈1.024, wn≈11.7, zeta≈0.75
+                ".*_knee_joint": 160,       # I_eff≈0.174, wn≈29.4, zeta≈0.80
             },
             damping={
                 ".*_hip_pitch_joint": 14.0,

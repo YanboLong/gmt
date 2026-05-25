@@ -400,6 +400,8 @@ class RewardsCfg:
                 body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
             ),
             "contact_threshold": 5.0,
+            "command_name": "motion",
+            "motion_ref_link_lin_vel_xy_threshold": 0.25,
         },
     )
 
