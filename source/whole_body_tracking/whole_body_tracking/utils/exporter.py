@@ -67,7 +67,12 @@ def export_motion_policy_as_onnx(
         policy_exporter = _OnnxMotionPolicyExporterTransformer(env, actor_critic, normalizer, verbose)
     elif hasattr(actor_critic, "robot_encoder"):
         policy_exporter = _OnnxMotionPolicyExporterSonic(env, actor_critic, normalizer, verbose)
-        policy_exporter.export_segmented_onnx(path, "gmt_encoder.onnx", "gmt_decoder.onnx")
+        policy_exporter.export_segmented_onnx(
+            path,
+            "gmt_encoder.onnx",
+            "gmt_decoder.onnx",
+            motion_ref_decoder_filename="gmt_motion_ref_decoder.onnx",
+        )
         attach_onnx_metadata(env, "none", path, "gmt_decoder.onnx")
     else:
         policy_exporter = _OnnxMotionPolicyExporter(env, actor_critic, normalizer, verbose)

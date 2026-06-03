@@ -1,0 +1,13 @@
+# Motion 子文件夹及采样权重配置
+# 文件权重 = 文件夹权重 × (文件时长 / 文件夹内总时长)
+# 可按需调整各文件夹的 weight，数值越大采样概率越高
+
+subfolders:
+  amass: 1.0
+  lafan: 1.0
+  high_dynamic: 0.3
+  low_dynamic: 1.5
+  househole: 1.0 # 残差微调时提高权重，预训练时权重为 2.0 
+  dance: 1.0
+  noitom: 1.0
+  jump: 0.2

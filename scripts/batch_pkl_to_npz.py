@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import gc
 from pathlib import Path
 from typing import Iterable
 
@@ -30,7 +29,7 @@ parser.add_argument(
     metavar=("START", "END"),
     help="帧范围：START END（含），仅对 csv 生效",
 )
-parser.add_argument("--robot", type=str, default="g1", help="机器人型号")
+parser.add_argument("--robot", type=str, default="g1", choices=["g1", "mirax3", "mirox1", "mirax2"], help="机器人型号")
 parser.add_argument(
     "--overwrite",
     action="store_true",
@@ -54,7 +53,6 @@ from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
 from whole_body_tracking.robots.mirax3 import MIRAX3_CYLINDER_CFG
 from whole_body_tracking.robots.mirox1 import MIROX1_CYLINDER_CFG
 from whole_body_tracking.robots.mirax2 import MIRAX2_CYLINDER_CFG
-from whole_body_tracking.robots.mirax2_1 import MIRAX2_1_CYLINDER_CFG
 
 def collect_inputs(input_dir: Path, exts: Iterable[str]) -> list[Path]:
     files: list[Path] = []
@@ -180,7 +178,6 @@ class MotionLoader:
         curr_motion = np.load(self.motion_file, allow_pickle=True)
 
         poss = curr_motion["root_pos"][skip_frames:-skip_frames].copy()
-        # poss[:, 2] = poss[:, 2] - 0.275
         rots = curr_motion["root_rot"][skip_frames:-skip_frames, [3, 0, 1, 2]].copy()
         dof_pos = curr_motion["dof_pos"][skip_frames:-skip_frames].copy()
         rots, poss = self._align_rotations(rots, poss)
@@ -359,8 +356,6 @@ def main():
         robot_cfg = MIROX1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
     elif args_cli.robot == "mirax2":
         robot_cfg = MIRAX2_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
-    elif args_cli.robot == "mirax2_1":
-        robot_cfg = MIRAX2_1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
     else:
         robot_cfg = G1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
 
@@ -374,15 +369,13 @@ def main():
 
     success, skipped, failed = 0, 0, 0
     for motion_file in inputs:
-        out_file = output_dir / motion_file.relative_to(input_dir).with_suffix(".npz")
-        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file = output_dir / (motion_file.stem + ".npz")
         if out_file.exists() and not args_cli.overwrite:
             print(f"[SKIP] {motion_file} -> {out_file} 已存在，使用 --overwrite 覆盖")
             skipped += 1
             continue
 
         print(f"[RUN] {motion_file} -> {out_file}")
-        motion = None
         try:
             motion = MotionLoader(
                 motion_file=str(motion_file),
@@ -398,11 +391,6 @@ def main():
         except Exception as exc:  # noqa: BLE001
             failed += 1
             print(f"[FAIL] {motion_file}，异常：{exc}")
-        finally:
-            del motion
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
 
     print(f"[DONE] 成功 {success} 个，跳过 {skipped} 个，失败 {failed} 个；输出目录：{output_dir}")
     simulation_app.close()

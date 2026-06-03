@@ -46,9 +46,15 @@ python scripts/sim2sim_g1.py
 
 python scripts/rsl_rl/train.py --task Tracking-Flat-MIRAX2-Wo-State-Estimation-v0 --num_envs 16384 --headless --logger tensorboard --motion_file ./data/mirax2/beyond_npz/ --run_name gmt 
 
-export GMT_DIST_PHYSICAL_GPUS=4,5,6,7
+exportGMT_DIST_PHYSICAL_GPUS=4,5,6,7
 python -m torch.distributed.run --standalone --nproc_per_node=2 scripts/rsl_rl/train.py \
-  --task Tracking-Flat-MIRAX2.1-Sonic-v0 \
+  --task Tracking-Flat-MIRAX2-Wo-State-Estimation-v0 \
   --num_envs 8192 --headless --logger tensorboard --run_name gmt \
   --motion_file data/beyond_npz/ \
   --distributed
+
+python -m torch.distributed.run --standalone --nproc_per_node=4 scripts/rsl_rl/train.py   --task Tracking-Flat-MIRAX2.1-Sonic-v0  \
+        --num_envs 4096 --headless --logger tensorboard --run_name gmt \
+        --motion_file data/mirax2.1/classification‌_motion_beyond/   --distributed --resume=True --load_run 2026-05-20_17-10-17_gmt
+
+nohup jupyter lab --port=8890 --NotebookApp.token=''  &

@@ -361,6 +361,7 @@ def motion_command_observations(
     step: int = 1,
     override_asset_cfg: SceneEntityCfg | None = None,
     override_step: int | None = None,
+    apply_noise: bool = True,
 ) -> torch.Tensor:
     command: MotionCommand = env.command_manager.get_term(command_name)
 
@@ -400,9 +401,10 @@ def motion_command_observations(
         joint_pos[:, :, override_joint_ids] = override_data["joint_pos"][:, :, override_joint_ids]
         joint_vel[:, :, override_joint_ids] = override_data["joint_vel"][:, :, override_joint_ids]
 
-    # joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
-    # joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.2, 0.2)
-    # anchor_ori_b = anchor_ori_b + torch.empty_like(anchor_ori_b).uniform_(-0.03, 0.03)
+    if apply_noise:
+        joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
+        joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.2, 0.2)
+        anchor_ori_b = anchor_ori_b + torch.empty_like(anchor_ori_b).uniform_(-0.03, 0.03)
     command = torch.cat([joint_pos, joint_vel, anchor_ori_b], dim=-1)
 
     return command.reshape(env.num_envs, -1)

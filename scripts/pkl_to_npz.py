@@ -11,7 +11,6 @@
 
 import argparse
 import numpy as np
-import xml.etree.ElementTree as ET
 
 from isaaclab.app import AppLauncher
 
@@ -62,7 +61,6 @@ from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
 from whole_body_tracking.robots.mirax3 import MIRAX3_CYLINDER_CFG
 from whole_body_tracking.robots.mirox1 import MIROX1_CYLINDER_CFG
 from whole_body_tracking.robots.mirax2 import MIRAX2_CYLINDER_CFG
-from whole_body_tracking.robots.mirax2_1 import MIRAX2_1_CYLINDER_CFG
 
 @configclass
 class ReplayMotionsSceneCfg(InteractiveSceneCfg):
@@ -82,9 +80,6 @@ class ReplayMotionsSceneCfg(InteractiveSceneCfg):
     if args_cli.robot == "mirax2":
         # articulation
         robot: ArticulationCfg = MIRAX2_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
-    elif args_cli.robot == "mirax2_1":
-        # articulation
-        robot: ArticulationCfg = MIRAX2_1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
     elif args_cli.robot == "mirax3":
         # articulation
         robot: ArticulationCfg = MIRAX3_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
@@ -113,7 +108,6 @@ class MotionLoader:
         self.current_idx = 0
         self.device = device
         self.frame_range = frame_range
-        self.joint_names: list[str] | None = None
         if motion_file.endswith(".csv"):
             self._load_motion()
         elif motion_file.endswith(".npz"):
@@ -240,11 +234,7 @@ class MotionLoader:
         self.motion_base_rots_input = torch.from_numpy(rots).to(torch.float32).to(self.device)
         self.motion_dof_poss_input = torch.from_numpy(dof_pos).to(torch.float32).to(self.device)
 
-        if "joint_list" in curr_motion.files:
-            self.joint_names = curr_motion["joint_list"].tolist()
-        else:
-            self.joint_names = None
-            print("[WARN]: joint_list not found in motion file; using imported robot joint order.")
+        self.joint_names = curr_motion["joint_list"]
         self.input_frames = self.motion_base_poss_input.shape[0]
         self.input_fps = curr_motion["fps"]
         self.input_dt = 1.0 / self.input_fps
@@ -344,23 +334,6 @@ class MotionLoader:
         return state, reset_flag
 
 
-def _get_urdf_joint_names(robot) -> list[str]:
-    """Return movable joint names in the source URDF order."""
-    asset_path = getattr(getattr(robot.cfg, "spawn", None), "asset_path", None)
-    if asset_path is None:
-        raise ValueError("Cannot infer URDF path from robot.cfg.spawn.asset_path.")
-
-    root = ET.parse(asset_path).getroot()
-    joint_names = [
-        joint.attrib["name"]
-        for joint in root.findall("joint")
-        if joint.attrib.get("type", "fixed") != "fixed" and "name" in joint.attrib
-    ]
-    if not joint_names:
-        raise ValueError(f"No movable joints found in URDF: {asset_path}")
-    return joint_names
-
-
 def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
     """Runs the simulation loop."""
     # Load motion
@@ -374,19 +347,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
 
     # Extract scene entities
     robot = scene["robot"]
-    if motion.joint_names is None:
-        urdf_joint_names = _get_urdf_joint_names(robot)
-        num_motion_joints = motion.motion_dof_poss.shape[1]
-        if num_motion_joints != len(urdf_joint_names):
-            raise ValueError(
-                "Motion file does not contain joint_list, so joint positions are assumed to follow the source URDF "
-                f"movable joint order. Dimension mismatch: motion has {num_motion_joints} joints, "
-                f"URDF has {len(urdf_joint_names)} movable joints."
-            )
-        robot_joint_indexes = robot.find_joints(urdf_joint_names, preserve_order=True)[0]
-        print("[INFO]: joint_list not found; using source URDF movable joint order.")
-    else:
-        robot_joint_indexes = robot.find_joints(motion.joint_names, preserve_order=True)[0]
+    robot_joint_indexes = robot.find_joints(motion.joint_names, preserve_order=True)[0]
 
     # ------- data logger -------------------------------------------------------
     log = {

@@ -75,6 +75,7 @@ class SonicRobotMotionEncoder(nn.Module):
         self.token_dim = token_dim
         self.num_token_num = 2
         self.fsq_token_dim = token_dim // self.num_token_num
+        self.num_levels = int(num_levels)
         h1, h2, h3, h4 = 2048, 1024, 512, 512
         # h1, h2, h3  = 1024, 512, 256
         self.fc1 = nn.Linear(cmd_flat_dim, h1)
@@ -88,6 +89,10 @@ class SonicRobotMotionEncoder(nn.Module):
         self.quantizer = FSQ(levels=fsq_levels)
 
         # self.quantizer = FiniteScalarQuantizeSTE(dim=token_dim, num_levels=num_levels)
+        # codebook 熵正则所需：缓存 pre-FSQ 经 tanh 压到 [-1, 1] 的连续 z，
+        # 形状 (B, num_token_num, fsq_token_dim)。每次 forward 覆盖；调用方若需
+        # 隔离循环一致性中的二次编码，可在外层结构里另行 snapshot。
+        self._last_pre_quant_tanh: torch.Tensor | None = None
 
     @property
     def output_token_dim(self) -> int:
@@ -104,12 +109,19 @@ class SonicRobotMotionEncoder(nn.Module):
         # token = self.quantizer(z)
         # vector_quantize_pytorch.FSQ 需要 3D：(batch, seq, dim)；单 token 序列用 n=1
         z = z.view(*z.shape[:-1], self.num_token_num, self.fsq_token_dim)
+        # 缓存 pre-FSQ tanh(z) ∈ [-1, 1]，与 FSQ 内部的 bound(z) 数值上相近，
+        # 供 codebook_entropy_loss 的软分配复用；梯度仍能回流到 fc_out 之前的全部权重
+        self._last_pre_quant_tanh = torch.tanh(z)
         # z = z.repeat(1, self.num_token_num, 1)
         token, _ = self.quantizer(z)
         token = token.contiguous()
         # 输出压回 (batch, token_dim) 供 policy 拼接
         token = token.view(z.shape[0], -1)
         return token
+
+    def clear_runtime_caches(self) -> None:
+        """清除前向缓存的非叶张量，避免 ``copy.deepcopy`` / ONNX 导出失败。"""
+        self._last_pre_quant_tanh = None
 
 
 class SonicControlDecoder(nn.Module):
@@ -243,6 +255,7 @@ class SonicRobotMotionActorCritic(nn.Module):
         self.cmd_per_frame_dim = cmd_per_frame_dim
         self.cmd_window_len = cmd_window_len
         self.token_dim = token_dim
+        self.fsq_num_levels = int(fsq_num_levels)
         self.num_critic_obs = num_critic_obs
         self.enable_motion_reconstruction = enable_motion_reconstruction
         self.diag_std_min = float(diag_std_min)
@@ -413,6 +426,25 @@ class SonicRobotMotionActorCritic(nn.Module):
         # 由 ``update_distribution`` 写入，供 ``motion_reconstruction_loss(..., motion_token=...)`` 复用，避免同 batch 二次过 encoder
         self._last_motion_token: torch.Tensor | None = None
         self._last_history_feature: torch.Tensor | None = None
+        # snapshot 自第一次 encoder 前向（act 路径）的 pre-FSQ tanh，给 codebook_entropy_loss 用。
+        # 隔离 cycle_consistency_loss 内二次过 encoder 时对 robot_encoder._last_pre_quant_tanh 的覆写。
+        self._last_pre_quant_tanh: torch.Tensor | None = None
+
+    def clear_runtime_caches(self) -> None:
+        """清除前向缓存的非叶张量，避免 ``copy.deepcopy`` / ONNX 导出失败。"""
+        self._last_motion_token = None
+        self._last_history_feature = None
+        self._last_pre_quant_tanh = None
+        if hasattr(self, "robot_encoder"):
+            self.robot_encoder.clear_runtime_caches()
+
+    def clear_runtime_caches(self) -> None:
+        """清除训练前向缓存，避免 deepcopy / ONNX 导出时携带非叶张量。"""
+        self._last_motion_token = None
+        self._last_history_feature = None
+        enc = getattr(self, "robot_encoder", None)
+        if enc is not None and hasattr(enc, "clear_runtime_caches"):
+            enc.clear_runtime_caches()
 
     def _split_obs(self, observations: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """拆分为 ``(proprio_flat, cmd_flat)``，维数与 ``num_actor_obs`` 构造时一致。"""
@@ -432,13 +464,27 @@ class SonicRobotMotionActorCritic(nn.Module):
             raise RuntimeError("motion_ref_decoder disabled (enable_motion_reconstruction=False)")
         return self.motion_ref_decoder(z)
 
-    def motion_reconstruction_loss(
-        self, observations: torch.Tensor, motion_token: torch.Tensor | None = None
+    def _resolve_clean_cmd_flat(
+        self,
+        observations: torch.Tensor,
+        cmd_flat_clean: torch.Tensor | None,
     ) -> torch.Tensor:
-        """L_recon 的单路项：mean(‖𝒟_r(z_r) − g_r‖²)（batch 上 MSE）。
+        """去噪监督目标 g_clean：优先 ``clean_command`` rollout；未提供时回退 policy 观测内 cmd（带噪）。"""
+        if cmd_flat_clean is not None:
+            return cmd_flat_clean.reshape(cmd_flat_clean.shape[0], -1)
+        _, cmd_flat = self._split_obs(observations)
+        return cmd_flat.reshape(cmd_flat.shape[0], -1)
 
-        若传入 ``motion_token``（与 ``update_distribution`` / ``_encode_with_token`` 中 ``robot_encoder`` 输出相同），
-        则不再重复前向 encoder，显存与算力更省；须与 ``observations`` 同 batch 维且来自同一条命令窗（数值上一致即可）。
+    def motion_reconstruction_loss(
+        self,
+        observations: torch.Tensor,
+        motion_token: torch.Tensor | None = None,
+        cmd_flat_clean: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """L_recon：mean(‖𝒟_r(E(g_noisy)) − g_clean‖²)，去噪重建。
+
+        Policy 前向使用带噪 command；encoder 输入 g_noisy（可复用 act 路径 ``motion_token``），
+        decoder 监督目标为无噪声 g_clean（``cmd_flat_clean``）。
         """
         if self.motion_ref_decoder is None:
             return observations.new_zeros(())
@@ -446,7 +492,63 @@ class SonicRobotMotionActorCritic(nn.Module):
         cmd_flat = cmd_flat.reshape(cmd_flat.shape[0], -1)
         z = motion_token if motion_token is not None else self.robot_encoder(cmd_flat)
         pred = self.motion_ref_decoder(z)
-        return F.mse_loss(pred, cmd_flat)
+
+        cmd_flat_target = self._resolve_clean_cmd_flat(observations, cmd_flat_clean)
+        
+        return F.mse_loss(pred, cmd_flat_target)
+
+    def cycle_consistency_loss(
+        self,
+        observations: torch.Tensor,
+        motion_token: torch.Tensor | None = None,
+        cmd_flat_clean: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """L_cycle = ‖z − ẑ‖² + ‖g_clean − D(ẑ)‖²，其中 z = E(g_noisy)，g_clean 为无噪声参考 motion。
+
+        循环路径： z = E(g_noisy) → ĝ = D(z) → ẑ = E(ĝ) → g̃ = D(ẑ)
+        """
+        if self.motion_ref_decoder is None:
+            return observations.new_zeros(())
+        _, cmd_flat = self._split_obs(observations)
+        cmd_flat = cmd_flat.reshape(cmd_flat.shape[0], -1)
+
+        z = motion_token if motion_token is not None else self.robot_encoder(cmd_flat)
+        g_hat = self.motion_ref_decoder(z)
+        z_hat = self.robot_encoder(g_hat)
+        g_tilde = self.motion_ref_decoder(z_hat)
+
+        l_token = F.mse_loss(z_hat, z.detach())
+
+        cmd_flat_target = self._resolve_clean_cmd_flat(observations, cmd_flat_clean)
+        
+        l_recon2 = F.mse_loss(g_tilde, cmd_flat_target)
+        return l_token + l_recon2
+
+    def codebook_entropy_loss(self, temperature: float | None = None) -> torch.Tensor:
+        """FSQ codebook 利用率正则：最大化每维 token 在 batch 上的离散分布熵。
+
+        做法：对 ``self._last_pre_quant_tanh ∈ [-1, 1]`` 用 L 个均匀 bin 中心做软分配
+        ``p_l = softmax(−(z − c_l)² / τ)``，batch 维取平均得到每个 token 维的离散分布 p，
+        loss = −mean(H(p) / log(L))，最小化即最大化每维利用率。
+
+        参数：
+            temperature: 软分配温度 τ；``None`` 时按 ``1 / (L−1)²`` 自适应，使最近-次近 bin
+                的对数赔率 ~O(L=8 时 4)，既保留差异又能反传梯度。
+        """
+        z_pre = self._last_pre_quant_tanh
+        if z_pre is None or self.fsq_num_levels < 2:
+            return next(self.parameters()).new_zeros(())
+        L = self.fsq_num_levels
+        if temperature is None or temperature <= 0.0:
+            temperature = 1.0 / max((L - 1) ** 2, 1)
+        level_centers = torch.linspace(-1.0, 1.0, L, device=z_pre.device, dtype=z_pre.dtype)
+        # z_pre: (B, num_token_num, fsq_token_dim) → 加最后一维与 L 个 bin 中心做欧氏距离
+        dist2 = (z_pre.unsqueeze(-1) - level_centers).square()
+        soft = F.softmax(-dist2 / temperature, dim=-1)  # (B, T, D, L)
+        p = soft.mean(dim=0).clamp_min(1e-10)            # (T, D, L), batch 边缘
+        # 归一到 [0, 1]：H/log(L)；loss 为负值便于"越大越正"的优化方向
+        H_norm = -(p * p.log()).sum(dim=-1) / math.log(L)  # (T, D)
+        return -H_norm.mean()
 
     def _split_body_pos_targets(self, critic_observations: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         if self.body_pos_dim <= 0:
@@ -501,6 +603,8 @@ class SonicRobotMotionActorCritic(nn.Module):
     def _encode_with_token(self, observations: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         proprio_flat, cmd_flat = self._split_obs(observations)
         token = self.robot_encoder(cmd_flat)
+        # snapshot pre-FSQ tanh 自 act-path 的首个 encoder 前向，避免后续 cycle 中的二次 encode 覆盖
+        self._last_pre_quant_tanh = self.robot_encoder._last_pre_quant_tanh
 
         parts: list[torch.Tensor] = []
         if self.history_encoder is None:

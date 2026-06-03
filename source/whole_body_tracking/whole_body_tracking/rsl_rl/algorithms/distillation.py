@@ -77,8 +77,9 @@ class Distillation:
             student_obs_shape,
             teacher_obs_shape,
             actions_shape,
-            None,
-            self.device,
+            rnd_state_shape=None,
+            clean_command_shape=None,
+            device=self.device,
         )
 
     def act(self, obs, teacher_obs):

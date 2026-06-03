@@ -321,6 +321,17 @@ class _OnnxSonicCommandEncoderExport(torch.nn.Module):
         return self.robot_encoder(cmd_flat)
 
 
+class _OnnxSonicMotionRefDecoderExport(torch.nn.Module):
+    """ONNX：``motion_token`` → 重建 command 窗（与 ``decode_robot_motion_command`` / L_recon 的 𝒟_r 一致）。"""
+
+    def __init__(self, motion_ref_decoder: torch.nn.Module):
+        super().__init__()
+        self.motion_ref_decoder = motion_ref_decoder
+
+    def forward(self, motion_token: torch.Tensor) -> torch.Tensor:
+        return self.motion_ref_decoder(motion_token)
+
+
 class _OnnxSonicDecoderExport(torch.nn.Module):
     """ONNX：本体历史分支 + ``SonicControlDecoder`` 一段图。
 
@@ -374,8 +385,20 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
         super().__init__()
         self.verbose = verbose
         _assert_sonic_policy_obs_matches_weights(policy)
+        # 清除训练前向缓存的非叶张量，避免 deepcopy 报错（同 Transformer MoE 导出路径）
+        if hasattr(policy, "clear_runtime_caches"):
+            policy.clear_runtime_caches()
+        elif hasattr(policy, "robot_encoder") and hasattr(policy.robot_encoder, "clear_runtime_caches"):
+            policy.robot_encoder.clear_runtime_caches()
+            policy._last_pre_quant_tanh = None
+            policy._last_motion_token = None
+            policy._last_history_feature = None
         self.robot_encoder = copy.deepcopy(policy.robot_encoder)
         self.actor = copy.deepcopy(policy.actor)
+        motion_ref_dec = getattr(policy, "motion_ref_decoder", None)
+        self.motion_ref_decoder = (
+            copy.deepcopy(motion_ref_dec) if motion_ref_dec is not None else None
+        )
         hist_enc = getattr(policy, "history_encoder", None)
         self.history_encoder = copy.deepcopy(hist_enc) if hist_enc is not None else None
         self.include_proprio_current = bool(getattr(policy, "include_proprio_current", False))
@@ -499,18 +522,51 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
             dynamic_axes={},
         )
 
+    def export_motion_ref_decoder_onnx(
+        self, path: str, filename: str = "policy_motion_ref_decoder.onnx"
+    ) -> None:
+        """导出运动参考解码器 𝒟_r：输入 ``motion_token``，输出重建 ``cmd_flat``（推理可视化 / 去噪检查）。"""
+        if self.motion_ref_decoder is None:
+            if self.verbose:
+                print("[Sonic ONNX segment] motion_ref_decoder disabled, skip export")
+            return
+        os.makedirs(path, exist_ok=True)
+        self.to("cpu")
+        m = _OnnxSonicMotionRefDecoderExport(self.motion_ref_decoder).eval()
+        dummy_z = torch.zeros(1, self.token_out_dim)
+        cmd_out_dim = int(self.motion_ref_decoder.fc_out.out_features)
+        if self.verbose:
+            print(
+                f"[Sonic ONNX segment] motion_ref_decoder: token_in={self.token_out_dim}, "
+                f"cmd_out={cmd_out_dim} -> {filename}"
+            )
+        torch.onnx.export(
+            m,
+            dummy_z,
+            os.path.join(path, filename),
+            export_params=True,
+            opset_version=14,
+            verbose=self.verbose,
+            input_names=["motion_token"],
+            output_names=["cmd_recon"],
+            dynamic_axes={},
+        )
+
     def export_segmented_onnx(
         self,
         path: str,
         cmd_encoder_filename: str = "policy_cmd_encoder.onnx",
         proprio_decoder_filename: str = "policy_proprio_decoder.onnx",
+        motion_ref_decoder_filename: str = "policy_motion_ref_decoder.onnx",
     ) -> None:
-        """写出两段 ONNX：命令编码器 +（本体分支与控制解码器合并）。
+        """写出 Sonic 分段 ONNX：命令编码器、（可选）运动参考解码器、本体+控制解码器。
 
         部署：``normalizer(obs)`` 后切片，再 ``z = cmd_encoder(cmd_flat)``，
+        ``cmd_recon = motion_ref_decoder(z)``（可视化），
         ``actions = proprio_decoder(proprio_flat, z)``。
         """
         self.export_command_encoder_onnx(path, cmd_encoder_filename)
+        self.export_motion_ref_decoder_onnx(path, motion_ref_decoder_filename)
         self.export_proprio_and_decoder_onnx(path, proprio_decoder_filename)
 
 
@@ -522,8 +578,9 @@ def export_sonic_policy_onnx_segments(
     *,
     cmd_encoder_filename: str = "policy_cmd_encoder.onnx",
     proprio_decoder_filename: str = "policy_proprio_decoder.onnx",
+    motion_ref_decoder_filename: str = "policy_motion_ref_decoder.onnx",
 ) -> None:
-    """将 ``SonicRobotMotionActorCritic`` 拆成两段 ONNX（命令编码 / 本体+控制解码）。
+    """将 ``SonicRobotMotionActorCritic`` 拆成 ONNX 子图（命令编码 / 可选 𝒟_r 重建 / 本体+控制解码）。
 
     见 ``_OnnxPolicyExporterSonic.export_segmented_onnx``。``normalizer`` 不写入子图，
     部署端须对完整观测先做与训练相同的归一化再切片。
@@ -537,6 +594,7 @@ def export_sonic_policy_onnx_segments(
         path,
         cmd_encoder_filename=cmd_encoder_filename,
         proprio_decoder_filename=proprio_decoder_filename,
+        motion_ref_decoder_filename=motion_ref_decoder_filename,
     )
 
 

@@ -328,6 +328,20 @@ class RslRlPpoAlgorithmCfg:
     """SONIC 任务空间辅助损失系数。>0 且策略实现 ``body_pos_auxiliary_loss`` 时，
     让 motion token 解码 ``motion_body_pos``，history encoder 解码 ``robot_body_pos``。"""
 
+    cycle_consistency_coef: float = 0.0
+    """L_cycle = ‖z − E(D(z))‖² + ‖g − D(E(D(z)))‖² 的系数。
+    >0 且策略实现 ``cycle_consistency_loss`` 时启用，强化 encoder/decoder 的可逆性。
+    建议起点 0.05~0.2（一般弱于 L_recon），过大易压缩 token 表达力。"""
+
+    codebook_entropy_coef: float = 0.0
+    """FSQ codebook 利用率熵正则系数。>0 且策略实现 ``codebook_entropy_loss`` 时启用，
+    通过对 pre-FSQ tanh(z) 做软分配并最大化 batch 边缘分布的归一化熵 ``H/log(L)``，
+    缓解某些 token 维度退化（始终落在少数离散级）。建议起点 0.01~0.05。"""
+
+    codebook_entropy_temperature: float | None = None
+    """``codebook_entropy_loss`` 软分配温度 τ；``None`` 时按 ``1/(L−1)²`` 自适应，
+    例如 L=8 → τ≈0.020、L=32 → τ≈0.001。"""
+
 
     rnd_cfg: RslRlRndCfg | None = None
     """The configuration for the Random Network Distillation (RND) module. Default is None,

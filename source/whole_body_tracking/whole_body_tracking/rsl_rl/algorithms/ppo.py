@@ -231,6 +231,9 @@ class PPO:
         actor_std_clamp_max: float | None = None,
         max_grad_norm_critic: float | None = None,
         body_pos_aux_coef: float = 0.0,
+        cycle_consistency_coef: float = 0.0,
+        codebook_entropy_coef: float = 0.0,
+        codebook_entropy_temperature: float | None = None,
     ):
         # device-related parameters
         print("======ppo device ",device)
@@ -318,11 +321,21 @@ class PPO:
         self.value_update_freq: int = value_update_freq
         self.motion_reconstruction_coef = motion_reconstruction_coef
         self.body_pos_aux_coef = body_pos_aux_coef
+        self.cycle_consistency_coef = cycle_consistency_coef
+        self.codebook_entropy_coef = codebook_entropy_coef
+        self.codebook_entropy_temperature = codebook_entropy_temperature
         print("cirtic update freq:", self.value_update_freq)
         if self.motion_reconstruction_coef > 0.0:
             print("motion_reconstruction_coef:", self.motion_reconstruction_coef)
         if self.body_pos_aux_coef > 0.0:
             print("body_pos_aux_coef:", self.body_pos_aux_coef)
+        if self.cycle_consistency_coef > 0.0:
+            print("cycle_consistency_coef:", self.cycle_consistency_coef)
+        if self.codebook_entropy_coef > 0.0:
+            print(
+                "codebook_entropy_coef:", self.codebook_entropy_coef,
+                "temperature:", self.codebook_entropy_temperature,
+            )
 
         self.gradient_penalty_coef_schedule = [0.001, 0.006, 500, 2000]
         self.counter = 0
@@ -368,7 +381,14 @@ class PPO:
         return None
 
     def init_storage(
-        self, training_type, num_envs, num_transitions_per_env, actor_obs_shape, critic_obs_shape, actions_shape
+        self,
+        training_type,
+        num_envs,
+        num_transitions_per_env,
+        actor_obs_shape,
+        critic_obs_shape,
+        actions_shape,
+        clean_command_shape=None,
     ):
         # create memory for RND as well :)
         if self.rnd:
@@ -384,10 +404,11 @@ class PPO:
             critic_obs_shape,
             actions_shape,
             rnd_state_shape,
+            clean_command_shape,
             self.device,
         )
 
-    def act(self, obs, critic_obs):
+    def act(self, obs, critic_obs, clean_command_obs=None):
         if self.policy.is_recurrent:
             self.transition.hidden_states = self.policy.get_hidden_states()
         # compute the actions and values
@@ -399,6 +420,10 @@ class PPO:
         # need to record obs and critic_obs before env.step()
         self.transition.observations = obs
         self.transition.privileged_observations = critic_obs
+        if clean_command_obs is not None:
+            self.transition.clean_command_observations = clean_command_obs.detach()
+        else:
+            self.transition.clean_command_observations = None
         return self.transition.actions
 
     def process_env_step(self, rewards, dones, infos, next_critic_obs=None):
@@ -456,11 +481,19 @@ class PPO:
         mean_moe_balance_loss = 0
         mean_motion_recon_loss = 0.0
         mean_body_pos_aux_loss = 0.0
+        mean_cycle_loss = 0.0
+        mean_codebook_entropy_loss = 0.0
         track_motion_recon = self.motion_reconstruction_coef > 0.0 and callable(
             getattr(self.policy, "motion_reconstruction_loss", None)
         )
         track_body_pos_aux = self.body_pos_aux_coef > 0.0 and callable(
             getattr(self.policy, "body_pos_auxiliary_loss", None)
+        )
+        track_cycle = self.cycle_consistency_coef > 0.0 and callable(
+            getattr(self.policy, "cycle_consistency_loss", None)
+        )
+        track_codebook_entropy = self.codebook_entropy_coef > 0.0 and callable(
+            getattr(self.policy, "codebook_entropy_loss", None)
         )
         # -- RND loss
         if self.rnd:
@@ -480,6 +513,7 @@ class PPO:
             generator = self.storage.mini_batch_generator(self.num_mini_batches, self.num_learning_epochs)
 
         _local_step = 0  # 当前 update() 内的 mini-batch 计数，用于计算 epoch/mb 坐标
+        _clean_cmd_update_debug = track_motion_recon or track_cycle
 
         # iterate over batches
         for (
@@ -496,6 +530,7 @@ class PPO:
             masks_batch,
             rnd_state_batch,
             next_critic_obs_batch,
+            clean_command_batch,
         ) in generator:
 
             # epoch/mini-batch 坐标（用于异常日志定位）
@@ -656,17 +691,39 @@ class PPO:
                 moe_balance_loss = self.policy.moe_layer.aux_loss
                 loss += moe_balance_loss
 
-            # SONIC-style motion reconstruction L_recon（复用 act/update_distribution 里已算的 z，避免同 mini-batch 二次过 encoder）
+            z_cached = getattr(self.policy, "_last_motion_token", None)
+
+            # SONIC-style motion reconstruction L_recon：E(g_noisy) → D(z) ≈ g_clean（去噪重建）
             motion_recon_loss = torch.tensor(0.0, device=self.device)
             if track_motion_recon:
-                z_cached = getattr(self.policy, "_last_motion_token", None)
-                motion_recon_loss = self.policy.motion_reconstruction_loss(obs_batch, motion_token=z_cached)
+                motion_recon_loss = self.policy.motion_reconstruction_loss(
+                    obs_batch, motion_token=z_cached, cmd_flat_clean=clean_command_batch
+                )
                 loss += self.motion_reconstruction_coef * motion_recon_loss
+                if _clean_cmd_update_debug and _epoch_idx == 0 and _mb_idx == 0:
+                    policy = self.policy
+                    if hasattr(policy, "_split_obs"):
+                        _, cmd_noisy = policy._split_obs(obs_batch)
+                        cmd_noisy = cmd_noisy.reshape(cmd_noisy.shape[0], -1)
+                        if clean_command_batch is not None:
+                            cmd_clean = clean_command_batch.reshape(clean_command_batch.shape[0], -1)
+                            diff = (cmd_noisy - cmd_clean).abs()
+                            print(
+                                "[clean_command][ppo_update] "
+                                f"clean_command_batch OK, shape={tuple(clean_command_batch.shape)} "
+                                f"|noisy-clean| mean={diff.mean().item():.6f} max={diff.max().item():.6f} "
+                                f"motion_recon_loss={motion_recon_loss.item():.6f}"
+                            )
+                        else:
+                            print(
+                                "[clean_command][ppo_update] WARNING: clean_command_batch is None; "
+                                f"L_recon falls back to noisy cmd, motion_recon_loss={motion_recon_loss.item():.6f}"
+                            )
+                    _clean_cmd_update_debug = False
 
             # 任务空间辅助损失：motion token 解码 motion_body_pos，history encoder 解码 robot_body_pos
             body_pos_aux_loss = torch.tensor(0.0, device=self.device)
             if track_body_pos_aux:
-                z_cached = getattr(self.policy, "_last_motion_token", None)
                 history_cached = getattr(self.policy, "_last_history_feature", None)
                 body_pos_aux_loss = self.policy.body_pos_auxiliary_loss(
                     obs_batch,
@@ -676,6 +733,23 @@ class PPO:
                     next_critic_observations=next_critic_obs_batch,
                 )
                 loss += self.body_pos_aux_coef * body_pos_aux_loss
+
+            # FSQ codebook 利用率熵正则：读 policy 在 act 路径 snapshot 的 pre-FSQ tanh(z)，
+            # 与后面 cycle 中的二次 encode 解耦，故先于 cycle 调用更直观（实际顺序无关）。
+            codebook_entropy_loss = torch.tensor(0.0, device=self.device)
+            if track_codebook_entropy:
+                codebook_entropy_loss = self.policy.codebook_entropy_loss(
+                    temperature=self.codebook_entropy_temperature
+                )
+                loss += self.codebook_entropy_coef * codebook_entropy_loss
+
+            # Cycle consistency：z = E(g_noisy) → ĝ = D(z) → ẑ = E(ĝ) → g̃ = D(ẑ)，监督目标 g_clean。
+            cycle_loss = torch.tensor(0.0, device=self.device)
+            if track_cycle:
+                cycle_loss = self.policy.cycle_consistency_loss(
+                    obs_batch, motion_token=z_cached, cmd_flat_clean=clean_command_batch
+                )
+                loss += self.cycle_consistency_coef * cycle_loss
 
             # Random Network Distillation loss
             if self.rnd:
@@ -702,6 +776,8 @@ class PPO:
                         "entropy           ": entropy_batch.mean().item(),
                         "gradient_penalty  ": gradient_penalty_loss.item(),
                         "motion_recon      ": motion_recon_loss.item() if track_motion_recon else 0.0,
+                        "cycle_consistency ": cycle_loss.item() if track_cycle else 0.0,
+                        "codebook_entropy  ": codebook_entropy_loss.item() if track_codebook_entropy else 0.0,
                         "moe_balance       ": moe_balance_loss.item(),
                         "total_loss        ": loss.item(),
                     }
@@ -848,6 +924,14 @@ class PPO:
                 mean_body_pos_aux_loss += float(
                     torch.nan_to_num(body_pos_aux_loss, nan=0.0, posinf=0.0, neginf=0.0).item()
                 )
+            if track_cycle:
+                mean_cycle_loss += float(
+                    torch.nan_to_num(cycle_loss, nan=0.0, posinf=0.0, neginf=0.0).item()
+                )
+            if track_codebook_entropy:
+                mean_codebook_entropy_loss += float(
+                    torch.nan_to_num(codebook_entropy_loss, nan=0.0, posinf=0.0, neginf=0.0).item()
+                )
             # -- RND loss
             if mean_rnd_loss is not None:
                 mean_rnd_loss += float(torch.nan_to_num(rnd_loss, nan=0.0, posinf=0.0, neginf=0.0).item())
@@ -872,6 +956,10 @@ class PPO:
             mean_motion_recon_loss /= num_updates
         if track_body_pos_aux:
             mean_body_pos_aux_loss /= num_updates
+        if track_cycle:
+            mean_cycle_loss /= num_updates
+        if track_codebook_entropy:
+            mean_codebook_entropy_loss /= num_updates
         # -- For RND
         if mean_rnd_loss is not None:
             mean_rnd_loss /= num_updates
@@ -891,6 +979,8 @@ class PPO:
             "moe_balance": mean_moe_balance_loss,
             "motion_reconstruction": mean_motion_recon_loss if track_motion_recon else 0.0,
             "body_pos_aux": mean_body_pos_aux_loss if track_body_pos_aux else 0.0,
+            "cycle_consistency": mean_cycle_loss if track_cycle else 0.0,
+            "codebook_entropy": mean_codebook_entropy_loss if track_codebook_entropy else 0.0,
         }
         if self.rnd:
             loss_dict["rnd"] = mean_rnd_loss

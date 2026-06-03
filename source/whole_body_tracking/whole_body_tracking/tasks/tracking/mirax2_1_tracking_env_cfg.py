@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import MISSING
 
 import isaaclab.sim as sim_utils
+import isaaclab.terrains as terrain_gen
 from isaaclab.assets import ArticulationCfg, AssetBaseCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.managers import CurriculumTermCfg as CurrTerm
@@ -38,6 +39,27 @@ VELOCITY_RANGE = {
 }
 
 
+MIRAX2_1_TERRAINS_CFG = terrain_gen.TerrainGeneratorCfg(
+    size=(8.0, 8.0),
+    border_width=20.0,
+    num_rows=10,
+    num_cols=20,
+    horizontal_scale=0.1,
+    vertical_scale=0.005,
+    slope_threshold=0.75,
+    use_cache=False,
+    sub_terrains={
+        "flat": terrain_gen.MeshPlaneTerrainCfg(proportion=0.5),
+        "random_rough": terrain_gen.HfRandomUniformTerrainCfg(
+            proportion=0.5,
+            noise_range=(-0.01, 0.02),
+            noise_step=0.005,
+            border_width=0.25,
+        ),
+    },
+)
+
+
 @configclass
 class MySceneCfg(InteractiveSceneCfg):
     """Configuration for the terrain scene with a legged robot."""
@@ -45,7 +67,9 @@ class MySceneCfg(InteractiveSceneCfg):
     # ground terrain
     terrain = TerrainImporterCfg(
         prim_path="/World/ground",
-        terrain_type="plane",
+        terrain_type="plane", # "generator",
+        # terrain_generator=MIRAX2_1_TERRAINS_CFG,
+        # max_init_terrain_level=5,
         collision_group=-1,
         physics_material=sim_utils.RigidBodyMaterialCfg(
             friction_combine_mode="multiply",
@@ -57,6 +81,7 @@ class MySceneCfg(InteractiveSceneCfg):
             mdl_path="{NVIDIA_NUCLEUS_DIR}/Materials/Base/Architecture/Shingles_01.mdl",
             project_uvw=True,
         ),
+        debug_vis=False,
     )
     # robots
     robot: ArticulationCfg = MISSING
@@ -127,17 +152,7 @@ class ObservationsCfg:
 
         command_obs = ObsTerm(
             func=mdp.motion_command_observations,
-            params={"command_name": "motion", "num_past": 0, "num_future": 9, "step": 1, 
-                    # "override_asset_cfg": SceneEntityCfg("robot", joint_names=[ ".*_shoulder_pitch_joint", 
-                    #                                                             ".*_shoulder_roll_joint", 
-                    #                                                             ".*_shoulder_yaw_joint", 
-                    #                                                             ".*_elbow_pitch_joint", 
-                    #                                                             ".*_elbow_yaw_joint", 
-                    #                                                             ".*_wist_roll_joint", 
-                    #                                                             "head_yaw_joint", 
-                    #                                                             "head_pitch_joint"]),
-                    # "override_step": 1,
-                    },
+            params={"command_name": "motion", "num_past": 0, "num_future": 9, "step": 1, "apply_noise": True},
             clip=(-50, 50)
         )
 
@@ -169,9 +184,24 @@ class ObservationsCfg:
             self.enable_corruption = True
             self.concatenate_terms = True
 
+    @configclass
+    class CleanCommandCfg(ObsGroup):
+        """与 policy 命令窗布局一致、但不加噪声；供 SONIC L_recon / L_cycle 作监督目标。"""
+
+        command_obs = ObsTerm(
+            func=mdp.motion_command_observations,
+            params={"command_name": "motion", "num_past": 0, "num_future": 9, "step": 1, "apply_noise": False},
+            clip=(-50, 50),
+        )
+
+        def __post_init__(self):
+            self.enable_corruption = False
+            self.concatenate_terms = True
+
     # observation groups
     policy: PolicyCfg = PolicyCfg()
     critic: PrivilegedCfg = PrivilegedCfg()
+    clean_command: CleanCommandCfg = CleanCommandCfg()
 
 
 @configclass
@@ -206,7 +236,7 @@ class EventCfg:
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
-            "mass_distribution_params": (0.95, 1.05),
+            "mass_distribution_params": (0.9, 1.1),
             "operation": "scale",
         },
     )
@@ -749,6 +779,8 @@ class TrackingEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.physics_material = self.scene.terrain.physics_material
         self.sim.physx.gpu_max_rigid_patch_count = 10 * 2**15
         self.sim.physx.gpu_collision_stack_size = 2**26
+        if self.scene.terrain.terrain_generator is not None:
+            self.scene.terrain.terrain_generator.curriculum = False
         # viewer settings
         self.viewer.eye = (1.5, 1.5, 1.5)
         # self.viewer.origin_type = "asset_root"

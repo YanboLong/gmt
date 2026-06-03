@@ -70,6 +70,25 @@ class OnPolicyRunner:
         else:
             num_privileged_obs = num_obs
 
+        self.clean_command_obs_type = None
+        if self.training_type == "rl" and "clean_command" in extras["observations"]:
+            self.clean_command_obs_type = "clean_command"
+            num_clean_command = extras["observations"]["clean_command"].shape[1]
+        else:
+            num_clean_command = None
+        self._clean_command_log_remaining = 5
+        if not self.is_distributed or self.gpu_global_rank == 0:
+            if self.clean_command_obs_type is not None:
+                print(
+                    f"[clean_command] enabled: obs_group={self.clean_command_obs_type!r}, "
+                    f"dim={num_clean_command}"
+                )
+            else:
+                print(
+                    "[clean_command] NOT found in extras['observations']; "
+                    "L_recon/L_cycle will fall back to noisy policy cmd"
+                )
+
         # evaluate the policy class
         policy_class = eval(self.policy_cfg.pop("class_name"))
         policy: ActorCritic | ActorCriticRecurrent | StudentTeacher | StudentTeacherRecurrent = policy_class(
@@ -132,6 +151,7 @@ class OnPolicyRunner:
             [num_obs],
             [num_privileged_obs],
             [self.env.num_actions],
+            [num_clean_command] if num_clean_command is not None else None,
         )
 
         # Decide whether to disable logging
@@ -177,6 +197,29 @@ class OnPolicyRunner:
                 f"[Runner] 加载 obs normalizer 失败（请确认当前 env 观测维数与预训练一致）: {e}"
             )
 
+    def _maybe_log_clean_command_diff(
+        self, obs: torch.Tensor, clean_cmd: torch.Tensor | None, tag: str
+    ) -> None:
+        """前若干步打印 policy 带噪 cmd 与 clean_command 的差异，确认去噪监督链路。"""
+        if self.disable_logs or clean_cmd is None or self.clean_command_obs_type is None:
+            return
+        if self._clean_command_log_remaining <= 0:
+            return
+        policy = self.alg.policy
+        if hasattr(policy, "proprio_history_dim") and hasattr(policy, "cmd_window_flat_dim"):
+            idx = policy.proprio_history_dim
+            cmd_dim = policy.cmd_window_flat_dim
+            policy_cmd = obs[:, idx : idx + cmd_dim]
+        else:
+            policy_cmd = obs[:, -clean_cmd.shape[-1] :]
+        diff = (policy_cmd - clean_cmd).abs()
+        print(
+            f"[clean_command][{tag}] "
+            f"policy_cmd={tuple(policy_cmd.shape)} clean={tuple(clean_cmd.shape)} "
+            f"|diff| mean={diff.mean().item():.6f} max={diff.max().item():.6f}"
+        )
+        self._clean_command_log_remaining -= 1
+
     def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False):  # noqa: C901
         # initialize writer
         if self.log_dir is not None and self.writer is None and not self.disable_logs:
@@ -215,10 +258,14 @@ class OnPolicyRunner:
         obs, extras = self.env.get_observations()
         privileged_obs = extras["observations"].get(self.privileged_obs_type, obs)
         obs, privileged_obs = obs.to(self.device), privileged_obs.to(self.device)
+        clean_cmd = None
+        if self.clean_command_obs_type is not None:
+            clean_cmd = extras["observations"][self.clean_command_obs_type].to(self.device)
         obs = torch.nan_to_num(obs, nan=0.0, posinf=50.0, neginf=-50.0).clamp(-50.0, 50.0)
         privileged_obs = torch.nan_to_num(
             privileged_obs, nan=0.0, posinf=50.0, neginf=-50.0
         ).clamp(-50.0, 50.0)
+        self._maybe_log_clean_command_diff(obs, clean_cmd, "learn_start")
         self.train_mode()  # switch to train mode (for dropout for example)
 
         # Book keeping
@@ -251,7 +298,7 @@ class OnPolicyRunner:
             with torch.inference_mode():
                 for _ in range(self.num_steps_per_env):
                     # Sample actions
-                    actions = self.alg.act(obs, privileged_obs)
+                    actions = self.alg.act(obs, privileged_obs, clean_cmd)
                     # Step the environment
                     obs, rewards, dones, infos = self.env.step(actions.to(self.env.device))
                     # Move to device
@@ -269,6 +316,10 @@ class OnPolicyRunner:
                         ).clamp(-50.0, 50.0)
                     else:
                         next_privileged_obs = obs
+
+                    if self.clean_command_obs_type is not None:
+                        clean_cmd = infos["observations"][self.clean_command_obs_type].to(self.device)
+                        self._maybe_log_clean_command_diff(obs, clean_cmd, f"iter{it}_rollout")
 
                     # AMP 风格奖励：基类 PPO 返回 None 不影响；AMPPPO 会算 amp 奖励并把
                     # 当前帧 policy AMP 观测写入 replay buffer
