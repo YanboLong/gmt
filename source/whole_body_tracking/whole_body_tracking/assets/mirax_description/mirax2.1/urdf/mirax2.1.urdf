@@ -1304,13 +1304,13 @@
         iyz="0.00000842"
         izz="0.00076828" />
     </inertial>
-    <!-- <visual>
+    <visual>
       <origin
         xyz="0 0 0"
         rpy="0 0 0" />
       <geometry>
         <mesh
-          filename="../meshes/left_wist_roll_link.STL" />
+          filename="../meshes/left_wist_roll_link_ball.STL" />
       </geometry>
       <material
         name="">
@@ -1324,17 +1324,17 @@
         rpy="0 0 0" />
       <geometry>
         <mesh
-          filename="../meshes/left_wist_roll_link.STL" />
+          filename="../meshes/left_wist_roll_link_ball.STL" />
       </geometry>
-    </collision> -->
-    <collision>
+    </collision>
+    <!-- <collision>
       <origin
         xyz="-0.03 0 -0.085"
         rpy="0 0 0" />
       <geometry>
         <cylinder radius="0.035" length="0.10" />
       </geometry>
-    </collision>
+    </collision> -->
   </link>
   <joint
     name="left_wist_roll_joint"
@@ -1733,13 +1733,13 @@
         iyz="0.00001095"
         izz="0.00076869" />
     </inertial>
-    <!-- <visual>
+    <visual>
       <origin
         xyz="0 0 0"
         rpy="0 0 0" />
       <geometry>
         <mesh
-          filename="../meshes/right_wist_roll_link.STL" />
+          filename="../meshes/right_wist_roll_link_ball.STL" />
       </geometry>
       <material
         name="">
@@ -1753,17 +1753,17 @@
         rpy="0 0 0" />
       <geometry>
         <mesh
-          filename="../meshes/right_wist_roll_link.STL" />
+          filename="../meshes/right_wist_roll_link_ball.STL" />
       </geometry>
-    </collision> -->
-    <collision>
+    </collision>
+    <!-- <collision>
       <origin
         xyz="-0.03 0 -0.085"
         rpy="0 0 0" />
       <geometry>
         <cylinder radius="0.035" length="0.10" />
       </geometry>
-    </collision>
+    </collision> -->
   </link>
   <joint
     name="right_wist_roll_joint"
