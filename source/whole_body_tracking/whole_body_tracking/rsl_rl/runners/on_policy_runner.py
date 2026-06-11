@@ -115,11 +115,16 @@ class OnPolicyRunner:
 
         # PPO 不接受 symmetry_cfg；Isaac 默认算法 cfg 可能不含该键
         self.alg_cfg.pop("symmetry_cfg", None)
-        # initialize algorithm
-        alg_class = eval(self.alg_cfg.pop("class_name"))
-        self.alg: PPO | Distillation = alg_class(
-            policy, device=self.device, **self.alg_cfg, multi_gpu_cfg=self.multi_gpu_cfg
-        )
+        # amp_cfg 仅 AMPPPO 使用；WbtRslRlPpoAlgorithmCfg 默认带 amp_cfg=None，不能直接传给 PPO
+        amp_cfg = self.alg_cfg.pop("amp_cfg", None)
+        alg_class_name = self.alg_cfg.pop("class_name")
+        alg_class = eval(alg_class_name)
+        alg_kwargs = {**self.alg_cfg, "multi_gpu_cfg": self.multi_gpu_cfg}
+        if alg_class_name == "AMPPPO":
+            if amp_cfg is not None and hasattr(amp_cfg, "to_dict"):
+                amp_cfg = amp_cfg.to_dict()
+            alg_kwargs["amp_cfg"] = amp_cfg
+        self.alg: PPO | Distillation = alg_class(policy, device=self.device, **alg_kwargs)
         # 给算法注入 env 引用（AMPPPO 用于构造判别器和 expert buffer；PPO 基类无操作）
         if hasattr(self.alg, "bind_env"):
             self.alg.bind_env(env)

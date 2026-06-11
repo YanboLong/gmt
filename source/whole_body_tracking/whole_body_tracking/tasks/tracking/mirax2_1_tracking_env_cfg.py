@@ -342,14 +342,14 @@ class EventCfg:
             "operation": "add",
         },
     )
-    hand_com = EventTerm(
-        func=mdp.randomize_rigid_body_com,
-        mode="startup",
-        params={
-            "asset_cfg": SceneEntityCfg("robot", body_names=["left_wist_roll_link","right_wist_roll_link"]),
-            "com_range": {"x": (-0.15, 0.15), "y": (-0.15, 0.15), "z": (0.15, -0.15)},
-        },
-    )
+    # hand_com = EventTerm(
+    #     func=mdp.randomize_rigid_body_com,
+    #     mode="startup",
+    #     params={
+    #         "asset_cfg": SceneEntityCfg("robot", body_names=["left_wist_roll_link","right_wist_roll_link"]),
+    #         "com_range": {"x": (-0.15, 0.15), "y": (-0.15, 0.15), "z": (0.15, -0.15)},
+    #     },
+    # )
 
 
 @configclass
@@ -395,14 +395,14 @@ class RewardsCfg:
 
     motion_body_lin_vel = RewTerm(
         func=mdp.motion_global_body_linear_velocity_error_exp,
-        weight=1.0,
-        params={"command_name": "motion", "std": 1.0},
+        weight=1.5,
+        params={"command_name": "motion", "std": 0.5},
     )
     
     motion_body_ang_vel = RewTerm(
         func=mdp.motion_global_body_angular_velocity_error_exp,
-        weight=1.0,
-        params={"command_name": "motion", "std": 3.14},
+        weight=1.5,
+        params={"command_name": "motion", "std": 1.57},
     )
 
     motion_joint_pos = RewTerm(
@@ -434,13 +434,13 @@ class RewardsCfg:
     #     params={"command_name": "motion"},
     # )
 
-    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1.0e-1)
+    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-5.0e-2)
 
-    action_high_freq_l2 = RewTerm(
-        func=mdp.action_high_freq_l2,
-        weight=-5.0e-2,
-        params={"cutoff_hz": 5.0},
-    )
+    # action_high_freq_l2 = RewTerm(
+    #     func=mdp.action_high_freq_l2,
+    #     weight=-5.0e-2,
+    #     params={"cutoff_hz": 5.0},
+    # )
 
     # applied_torque_limits = RewTerm(func=mdp.applied_torque_limits, weight=-1e-1)
 
@@ -477,33 +477,33 @@ class RewardsCfg:
     #     },
     # )
 
-    contact_forces = RewTerm(
-        func=mdp.contact_forces,
-        weight=-0.005,
-        params={
-            "sensor_cfg": SceneEntityCfg(
-                "contact_forces",
-                body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
-            ),
-            "threshold": 300,
-        },
-    )
+    # contact_forces = RewTerm(
+    #     func=mdp.contact_forces,
+    #     weight=-0.005,
+    #     params={
+    #         "sensor_cfg": SceneEntityCfg(
+    #             "contact_forces",
+    #             body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
+    #         ),
+    #         "threshold": 300,
+    #     },
+    # )
 
-    foot_sliding_penalty = RewTerm(
-        func=mdp.foot_sliding_penalty,
-        weight=-1,
-        params={
-            "asset_cfg": SceneEntityCfg("robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"]),
-            "sensor_cfg": SceneEntityCfg(
-                "contact_forces",
-                body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
-            ),
-            "contact_threshold": 5.0,
-            "command_name": "motion",
-            # 仅当参考 motion 中 ankle_roll_link 世界系水平线速度 ||v_xy|| < 阈值 (m/s) 时才惩罚该脚滑动
-            "motion_ref_link_lin_vel_xy_threshold": 0.2,
-        },
-    )
+    # foot_sliding_penalty = RewTerm(
+    #     func=mdp.foot_sliding_penalty,
+    #     weight=-1,
+    #     params={
+    #         "asset_cfg": SceneEntityCfg("robot", body_names=["left_ankle_roll_link", "right_ankle_roll_link"]),
+    #         "sensor_cfg": SceneEntityCfg(
+    #             "contact_forces",
+    #             body_names=["left_ankle_roll_link", "right_ankle_roll_link"],
+    #         ),
+    #         "contact_threshold": 5.0,
+    #         "command_name": "motion",
+    #         # 仅当参考 motion 中 ankle_roll_link 世界系水平线速度 ||v_xy|| < 阈值 (m/s) 时才惩罚该脚滑动
+    #         "motion_ref_link_lin_vel_xy_threshold": 0.2,
+    #     },
+    # )
 
 
 @configclass
@@ -669,8 +669,8 @@ class CurriculumCfg:
             "command_name": "motion",
             "error_type": "body_lin_vel",
             "k": 1.5,
-            "std_min": 0.3,
-            "std_max": 1.0,
+            "std_min": 0.1,
+            "std_max": 0.5,
             "ema_alpha": 0.01,
             "warmup_steps": 4000,
             "update_every": 100,
@@ -684,8 +684,8 @@ class CurriculumCfg:
             "command_name": "motion",
             "error_type": "body_ang_vel",
             "k": 1.5,
-            "std_min": 1.0,
-            "std_max": 3.14,
+            "std_min": 0.5,
+            "std_max": 1.57,
             "ema_alpha": 0.01,
             "warmup_steps": 4000,
             "update_every": 100,
@@ -710,7 +710,7 @@ class CurriculumCfg:
         func=mdp.push_velocity_curriculum,
         params={
             "term_name": "push_robot",
-            "initial_velocity_mult": 0.5,
+            "initial_velocity_mult": 0.2,
             "final_velocity_mult": 1.2,
             "warmup_steps": 120000, # 5000 policy iterations
             "ramp_steps": 480000,   # 20000 policy iterations
@@ -719,31 +719,31 @@ class CurriculumCfg:
         },
     )
 
-    action_rate_l2_weight = CurrTerm(
-        func=mdp.reward_weight_curriculum,
-        params={
-            "term_name": "action_rate_l2",
-            "initial_weight": -1.0e-1,
-            "final_weight": -2.0e-1,
-            "warmup_steps": 240000, # 10000 policy iterations
-            "ramp_steps": 720000,   # 30000 policy iterations
-            "schedule": "linear",
-            "update_every": 1000,
-        },
-    )
+    # action_rate_l2_weight = CurrTerm(
+    #     func=mdp.reward_weight_curriculum,
+    #     params={
+    #         "term_name": "action_rate_l2",
+    #         "initial_weight": -1.0e-1,
+    #         "final_weight": -2.0e-1,
+    #         "warmup_steps": 240000, # 10000 policy iterations
+    #         "ramp_steps": 720000,   # 30000 policy iterations
+    #         "schedule": "linear",
+    #         "update_every": 1000,
+    #     },
+    # )
 
-    action_high_freq_l2_weight = CurrTerm(
-        func=mdp.reward_weight_curriculum,
-        params={
-            "term_name": "action_high_freq_l2",
-            "initial_weight": -5.0e-2,
-            "final_weight": -2.0e-1,
-            "warmup_steps": 240000, # 10000 policy iterations
-            "ramp_steps": 720000,   # 30000 policy iterations
-            "schedule": "linear",
-            "update_every": 1000,
-        },
-    )
+    # action_high_freq_l2_weight = CurrTerm(
+    #     func=mdp.reward_weight_curriculum,
+    #     params={
+    #         "term_name": "action_high_freq_l2",
+    #         "initial_weight": -5.0e-2,
+    #         "final_weight": -2.0e-1,
+    #         "warmup_steps": 240000, # 10000 policy iterations
+    #         "ramp_steps": 720000,   # 30000 policy iterations
+    #         "schedule": "linear",
+    #         "update_every": 1000,
+    #     },
+    # )
 
 
 ##

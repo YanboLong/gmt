@@ -108,11 +108,11 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         history_cnn_stride_size=[1, 2],
     )
     algorithm = WbtRslRlPpoAlgorithmCfg(
-        motion_reconstruction_coef=0.5,
-        body_pos_aux_coef=0.5,
+        motion_reconstruction_coef=1.0,
+        body_pos_aux_coef=0,
         # L_cycle 与 FSQ codebook 熵正则；默认 0 不改变现有训练，
         # 建议起点：cycle_consistency_coef=0.1, codebook_entropy_coef=0.02
-        cycle_consistency_coef=0.1,
+        cycle_consistency_coef=0.5,
         codebook_entropy_coef=0.02,
         # codebook_entropy_temperature=None,  # None → 自适应 1/(L-1)²
         **_SONIC_TABLE4_ALGORITHM,

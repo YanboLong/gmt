@@ -15,6 +15,7 @@ INSTALL_REQUIRES = [
     "psutil",
     "onnxscript",
     "wandb>=0.19",
+    "vector-quantize-pytorch",
 ]
 
 # Installation operation

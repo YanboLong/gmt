@@ -82,14 +82,14 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint": 14.0,
             },
             stiffness={
-                ".*_hip_pitch_joint": 150,  # I_eff≈0.984, wn≈11.9, zeta≈0.77
-                ".*_hip_roll_joint": 150,   # I_eff≈1.024, wn≈11.7, zeta≈0.75
-                ".*_knee_joint": 160,       # I_eff≈0.174, wn≈29.4, zeta≈0.80
+                ".*_hip_pitch_joint": 90,  # I_eff≈0.984, wn≈11.9, zeta≈0.77
+                ".*_hip_roll_joint": 90,   # I_eff≈1.024, wn≈11.7, zeta≈0.75
+                ".*_knee_joint": 90,       # I_eff≈0.174, wn≈29.4, zeta≈0.80
             },
             damping={
-                ".*_hip_pitch_joint": 14.0,
-                ".*_hip_roll_joint": 14.0,
-                ".*_knee_joint": 12.0,
+                ".*_hip_pitch_joint": 4.5,
+                ".*_hip_roll_joint": 4.5,
+                ".*_knee_joint": 4.5,
             },
             armature=0.0638,
             min_delay_sec=0.001,
@@ -107,7 +107,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             effort_limit_sim=60.0,
             velocity_limit_sim=13.4,
             stiffness=50,
-            damping=4.2,
+            damping=2.5,
             armature=0.0577,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
@@ -130,7 +130,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             effort_limit_sim=40.0,
             velocity_limit_sim=12.0,
             stiffness=30,
-            damping=3,
+            damping=1,
             armature=0.1434,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
@@ -143,7 +143,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             effort_limit_sim=40.0,
             velocity_limit_sim=12.0,
             stiffness=30,
-            damping=3,
+            damping=1,
             armature=0.0522,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
@@ -159,7 +159,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             effort_limit_sim=60.0,
             velocity_limit_sim=13.4,
             stiffness=60,
-            damping=6.0,
+            damping=3.0,
             armature=0.0577,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
@@ -181,7 +181,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             effort_limit_sim=40.0,
             velocity_limit_sim=12.0,
             stiffness=60,
-            damping=6.0,
+            damping=3.0,
             armature=0.113,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
@@ -194,7 +194,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             effort_limit_sim=40.0,
             velocity_limit_sim=12.0,
             stiffness=60,
-            damping=6.0,
+            damping=3.0,
             armature=0.307,
             min_delay_sec=0.001,
             max_delay_sec=0.005,
@@ -224,12 +224,12 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 ".*_wist_roll_joint": 14.25,        # I_eff≈0.026, wn≈23.3, zeta≈0.96
             },
             damping={
-                ".*_shoulder_pitch_joint": 6.0,
-                ".*_shoulder_roll_joint": 6.5,
-                ".*_shoulder_yaw_joint": 1.6,
-                ".*_elbow_pitch_joint": 2.0,
-                ".*_elbow_yaw_joint": 1.25,
-                ".*_wist_roll_joint": 1.2,
+                ".*_shoulder_pitch_joint": 2.0,
+                ".*_shoulder_roll_joint": 2.5,
+                ".*_shoulder_yaw_joint": 1.0,
+                ".*_elbow_pitch_joint": 1.0,
+                ".*_elbow_yaw_joint": 1.0,
+                ".*_wist_roll_joint": 1.0,
             },
             armature=0.0233,
             min_delay_sec=0.001,
