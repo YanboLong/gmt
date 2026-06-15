@@ -412,6 +412,10 @@ class MotionCommand(CommandTerm):
         return self._cached_joint_pos
 
     @property
+    def joint_pos_rel(self) -> torch.Tensor:
+        return self.joint_pos - self.robot_joint_default_pos
+
+    @property
     def joint_vel(self) -> torch.Tensor:
         return self._cached_joint_vel
 

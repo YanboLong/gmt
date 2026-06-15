@@ -458,3 +458,35 @@ def motion_command_observations_critic(
     command = torch.cat([joint_pos, joint_vel, anchor_pos_b, anchor_ori_b], dim=-1)
 
     return command.reshape(env.num_envs, -1)
+
+def mimic_observations(env: ManagerBasedEnv, command_name: str = "motion", apply_noise: bool = False) -> torch.Tensor:
+
+    command: MotionCommand = env.command_manager.get_term(command_name)
+
+    base_projected_gravity = projected_gravity(env)
+    if apply_noise:
+        base_projected_gravity = base_projected_gravity + torch.empty_like(base_projected_gravity).uniform_(-0.05, 0.05)
+
+    base_ang = mdp.base_ang_vel(env)
+    if apply_noise:
+        base_ang = base_ang + torch.empty_like(base_ang).uniform_(-0.2, 0.2)
+    
+    joint_pos = mdp.joint_pos(env)
+    if apply_noise:
+        joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
+    
+    joint_vel = mdp.joint_vel(env)
+    if apply_noise:
+        joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
+    
+    last_act = mdp.last_action(env)
+
+    command_joint_pos = command.joint_pos
+    command_joint_vel = command.joint_vel
+    command_anchor_ori_b = motion_anchor_ori_b(env, command_name)
+
+    if apply_noise:
+        command_anchor_ori_b = command_anchor_ori_b + torch.empty_like(command_anchor_ori_b).uniform_(-0.05, 0.05)
+    
+    return torch.cat([joint_pos, joint_vel, base_projected_gravity, base_ang, last_act, 
+                      command_joint_pos, command_joint_vel, command_anchor_ori_b], dim=-1).reshape(env.num_envs, -1)

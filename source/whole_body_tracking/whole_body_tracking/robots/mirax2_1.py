@@ -2,7 +2,7 @@ import isaaclab.sim as sim_utils
 from isaaclab.actuators import ImplicitActuatorCfg
 from isaaclab.assets.articulation import ArticulationCfg
 
-from whole_body_tracking.robots.actuator import DelayedImplicitActuatorCfg, SmoothIdealPDActuatorCfg
+from whole_body_tracking.robots.actuator import ImplicitActuator
 from whole_body_tracking.assets import ASSET_DIR
 
 
@@ -61,7 +61,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
         # PD 参数基于 URDF 下游等效惯量 I_eff (含 armature=0.03) 反推：
         #   kp = I_eff * wn**2,  kd = 2 * zeta * sqrt(kp * I_eff)
         # 目标 zeta ≈ 0.78~0.85（略欠临界以保留接触柔顺），wn 按惯量分档 10~33 rad/s。
-        "hips_knees": SmoothIdealPDActuatorCfg(
+        "hips_knees": ImplicitActuatorCfg(
             # 电机参数: rotor_inertia=197 kg·mm², 减速比 N=18
             #   -> armature = 1.97e-4 * 18**2 = 0.0638 kg·m² (输出端)
             #   peak torque=130 Nm (原 140 超限, 下调到 100 留 23% 余量)
@@ -77,9 +77,9 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint": 120.0,
             },
             velocity_limit_sim={
-                ".*_hip_pitch_joint": 14.0,
-                ".*_hip_roll_joint": 14.0,
-                ".*_knee_joint": 14.0,
+                ".*_hip_pitch_joint": 20.0,
+                ".*_hip_roll_joint": 20.0,
+                ".*_knee_joint": 20.0,
             },
             stiffness={
                 ".*_hip_pitch_joint": 90,  # I_eff≈0.984, wn≈11.9, zeta≈0.77
@@ -92,12 +92,8 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint": 4.5,
             },
             armature=0.0638,
-            min_delay_sec=0.001,
-            max_delay_sec=0.005,
-            control_period=0.005,
-            noise_range=(-0.01, 0.01),
         ),
-        "hip_yaw": SmoothIdealPDActuatorCfg(
+        "hip_yaw": ImplicitActuatorCfg(
             # 电机参数 (与 waist_yaw 同款): rotor_inertia=63 kg·mm², N=30.25
             #   -> armature = 6.3e-5 * 30.25**2 = 0.0577 kg·m² (输出端)
             #   peak torque=70 Nm (原 80 超限, 下调到 60 留 14% 余量)
@@ -105,14 +101,10 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             # I_eff≈0.138, wn≈19.0, zeta≈0.80
             joint_names_expr=[".*_hip_yaw_joint"],
             effort_limit_sim=60.0,
-            velocity_limit_sim=13.4,
+            velocity_limit_sim=32,
             stiffness=50,
             damping=2.5,
             armature=0.0577,
-            min_delay_sec=0.001,
-            max_delay_sec=0.005,
-            control_period=0.005,
-            noise_range=(-0.01, 0.01),
         ),
         # 注意: 真机踝关节为两电机并联闭链机构 (见 mjcf/*_ankle_parallel_kinematics.xml
         # 与部署端 Controllers/close_chain_mapping.cpp::makeMirax21AnkleParallelParams)。
@@ -124,47 +116,35 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
         #   -> M_joint = diag(0.1434, 0.0522)  (耦合项 ~8e-5, 忽略)
         # 单台电机规格: rotor=25 kg·mm², N=36 -> 输出端 arm=0.0324
         #   peak torque=75 Nm, peak speed ≈ 12.25 rad/s
-        "ankle_pitch": SmoothIdealPDActuatorCfg(
+        "ankle_pitch": ImplicitActuatorCfg(
             # I_eff ≈ 0.008 + 0.1434 = 0.151, wn≈13.7, zeta≈0.85
             joint_names_expr=[".*_ankle_pitch_joint"],
             effort_limit_sim=40.0,
-            velocity_limit_sim=12.0,
+            velocity_limit_sim=37.0,
             stiffness=30,
             damping=1,
             armature=0.1434,
-            min_delay_sec=0.001,
-            max_delay_sec=0.005,
-            control_period=0.005,
-            noise_range=(-0.02, 0.02),
         ),
-        "ankle_roll": SmoothIdealPDActuatorCfg(
+        "ankle_roll": ImplicitActuatorCfg(
             # I_eff ≈ 0.002 + 0.0522 = 0.054, wn≈22.9, zeta≈0.85
             joint_names_expr=[".*_ankle_roll_joint"],
             effort_limit_sim=40.0,
-            velocity_limit_sim=12.0,
+            velocity_limit_sim=37.0,
             stiffness=30,
             damping=1,
             armature=0.0522,
-            min_delay_sec=0.001,
-            max_delay_sec=0.005,
-            control_period=0.005,
-            noise_range=(-0.02, 0.02),
         ),
-        "waist_yaw": SmoothIdealPDActuatorCfg(
+        "waist_yaw": ImplicitActuatorCfg(
             # 电机参数 (与 hip_yaw 同款): rotor_inertia=63 kg·mm², N=30.25
             #   -> armature = 0.0577 kg·m² (输出端)
             #   peak torque=70 Nm (原 80 超限, 下调到 60), peak speed ≈ 13.4 rad/s
             # I_eff≈0.518, wn≈10.8, zeta≈0.80
             joint_names_expr=["waist_yaw_joint"],
             effort_limit_sim=60.0,
-            velocity_limit_sim=13.4,
+            velocity_limit_sim=32.4,
             stiffness=60,
             damping=3.0,
             armature=0.0577,
-            min_delay_sec=0.001,
-            max_delay_sec=0.005,
-            control_period=0.005,
-            noise_range=(-0.02, 0.02),
         ),
         # 注意: 真机 waist_roll + torso_pitch 为两电机并联闭链机构 (见
         # mjcf/waist_parallel_kinematics.xml 与 close_chain_mapping.cpp::
@@ -175,33 +155,25 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
         #   -> M_joint = diag(0.3066, 0.1130)  (耦合 ~0, 完美解耦)
         # 单台电机 (与 ankle 同款): rotor=25 kg·mm², N=36 -> 输出端 arm=0.0324
         #   peak torque=75 Nm, peak speed ≈ 12.25 rad/s
-        "waist_roll": SmoothIdealPDActuatorCfg(
+        "waist_roll": ImplicitActuatorCfg(
             # I_eff ≈ 0.50 + 0.113 = 0.613, wn≈9.9, zeta≈0.80
             joint_names_expr=["waist_roll_joint"],
             effort_limit_sim=40.0,
-            velocity_limit_sim=12.0,
+            velocity_limit_sim=37.0,
             stiffness=60,
             damping=3.0,
             armature=0.113,
-            min_delay_sec=0.001,
-            max_delay_sec=0.005,
-            control_period=0.005,
-            noise_range=(-0.02, 0.02),
         ),
-        "torso_pitch": SmoothIdealPDActuatorCfg(
+        "torso_pitch": ImplicitActuatorCfg(
             # I_eff ≈ 0.50 + 0.307 = 0.807, wn≈8.6, zeta≈0.80
             joint_names_expr=["torso_pitch_joint"],
             effort_limit_sim=40.0,
-            velocity_limit_sim=12.0,
+            velocity_limit_sim=37.0,
             stiffness=60,
             damping=3.0,
             armature=0.307,
-            min_delay_sec=0.001,
-            max_delay_sec=0.005,
-            control_period=0.005,
-            noise_range=(-0.02, 0.02),
         ),
-        "arms": SmoothIdealPDActuatorCfg(
+        "arms": ImplicitActuatorCfg(
             # 电机参数: rotor_inertia=18 kg·mm², 减速比 N=36
             #   -> armature = 1.8e-5 * 36**2 = 0.0233 kg·m² (输出端)
             #   peak torque = 36 Nm, peak speed = 89 RPM ≈ 9.3 rad/s
@@ -214,7 +186,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 ".*_wist_roll_joint",
             ],
             effort_limit_sim=25.0,
-            velocity_limit_sim=9.3,
+            velocity_limit_sim=37,
             stiffness={
                 ".*_shoulder_pitch_joint": 40,      # I_eff≈0.363, wn≈10.5, zeta≈0.79
                 ".*_shoulder_roll_joint": 40,       # I_eff≈0.423, wn≈9.7,  zeta≈0.79
@@ -225,19 +197,15 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             },
             damping={
                 ".*_shoulder_pitch_joint": 2.0,
-                ".*_shoulder_roll_joint": 2.5,
+                ".*_shoulder_roll_joint": 2.0,
                 ".*_shoulder_yaw_joint": 1.0,
                 ".*_elbow_pitch_joint": 1.0,
                 ".*_elbow_yaw_joint": 1.0,
                 ".*_wist_roll_joint": 1.0,
             },
             armature=0.0233,
-            min_delay_sec=0.001,
-            max_delay_sec=0.005,
-            control_period=0.005,
-            noise_range=(-0.01, 0.01),
         ),
-        "head": SmoothIdealPDActuatorCfg(
+        "head": ImplicitActuatorCfg(
             # 同手臂同款电机: armature=0.0233, peak speed ≈ 9.3 rad/s
             # I_eff≈0.027, wn≈22.8, zeta≈0.87
             joint_names_expr=[
@@ -245,14 +213,10 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 "head_pitch_joint",
             ],
             effort_limit_sim=25,
-            velocity_limit_sim=9.3,
+            velocity_limit_sim=37,
             stiffness=14.25,
             damping=1.1,
             armature=0.0233,
-            min_delay_sec=0.001,
-            max_delay_sec=0.005,
-            control_period=0.005,
-            noise_range=(-0.01, 0.01),
         ),
     },
 )
