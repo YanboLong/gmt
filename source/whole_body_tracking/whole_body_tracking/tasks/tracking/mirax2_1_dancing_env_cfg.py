@@ -354,12 +354,12 @@ class RewardsCfg:
 
     motion_global_anchor_pos = RewTerm(
         func=mdp.motion_global_anchor_position_error_exp,
-        weight=1.5,
+        weight=0.5,
         params={"command_name": "motion", "std": 0.3},
     )
     motion_global_anchor_ori = RewTerm(
         func=mdp.motion_global_anchor_orientation_error_exp,
-        weight=1.5,
+        weight=0.5,
         params={"command_name": "motion", "std": 0.4},
     )
 
@@ -378,17 +378,56 @@ class RewardsCfg:
 
     motion_body_lin_vel = RewTerm(
         func=mdp.motion_global_body_linear_velocity_error_exp,
-        weight=1.5,
+        weight=1.0,
         params={"command_name": "motion", "std": 0.5},
     )
     
     motion_body_ang_vel = RewTerm(
         func=mdp.motion_global_body_angular_velocity_error_exp,
-        weight=1.5,
+        weight=1.0,
         params={"command_name": "motion", "std": 1.57},
     )
 
-    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-5.0e-2)
+    tracking_vr_5point_local = RewTerm(
+        func=mdp.tracking_local_vr_5point_error,
+        weight=2.0,
+        params={
+            "command_name": "motion",
+            "std": 0.1,
+            "body_names": [
+                "head_pitch_link",
+                "left_wist_roll_link",
+                "right_wist_roll_link",
+                "left_ankle_roll_link",
+                "right_ankle_roll_link",
+            ],
+            "body_offsets": [
+                [0.0, 0.0, 0.0],
+                [0.0, -0.0, -0.18],
+                [0.0, 0.0, -0.18],
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+            ],
+        },
+    )
+
+    anti_shake_ang_vel = RewTerm(
+        func=mdp.anti_shake_ang_vel_l2,
+        weight=-5e-3,
+        params={
+            "command_name": "motion",
+            "threshold": 1.5,
+            "body_names": ["left_wist_roll_link", "right_wist_roll_link", "head_pitch_link"],
+        },
+    )
+
+    feet_acc = RewTerm(
+        func=mdp.joint_acc_l2,
+        weight=-2.5e-6,
+        params={"asset_cfg": SceneEntityCfg("robot", joint_names=[".*ankle.*"])},
+    )
+
+    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1.0e-1)
 
     joint_limit = RewTerm(
         func=mdp.joint_pos_limits,

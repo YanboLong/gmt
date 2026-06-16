@@ -281,6 +281,11 @@ class PPO:
         critic_param_ids = set()
         if hasattr(self.policy, "critic"):
             critic_param_ids = set(id(p) for p in self.policy.critic.parameters())
+        elif hasattr(self.policy, "shared_trunk"):
+            critic_param_ids = set(id(p) for p in self.policy.shared_trunk.parameters())
+            if hasattr(self.policy, "critic_heads"):
+                for head in self.policy.critic_heads:
+                    critic_param_ids.update(id(p) for p in head.parameters())
         elif hasattr(self.policy, "critic_heads"):
             for head in self.policy.critic_heads:
                 critic_param_ids.update(id(p) for p in head.parameters())

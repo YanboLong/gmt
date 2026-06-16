@@ -122,6 +122,8 @@ from isaaclab.utils.dict import print_dict
 from isaaclab.utils.io import dump_pickle, dump_yaml
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
 from whole_body_tracking.rsl_rl.vecenv_wrapper import RslRlVecEnvWrapper
+from whole_body_tracking.rsl_rl.multi_critic_vecenv_wrapper import MultiCriticVecEnvWrapper
+from whole_body_tracking.tasks.tracking.mdp.reward_grouping import get_tracking_group_weights, get_tracking_reward_groups
 from isaaclab_tasks.utils import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
@@ -230,7 +232,18 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         env = multi_agent_to_single_agent(env)
 
     # wrap around environment for rsl-rl（与 IsaacLab 一致：runner 的 clip_actions 在此生效）
-    env = RslRlVecEnvWrapper(env, clip_actions=getattr(agent_cfg, "clip_actions", None))
+    use_multi_critic = getattr(agent_cfg.algorithm, "class_name", "PPO") == "MultiCriticPPO"
+    if use_multi_critic:
+        reward_groups = getattr(agent_cfg.algorithm, "reward_groups", None) or get_tracking_reward_groups()
+        group_weights = getattr(agent_cfg.algorithm, "group_weights", None) or get_tracking_group_weights()
+        env = MultiCriticVecEnvWrapper(
+            env,
+            reward_groups=reward_groups,
+            group_weights=group_weights,
+            clip_actions=getattr(agent_cfg, "clip_actions", None),
+        )
+    else:
+        env = RslRlVecEnvWrapper(env, clip_actions=getattr(agent_cfg, "clip_actions", None))
 
     # create runner from rsl-rl
     runner = OnPolicyRunner(

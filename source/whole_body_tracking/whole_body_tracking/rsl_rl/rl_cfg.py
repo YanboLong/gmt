@@ -149,6 +149,14 @@ class RslRlPpoSonicRobotMotionActorCriticCfg(RslRlPpoActorCriticCfg):
 
 
 @configclass
+class RslRlPpoMultiCriticActorCriticCfg(RslRlPpoActorCriticCfg):
+    """多头 critic：共享 trunk + 每组奖励独立 value head。"""
+
+    class_name: str = "MultiCriticActorCritic"
+    critic_head_hidden_dims: list[int] = [128]
+
+
+@configclass
 class RslRlPpoActorCriticRecurrentCfg(RslRlPpoActorCriticCfg):
     """Configuration for the PPO actor-critic networks with recurrent layers."""
 
@@ -350,6 +358,15 @@ class RslRlPpoAlgorithmCfg:
 
     amp_cfg: RslRlAmpCfg | None = None
     """AMP（Adversarial Motion Priors）风格奖励配置；非空时算法应改为 ``AMPPPO``。"""
+
+
+@configclass
+class RslRlMultiCriticPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
+    """多头 critic PPO 算法配置。"""
+
+    class_name: str = "MultiCriticPPO"
+    reward_groups: dict = MISSING
+    group_weights: dict = MISSING
 
 
 #########################

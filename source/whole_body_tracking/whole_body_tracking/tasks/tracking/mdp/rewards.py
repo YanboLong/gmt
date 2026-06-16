@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.sensors import ContactSensor
-from isaaclab.utils.math import quat_error_magnitude
+from isaaclab.utils.math import quat_apply, quat_error_magnitude, quat_inv
 
 from whole_body_tracking.tasks.tracking.mdp.commands import MotionCommand
 
@@ -16,6 +16,16 @@ if TYPE_CHECKING:
 
 def _get_body_indexes(command: MotionCommand, body_names: list[str] | None) -> list[int]:
     return [i for i, name in enumerate(command.cfg.body_names) if (body_names is None) or (name in body_names)]
+
+
+def _body_pos_w_with_offsets(
+    pos_w: torch.Tensor,
+    quat_w: torch.Tensor,
+    offsets: torch.Tensor,
+) -> torch.Tensor:
+    """Apply body-local offsets. ``pos_w``/``quat_w``: (E, N, 3/4); ``offsets``: (N, 3)."""
+    off = offsets.unsqueeze(0).expand(pos_w.shape[0], -1, -1)
+    return pos_w + quat_apply(quat_w, off)
 
 
 def _motion_body_row_indices(command: MotionCommand, body_names_in_order: list[str]) -> torch.Tensor:
@@ -123,6 +133,57 @@ def motion_global_body_angular_velocity_error_exp(
         torch.square(command.body_ang_vel_w[:, body_indexes] - command.robot_body_ang_vel_w[:, body_indexes]), dim=-1
     )
     return torch.exp(-error.mean(-1) / std**2) - penalty_factor * error.mean(-1)
+
+
+def tracking_local_vr_5point_error(
+    env: ManagerBasedRLEnv,
+    command_name: str,
+    std: float,
+    body_names: list[str],
+    body_offsets: list[list[float]],
+) -> torch.Tensor:
+    """Anchor 局部系下多点位置跟踪奖励（gear_sonic ``tracking_local_vr_5point_error`` 对齐）。"""
+    command: MotionCommand = env.command_manager.get_term(command_name)
+    row_i = _motion_body_row_indices(command, body_names)
+    offsets = torch.tensor(body_offsets, dtype=torch.float32, device=command.device)
+    ref_pos_w = _body_pos_w_with_offsets(command.body_pos_w[:, row_i], command.body_quat_w[:, row_i], offsets)
+    robot_idx = torch.tensor(
+        [command.robot.body_names.index(n) for n in body_names],
+        dtype=torch.long,
+        device=command.device,
+    )
+    robot_pos_w = _body_pos_w_with_offsets(
+        command.robot.data.body_pos_w[:, robot_idx],
+        command.robot.data.body_quat_w[:, robot_idx],
+        offsets,
+    )
+    num_pts = len(body_names)
+    ref_local = quat_apply(
+        quat_inv(command.anchor_quat_w[:, None, :].expand(-1, num_pts, -1)),
+        ref_pos_w - command.anchor_pos_w[:, None, :],
+    )
+    robot_local = quat_apply(
+        quat_inv(command.robot_anchor_quat_w[:, None, :].expand(-1, num_pts, -1)),
+        robot_pos_w - command.robot_anchor_pos_w[:, None, :],
+    )
+    error = torch.sum(torch.square(robot_local - ref_local), dim=-1)
+    return torch.exp(-error.mean(-1) / std**2)
+
+
+def anti_shake_ang_vel_l2(
+    env: ManagerBasedRLEnv,
+    command_name: str,
+    threshold: float = 1.5,
+    body_names: list[str] | None = None,
+) -> torch.Tensor:
+    """惩罚腕/头等小 link 角速度超阈值的抖动（带 deadzone）。"""
+    command: MotionCommand = env.command_manager.get_term(command_name)
+    body_indexes = _get_body_indexes(command, body_names)
+    ang_vel = command.robot_body_ang_vel_w[:, body_indexes]
+    speed = torch.linalg.norm(ang_vel, dim=-1)
+    excess = torch.relu(speed - threshold)
+    return (excess * excess).mean(dim=-1)
+
 
 def motion_joint_position_error_exp(
     env: ManagerBasedRLEnv,

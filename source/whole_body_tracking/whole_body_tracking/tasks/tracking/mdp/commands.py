@@ -288,6 +288,9 @@ class MotionCommand(CommandTerm):
 
         # 初始为每个环境随机分配一个运动序列
         self._assign_motion(torch.arange(self.num_envs, device=self.device, dtype=torch.long))
+        if self.cfg.play_mode:
+            self.time_steps.zero_()
+            self.start_time_steps.zero_()
         # 初始化缓存
         self._refresh_motion_cache()
 
@@ -813,6 +816,10 @@ class MotionCommand(CommandTerm):
         if len(env_ids) == 0:
             return
 
+        if self.cfg.play_mode:
+            self.time_steps[env_ids] = 0
+            return
+
         motion_idxs = self.motion_indices[env_ids]
         unique_motion, inverse = torch.unique(motion_idxs, return_inverse=True)
 
@@ -909,6 +916,8 @@ class MotionCommand(CommandTerm):
         self._adaptive_sampling(env_ids)
         # 记录新 episode 的起始时间步
         self.start_time_steps[env_ids] = self.time_steps[env_ids].clone()
+        if self.cfg.play_mode:
+            self.start_time_steps[env_ids] = 0
         self._resample_normal_command(env_ids)
          
 
@@ -952,7 +961,7 @@ class MotionCommand(CommandTerm):
     def _update_command(self):
         self._global_sim_step += 1
         # 频率抖动：有概率对 time_steps 施加随机偏移，模拟不稳定采样；带 cooldown 避免同一 env 短时间内重复
-        if self.cfg.motion_freq_jitter_prob > 0:
+        if (not self.cfg.play_mode) and self.cfg.motion_freq_jitter_prob > 0:
             jitter = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
             rand = torch.rand(self.num_envs, device=self.device)
             # 冷却：距上次 jitter 已过 cooldown 秒的 env 才有资格被采样
@@ -1114,6 +1123,9 @@ class MotionCommandCfg(CommandTermCfg):
 
     # 多少次 _update_metrics 打印一次 motion stats（<=0 表示不打印）
     motion_metrics_log_interval: int = 200
+
+    # Play / 推理：每条 motion 从第 0 帧开始，不做 adaptive bin 时间采样
+    play_mode: bool = False
 
     anchor_visualizer_cfg: VisualizationMarkersCfg = FRAME_MARKER_CFG.replace(prim_path="/Visuals/Command/pose")
     anchor_visualizer_cfg.markers["frame"].scale = (0.2, 0.2, 0.2)

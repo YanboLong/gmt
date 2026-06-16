@@ -6,6 +6,7 @@
 """Definitions for neural-network components for RL-agents."""
 
 from .actor_critic import ActorCritic
+from .multi_critic_actor_critic import MultiCriticActorCritic
 from .actor_critic_recurrent import ActorCriticRecurrent
 from .dh_actor_critic import DHActorCritic
 from .transformer_actor_critic import TransformerActorCritic
@@ -20,6 +21,7 @@ __all__ = [
     "ActorCritic",
     "ActorCriticRecurrent",
     "DHActorCritic",
+    "MultiCriticActorCritic",
     "TransformerActorCritic",
     "Transformer1ActorCritic",
     "SonicRobotMotionActorCritic",
