@@ -17,7 +17,7 @@ from isaaclab.app import AppLauncher
 # add argparse arguments
 parser = argparse.ArgumentParser(description="Replay motion from csv file and output to npz file.")
 parser.add_argument("--input_file", type=str, required=True, help="The path to the input motion csv file.")
-parser.add_argument("--input_fps", type=int, default=30, help="The fps of the input motion.")
+parser.add_argument("--input_fps", type=int, default=120, help="The fps of the input motion.")
 parser.add_argument(
     "--frame_range",
     nargs=2,
@@ -104,8 +104,11 @@ class MotionLoader:
 
     def _load_motion(self):
         """Loads the motion from the csv file."""
+        header_skiprows = 1
         if self.frame_range is None:
-            motion = torch.from_numpy(np.loadtxt(self.motion_file, delimiter=","))
+            motion = torch.from_numpy(
+                np.loadtxt(self.motion_file, delimiter=",", skiprows=header_skiprows)
+            )
         else:
             motion = torch.from_numpy(
                 np.loadtxt(
@@ -118,7 +121,7 @@ class MotionLoader:
         motion = motion.to(torch.float32).to(self.device)
         self.motion_base_poss_input = motion[:, :3]
         self.motion_base_rots_input = motion[:, 3:7]
-        self.motion_base_rots_input = self.motion_base_rots_input[:, [3, 0, 1, 2]]  # convert to wxyz
+        # self.motion_base_rots_input = self.motion_base_rots_input[:, [3, 0, 1, 2]]  # convert to wxyz
         self.motion_dof_poss_input = motion[:, 7:]
 
         self.input_frames = motion.shape[0]

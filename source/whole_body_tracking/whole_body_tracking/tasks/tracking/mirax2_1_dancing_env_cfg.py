@@ -354,12 +354,12 @@ class RewardsCfg:
 
     motion_global_anchor_pos = RewTerm(
         func=mdp.motion_global_anchor_position_error_exp,
-        weight=0.5,
+        weight=1.0,
         params={"command_name": "motion", "std": 0.3},
     )
     motion_global_anchor_ori = RewTerm(
         func=mdp.motion_global_anchor_orientation_error_exp,
-        weight=0.5,
+        weight=1.0,
         params={"command_name": "motion", "std": 0.4},
     )
 
@@ -379,13 +379,13 @@ class RewardsCfg:
     motion_body_lin_vel = RewTerm(
         func=mdp.motion_global_body_linear_velocity_error_exp,
         weight=1.0,
-        params={"command_name": "motion", "std": 0.5},
+        params={"command_name": "motion", "std": 0.5, "penalty_factor": 0.0},
     )
     
     motion_body_ang_vel = RewTerm(
         func=mdp.motion_global_body_angular_velocity_error_exp,
         weight=1.0,
-        params={"command_name": "motion", "std": 1.57},
+        params={"command_name": "motion", "std": 1.57, "penalty_factor": 0.0},
     )
 
     tracking_vr_5point_local = RewTerm(
@@ -411,20 +411,20 @@ class RewardsCfg:
         },
     )
 
-    anti_shake_ang_vel = RewTerm(
-        func=mdp.anti_shake_ang_vel_l2,
-        weight=-5e-3,
-        params={
-            "command_name": "motion",
-            "threshold": 1.5,
-            "body_names": ["left_wist_roll_link", "right_wist_roll_link", "head_pitch_link"],
-        },
-    )
+    # anti_shake_ang_vel = RewTerm(
+    #     func=mdp.anti_shake_ang_vel_l2,
+    #     weight=-5e-3,
+    #     params={
+    #         "command_name": "motion",
+    #         "threshold": 1.5,
+    #         "body_names": ["left_wist_roll_link", "right_wist_roll_link", "head_pitch_link"],
+    #     },
+    # )
 
     feet_acc = RewTerm(
         func=mdp.joint_acc_l2,
         weight=-2.5e-6,
-        params={"asset_cfg": SceneEntityCfg("robot", joint_names=[".*ankle.*"])},
+        params={"asset_cfg": SceneEntityCfg("robot", joint_names=[".*ankle.*", "waist_roll_joint", "torso_pitch_joint"])},
     )
 
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1.0e-1)
@@ -442,22 +442,24 @@ class TerminationsCfg:
     time_out = DoneTerm(func=mdp.time_out, time_out=True)
     anchor_pos = DoneTerm(
         func=mdp.bad_anchor_pos_z_only,
-        params={"command_name": "motion", "threshold": 0.35,
-                "curriculum_initial_threshold": 0.5,
-                "curriculum_final_threshold": 0.2,
-                "curriculum_warmup_s": 200,
-                "curriculum_s": 3600,
-                "curriculum_schedule": "linear"},
+        params={"command_name": "motion", "threshold": 0.25,
+                # "curriculum_initial_threshold": 0.5,
+                # "curriculum_final_threshold": 0.2,
+                # "curriculum_warmup_s": 200,
+                # "curriculum_s": 3600,
+                # "curriculum_schedule": "linear"
+                },
     )
     anchor_ori = DoneTerm(
         func=mdp.bad_anchor_ori,
         params={"asset_cfg": SceneEntityCfg("robot"), 
                 "command_name": "motion", "threshold": 0.8,
-                "curriculum_initial_threshold": 0.95,
-                "curriculum_final_threshold": 0.4,
-                "curriculum_warmup_s": 200,
-                "curriculum_s": 3600,
-                "curriculum_schedule": "linear"},
+                # "curriculum_initial_threshold": 0.95,
+                # "curriculum_final_threshold": 0.4,
+                # "curriculum_warmup_s": 200,
+                # "curriculum_s": 3600,
+                # "curriculum_schedule": "linear"
+                },
     )
 
     foot_body_pos = DoneTerm(
@@ -469,11 +471,11 @@ class TerminationsCfg:
                 "left_ankle_roll_link",
                 "right_ankle_roll_link"
             ],
-            "curriculum_initial_threshold": 0.4,
-            "curriculum_final_threshold": 0.2,
-            "curriculum_warmup_s": 200,
-            "curriculum_s": 7200,
-            "curriculum_schedule": "linear"
+            # "curriculum_initial_threshold": 0.4,
+            # "curriculum_final_threshold": 0.2,
+            # "curriculum_warmup_s": 200,
+            # "curriculum_s": 7200,
+            # "curriculum_schedule": "linear"
         },
     )
 
@@ -499,110 +501,110 @@ class CurriculumCfg:
     并设置了 ``std_min`` 防止曲面塌陷。
     """
 
-    anchor_pos_std = CurrTerm(
-        func=mdp.adaptive_std_from_tracking_error,
-        params={
-            "term_name": "motion_global_anchor_pos",
-            "command_name": "motion",
-            "error_type": "anchor_pos",
-            "k": 1.5,
-            "std_min": 0.08,
-            "std_max": 0.30,
-            "ema_alpha": 0.01,
-            "warmup_steps": 2000,
-            "update_every": 50,
-            "monotonic": True,
-        },
-    )
-    anchor_ori_std = CurrTerm(
-        func=mdp.adaptive_std_from_tracking_error,
-        params={
-            "term_name": "motion_global_anchor_ori",
-            "command_name": "motion",
-            "error_type": "anchor_ori",
-            "k": 1.5,
-            "std_min": 0.05,
-            "std_max": 0.40,
-            "ema_alpha": 0.01,
-            "warmup_steps": 2000,
-            "update_every": 50,
-            "monotonic": True,
-        },
-    )
-    body_pos_std = CurrTerm(
-        func=mdp.adaptive_std_from_tracking_error,
-        params={
-            "term_name": "motion_body_pos",
-            "command_name": "motion",
-            "error_type": "body_pos",
-            "k": 1.5,
-            "std_min": 0.05,
-            "std_max": 0.30,
-            "ema_alpha": 0.01,
-            "warmup_steps": 2000,
-            "update_every": 50,
-            "monotonic": True,
-        },
-    )
-    body_ori_std = CurrTerm(
-        func=mdp.adaptive_std_from_tracking_error,
-        params={
-            "term_name": "motion_body_ori",
-            "command_name": "motion",
-            "error_type": "body_ori",
-            "k": 1.5,
-            "std_min": 0.15,
-            "std_max": 0.40,
-            "ema_alpha": 0.01,
-            "warmup_steps": 2000,
-            "update_every": 50,
-            "monotonic": True,
-        },
-    )
+    # anchor_pos_std = CurrTerm(
+    #     func=mdp.adaptive_std_from_tracking_error,
+    #     params={
+    #         "term_name": "motion_global_anchor_pos",
+    #         "command_name": "motion",
+    #         "error_type": "anchor_pos",
+    #         "k": 1.5,
+    #         "std_min": 0.08,
+    #         "std_max": 0.30,
+    #         "ema_alpha": 0.01,
+    #         "warmup_steps": 2000,
+    #         "update_every": 50,
+    #         "monotonic": True,
+    #     },
+    # )
+    # anchor_ori_std = CurrTerm(
+    #     func=mdp.adaptive_std_from_tracking_error,
+    #     params={
+    #         "term_name": "motion_global_anchor_ori",
+    #         "command_name": "motion",
+    #         "error_type": "anchor_ori",
+    #         "k": 1.5,
+    #         "std_min": 0.05,
+    #         "std_max": 0.40,
+    #         "ema_alpha": 0.01,
+    #         "warmup_steps": 2000,
+    #         "update_every": 50,
+    #         "monotonic": True,
+    #     },
+    # )
+    # body_pos_std = CurrTerm(
+    #     func=mdp.adaptive_std_from_tracking_error,
+    #     params={
+    #         "term_name": "motion_body_pos",
+    #         "command_name": "motion",
+    #         "error_type": "body_pos",
+    #         "k": 1.5,
+    #         "std_min": 0.05,
+    #         "std_max": 0.30,
+    #         "ema_alpha": 0.01,
+    #         "warmup_steps": 2000,
+    #         "update_every": 50,
+    #         "monotonic": True,
+    #     },
+    # )
+    # body_ori_std = CurrTerm(
+    #     func=mdp.adaptive_std_from_tracking_error,
+    #     params={
+    #         "term_name": "motion_body_ori",
+    #         "command_name": "motion",
+    #         "error_type": "body_ori",
+    #         "k": 1.5,
+    #         "std_min": 0.15,
+    #         "std_max": 0.40,
+    #         "ema_alpha": 0.01,
+    #         "warmup_steps": 2000,
+    #         "update_every": 50,
+    #         "monotonic": True,
+    #     },
+    # )
 
-    body_lin_vel_std = CurrTerm(
-        func=mdp.adaptive_std_from_tracking_error,
-        params={
-            "term_name": "motion_body_lin_vel",
-            "command_name": "motion",
-            "error_type": "body_lin_vel",
-            "k": 1.5,
-            "std_min": 0.1,
-            "std_max": 0.5,
-            "ema_alpha": 0.01,
-            "warmup_steps": 4000,
-            "update_every": 100,
-            "monotonic": True,
-        },
-    )
-    body_ang_vel_std = CurrTerm(
-        func=mdp.adaptive_std_from_tracking_error,
-        params={
-            "term_name": "motion_body_ang_vel",
-            "command_name": "motion",
-            "error_type": "body_ang_vel",
-            "k": 1.5,
-            "std_min": 0.5,
-            "std_max": 1.57,
-            "ema_alpha": 0.01,
-            "warmup_steps": 4000,
-            "update_every": 100,
-            "monotonic": True,
-        },
-    )
+    # body_lin_vel_std = CurrTerm(
+    #     func=mdp.adaptive_std_from_tracking_error,
+    #     params={
+    #         "term_name": "motion_body_lin_vel",
+    #         "command_name": "motion",
+    #         "error_type": "body_lin_vel",
+    #         "k": 1.5,
+    #         "std_min": 0.1,
+    #         "std_max": 0.5,
+    #         "ema_alpha": 0.01,
+    #         "warmup_steps": 4000,
+    #         "update_every": 100,
+    #         "monotonic": True,
+    #     },
+    # )
+    # body_ang_vel_std = CurrTerm(
+    #     func=mdp.adaptive_std_from_tracking_error,
+    #     params={
+    #         "term_name": "motion_body_ang_vel",
+    #         "command_name": "motion",
+    #         "error_type": "body_ang_vel",
+    #         "k": 1.5,
+    #         "std_min": 0.5,
+    #         "std_max": 1.57,
+    #         "ema_alpha": 0.01,
+    #         "warmup_steps": 4000,
+    #         "update_every": 100,
+    #         "monotonic": True,
+    #     },
+    # )
 
-    push_velocity = CurrTerm(
-        func=mdp.push_velocity_curriculum,
-        params={
-            "term_name": "push_robot",
-            "initial_velocity_mult": 0.2,
-            "final_velocity_mult": 1.2,
-            "warmup_steps": 120000, # 5000 policy iterations
-            "ramp_steps": 480000,   # 20000 policy iterations
-            "schedule": "linear",
-            "update_every": 1000,
-        },
-    )
+    # push_velocity = CurrTerm(
+    #     func=mdp.push_velocity_curriculum,
+    #     params={
+    #         "term_name": "push_robot",
+    #         "initial_velocity_mult": 0.2,
+    #         "final_velocity_mult": 1.0,
+    #         "warmup_steps": 120000, # 5000 policy iterations
+    #         "ramp_steps": 480000,   # 20000 policy iterations
+    #         "schedule": "linear",
+    #         "update_every": 1000,
+    #     },
+    # )
 
 
 ##

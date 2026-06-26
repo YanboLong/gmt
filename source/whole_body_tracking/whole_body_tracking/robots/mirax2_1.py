@@ -1,9 +1,9 @@
 import isaaclab.sim as sim_utils
-from isaaclab.actuators import ImplicitActuatorCfg
 from isaaclab.assets.articulation import ArticulationCfg
+from isaaclab.utils import configclass
 
-from whole_body_tracking.robots.actuator import DelayedImplicitActuatorCfg
 from whole_body_tracking.assets import ASSET_DIR
+from whole_body_tracking.robots.actuator import MiraxImplicitActuatorCfg, SmoothIdealPDActuatorCfg
 
 
 MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
@@ -61,7 +61,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
         # PD 参数基于 URDF 下游等效惯量 I_eff (含 armature=0.03) 反推：
         #   kp = I_eff * wn**2,  kd = 2 * zeta * sqrt(kp * I_eff)
         # 目标 zeta ≈ 0.78~0.85（略欠临界以保留接触柔顺），wn 按惯量分档 10~33 rad/s。
-        "hips_knees": DelayedImplicitActuatorCfg(
+        "hips_knees": MiraxImplicitActuatorCfg(
             # 电机参数: rotor_inertia=197 kg·mm², 减速比 N=18
             #   -> armature = 1.97e-4 * 18**2 = 0.0638 kg·m² (输出端)
             #   peak torque=130 Nm (原 140 超限, 下调到 100 留 23% 余量)
@@ -77,25 +77,24 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint": 120.0,
             },
             velocity_limit_sim={
-                ".*_hip_pitch_joint": 20.0,
-                ".*_hip_roll_joint": 20.0,
-                ".*_knee_joint": 20.0,
+                ".*_hip_pitch_joint": 12.0,
+                ".*_hip_roll_joint": 12.0,
+                ".*_knee_joint": 12.0,
             },
             stiffness={
-                ".*_hip_pitch_joint": 90,  # I_eff≈0.984, wn≈11.9, zeta≈0.77
-                ".*_hip_roll_joint": 90,   # I_eff≈1.024, wn≈11.7, zeta≈0.75
-                ".*_knee_joint": 90,       # I_eff≈0.174, wn≈29.4, zeta≈0.80
+                ".*_hip_pitch_joint": 120,  # I_eff≈0.984, wn≈11.9, zeta≈0.77
+                ".*_hip_roll_joint": 120,   # I_eff≈1.024, wn≈11.7, zeta≈0.75
+                ".*_knee_joint": 120,       # I_eff≈0.174, wn≈29.4, zeta≈0.80
             },
             damping={
-                ".*_hip_pitch_joint": 4.5,
-                ".*_hip_roll_joint": 4.5,
-                ".*_knee_joint": 4.5,
+                ".*_hip_pitch_joint": 8.0,
+                ".*_hip_roll_joint": 8.0,
+                ".*_knee_joint": 8.0,
             },
             armature=0.0638,
-            min_delay=1,
-            max_delay=16,
+            action_scale_factor=0.25,
         ),
-        "hip_yaw": DelayedImplicitActuatorCfg(
+        "hip_yaw": MiraxImplicitActuatorCfg(
             # 电机参数 (与 waist_yaw 同款): rotor_inertia=63 kg·mm², N=30.25
             #   -> armature = 6.3e-5 * 30.25**2 = 0.0577 kg·m² (输出端)
             #   peak torque=70 Nm (原 80 超限, 下调到 60 留 14% 余量)
@@ -103,91 +102,107 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             # I_eff≈0.138, wn≈19.0, zeta≈0.80
             joint_names_expr=[".*_hip_yaw_joint"],
             effort_limit_sim=60.0,
-            velocity_limit_sim=32,
-            stiffness=50,
-            damping=2.5,
+            velocity_limit_sim=12,
+            stiffness=60,
+            damping=4.0,
             armature=0.0577,
-            min_delay=1,
-            max_delay=16,
+            action_scale_factor=0.25,
         ),
-        # 注意: 真机踝关节为两电机并联闭链机构 (见 mjcf/*_ankle_parallel_kinematics.xml
-        # 与部署端 Controllers/close_chain_mapping.cpp::makeMirax21AnkleParallelParams)。
-        # Isaac 仿真用串联 pitch/roll 虚拟关节, 需把两电机 armature 经 Jacobian 投影到关节空间:
-        #   M_joint = J_J2M^T · diag(0.0324, 0.0324) · J_J2M
-        # 零位数值求解 (与 ParallelJacobianTibiaMount 完全一致):
-        #   J_J2M = [[ 1.487, -0.897],
-        #            [-1.488, -0.898]]
-        #   -> M_joint = diag(0.1434, 0.0522)  (耦合项 ~8e-5, 忽略)
-        # 单台电机规格: rotor=25 kg·mm², N=36 -> 输出端 arm=0.0324
-        #   peak torque=75 Nm, peak speed ≈ 12.25 rad/s
-        "ankle_pitch": DelayedImplicitActuatorCfg(
-            # I_eff ≈ 0.008 + 0.1434 = 0.151, wn≈13.7, zeta≈0.85
-            joint_names_expr=[".*_ankle_pitch_joint"],
+
+        "ankle_pitch_roll": SmoothIdealPDActuatorCfg(
+            joint_names_expr=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
             effort_limit_sim=40.0,
-            velocity_limit_sim=37.0,
+            velocity_limit_sim=8.0,
+            
             stiffness=30,
-            damping=1,
+            damping=3,
             armature=0.1434,
-            min_delay=1,
-            max_delay=16,
+
+            control_period=0.005,
+            noise_range=(-0.03, 0.03),
+            min_delay_sec=0.001,
+            max_delay_sec=0.01,
+            action_scale_factor=0.25,
+
+            # Stribeck 关节摩擦（并联踝 + 鱼眼轴承，按实测扭矩-速度曲线标定）
+            stribeck_static_friction=5.0,    # τ_s [Nm] 空载静摩擦
+            stribeck_coulomb_friction=0.5,   # τ_c [Nm] 空载库仑摩擦
+            stribeck_viscous_friction=0.05,  # b   [Nm·s/rad]
+            stribeck_velocity=0.5,           # v_s [rad/s]
+            stribeck_exponent=2.0,           # δ
+            stribeck_vel_smoothing=0.02,     # v_ε [rad/s]
+            # 着地支撑相鱼眼轴承"卡"：摩擦随承载(电机扭矩)抬升
+            friction_load_gain=0.03,         # μ_load：每 1 Nm 承载 +0.08 Nm 干摩擦
+            friction_rand_range=(0.5, 1.5),  # 域随机化 ±20%
         ),
-        "ankle_roll": DelayedImplicitActuatorCfg(
-            # I_eff ≈ 0.002 + 0.0522 = 0.054, wn≈22.9, zeta≈0.85
-            joint_names_expr=[".*_ankle_roll_joint"],
-            effort_limit_sim=40.0,
-            velocity_limit_sim=37.0,
-            stiffness=30,
-            damping=1,
-            armature=0.0522,
-            min_delay=1,
-            max_delay=16,
-        ),
-        "waist_yaw": DelayedImplicitActuatorCfg(
+        # "ankle_pitch": ImplicitActuatorCfg(
+        #     # I_eff ≈ 0.008 + 0.1434 = 0.151, wn≈13.7, zeta≈0.85
+        #     joint_names_expr=[".*_ankle_pitch_joint"],
+        #     effort_limit_sim=40.0,
+        #     velocity_limit_sim=37.0,
+        #     stiffness=30,
+        #     damping=3,
+        #     armature=0.1434,
+        # ),
+        # "ankle_roll": ImplicitActuatorCfg(
+        #     # I_eff ≈ 0.002 + 0.0522 = 0.054, wn≈22.9, zeta≈0.85
+        #     joint_names_expr=[".*_ankle_roll_joint"],
+        #     effort_limit_sim=40.0,
+        #     velocity_limit_sim=37.0,
+        #     stiffness=30,
+        #     damping=3,
+        #     armature=0.0522,
+        # ),
+        "waist_yaw": MiraxImplicitActuatorCfg(
             # 电机参数 (与 hip_yaw 同款): rotor_inertia=63 kg·mm², N=30.25
             #   -> armature = 0.0577 kg·m² (输出端)
             #   peak torque=70 Nm (原 80 超限, 下调到 60), peak speed ≈ 13.4 rad/s
             # I_eff≈0.518, wn≈10.8, zeta≈0.80
             joint_names_expr=["waist_yaw_joint"],
             effort_limit_sim=60.0,
-            velocity_limit_sim=32.4,
+            velocity_limit_sim=12,
             stiffness=60,
-            damping=3.0,
+            damping=4.0,
             armature=0.0577,
-            min_delay=1,
-            max_delay=16,
+            action_scale_factor=0.3,
         ),
-        # 注意: 真机 waist_roll + torso_pitch 为两电机并联闭链机构 (见
-        # mjcf/waist_parallel_kinematics.xml 与 close_chain_mapping.cpp::
-        # makeMirax21WaistParallelParams)。Isaac 仿真用串联虚拟关节, 需把两电机
-        # armature 经 Jacobian 投影到关节空间。零位 (q_pitch=0, q_roll=0) 数值求解:
-        #   J_J2M = [[ 2.175, 1.320],
-        #            [-2.175, 1.320]]
-        #   -> M_joint = diag(0.3066, 0.1130)  (耦合 ~0, 完美解耦)
-        # 单台电机 (与 ankle 同款): rotor=25 kg·mm², N=36 -> 输出端 arm=0.0324
-        #   peak torque=75 Nm, peak speed ≈ 12.25 rad/s
-        "waist_roll": DelayedImplicitActuatorCfg(
-            # I_eff ≈ 0.50 + 0.113 = 0.613, wn≈9.9, zeta≈0.80
-            joint_names_expr=["waist_roll_joint"],
+        
+        "waist_roll_pitch": SmoothIdealPDActuatorCfg(
+            joint_names_expr=["waist_roll_joint", "torso_pitch_joint"],
             effort_limit_sim=40.0,
-            velocity_limit_sim=37.0,
+            velocity_limit_sim=12.0,
+            
             stiffness=60,
-            damping=3.0,
+            damping=6.0,
             armature=0.113,
-            min_delay=1,
-            max_delay=16,
+
+            control_period=0.005,
+            noise_range=(-0.03, 0.03),
+            min_delay_sec=0.001,
+            max_delay_sec=0.01,
+            action_scale_factor=0.25,
         ),
-        "torso_pitch": DelayedImplicitActuatorCfg(
-            # I_eff ≈ 0.50 + 0.307 = 0.807, wn≈8.6, zeta≈0.80
-            joint_names_expr=["torso_pitch_joint"],
-            effort_limit_sim=40.0,
-            velocity_limit_sim=37.0,
-            stiffness=60,
-            damping=3.0,
-            armature=0.307,
-            min_delay=1,
-            max_delay=16,
-        ),
-        "arms": DelayedImplicitActuatorCfg(
+
+        # "waist_roll": ImplicitActuatorCfg(
+        #     # I_eff ≈ 0.50 + 0.113 = 0.613, wn≈9.9, zeta≈0.80
+        #     joint_names_expr=["waist_roll_joint"],
+        #     effort_limit_sim=40.0,
+        #     velocity_limit_sim=37.0,
+        #     stiffness=60,
+        #     damping=6.0,
+        #     armature=0.113,
+        # ),
+        # "torso_pitch": ImplicitActuatorCfg(
+        #     # I_eff ≈ 0.50 + 0.307 = 0.807, wn≈8.6, zeta≈0.80
+        #     joint_names_expr=["torso_pitch_joint"],
+        #     effort_limit_sim=40.0,
+        #     velocity_limit_sim=37.0,
+        #     stiffness=60,
+        #     damping=6.0,
+        #     armature=0.307,
+        # ),
+
+        "arms": MiraxImplicitActuatorCfg(
             # 电机参数: rotor_inertia=18 kg·mm², 减速比 N=36
             #   -> armature = 1.8e-5 * 36**2 = 0.0233 kg·m² (输出端)
             #   peak torque = 36 Nm, peak speed = 89 RPM ≈ 9.3 rad/s
@@ -200,7 +215,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 ".*_wist_roll_joint",
             ],
             effort_limit_sim=25.0,
-            velocity_limit_sim=37,
+            velocity_limit_sim=12,
             stiffness={
                 ".*_shoulder_pitch_joint": 40,      # I_eff≈0.363, wn≈10.5, zeta≈0.79
                 ".*_shoulder_roll_joint": 40,       # I_eff≈0.423, wn≈9.7,  zeta≈0.79
@@ -210,18 +225,17 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 ".*_wist_roll_joint": 14.25,        # I_eff≈0.026, wn≈23.3, zeta≈0.96
             },
             damping={
-                ".*_shoulder_pitch_joint": 2.0,
-                ".*_shoulder_roll_joint": 2.0,
-                ".*_shoulder_yaw_joint": 1.0,
-                ".*_elbow_pitch_joint": 1.0,
+                ".*_shoulder_pitch_joint": 4.0,
+                ".*_shoulder_roll_joint": 4.0,
+                ".*_shoulder_yaw_joint": 2.0,
+                ".*_elbow_pitch_joint": 2.0,
                 ".*_elbow_yaw_joint": 1.0,
                 ".*_wist_roll_joint": 1.0,
             },
             armature=0.0233,
-            min_delay=1,
-            max_delay=16,
+            action_scale_factor=0.25,
         ),
-        "head": DelayedImplicitActuatorCfg(
+        "head": MiraxImplicitActuatorCfg(
             # 同手臂同款电机: armature=0.0233, peak speed ≈ 9.3 rad/s
             # I_eff≈0.027, wn≈22.8, zeta≈0.87
             joint_names_expr=[
@@ -229,12 +243,11 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 "head_pitch_joint",
             ],
             effort_limit_sim=25,
-            velocity_limit_sim=37,
+            velocity_limit_sim=12,
             stiffness=14.25,
             damping=1.1,
             armature=0.0233,
-            min_delay=1,
-            max_delay=16,
+            action_scale_factor=0.25,
         ),
     },
 )
@@ -243,6 +256,7 @@ MIRAX2_1_ACTION_SCALE = {}
 for a in MIRAX2_1_CYLINDER_CFG.actuators.values():
     e = a.effort_limit_sim
     s = a.stiffness
+    a_scale = a.action_scale_factor
     names = a.joint_names_expr
     if not isinstance(e, dict):
         e = {n: e for n in names}
@@ -250,4 +264,4 @@ for a in MIRAX2_1_CYLINDER_CFG.actuators.values():
         s = {n: s for n in names}
     for n in names:
         if n in e and n in s and s[n]:
-            MIRAX2_1_ACTION_SCALE[n] = 0.25 * e[n] / s[n]
+            MIRAX2_1_ACTION_SCALE[n] = a_scale * e[n] / s[n]

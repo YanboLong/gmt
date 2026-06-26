@@ -147,5 +147,5 @@ def get_tracking_group_weights():
     """Tracking 多头 critic 组权重（用于合成 policy advantage）。"""
     return {
         "tracking": 1.0,
-        "regularization": 0.25,
+        "regularization": 0.5,
     }
