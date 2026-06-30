@@ -92,7 +92,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
                 ".*_knee_joint": 8.0,
             },
             armature=0.0638,
-            action_scale_factor=0.25,
+            action_scale_factor=0.35,
         ),
         "hip_yaw": MiraxImplicitActuatorCfg(
             # 电机参数 (与 waist_yaw 同款): rotor_inertia=63 kg·mm², N=30.25
@@ -106,7 +106,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             stiffness=60,
             damping=4.0,
             armature=0.0577,
-            action_scale_factor=0.25,
+            action_scale_factor=0.35,
         ),
 
         "ankle_pitch_roll": SmoothIdealPDActuatorCfg(
@@ -115,14 +115,14 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             velocity_limit_sim=8.0,
             
             stiffness=30,
-            damping=3,
+            damping=2,
             armature=0.1434,
 
             control_period=0.005,
             noise_range=(-0.03, 0.03),
             min_delay_sec=0.001,
-            max_delay_sec=0.01,
-            action_scale_factor=0.25,
+            max_delay_sec=0.015,
+            action_scale_factor=0.35,
 
             # Stribeck 关节摩擦（并联踝 + 鱼眼轴承，按实测扭矩-速度曲线标定）
             stribeck_static_friction=5.0,    # τ_s [Nm] 空载静摩擦
@@ -135,24 +135,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             friction_load_gain=0.03,         # μ_load：每 1 Nm 承载 +0.08 Nm 干摩擦
             friction_rand_range=(0.5, 1.5),  # 域随机化 ±20%
         ),
-        # "ankle_pitch": ImplicitActuatorCfg(
-        #     # I_eff ≈ 0.008 + 0.1434 = 0.151, wn≈13.7, zeta≈0.85
-        #     joint_names_expr=[".*_ankle_pitch_joint"],
-        #     effort_limit_sim=40.0,
-        #     velocity_limit_sim=37.0,
-        #     stiffness=30,
-        #     damping=3,
-        #     armature=0.1434,
-        # ),
-        # "ankle_roll": ImplicitActuatorCfg(
-        #     # I_eff ≈ 0.002 + 0.0522 = 0.054, wn≈22.9, zeta≈0.85
-        #     joint_names_expr=[".*_ankle_roll_joint"],
-        #     effort_limit_sim=40.0,
-        #     velocity_limit_sim=37.0,
-        #     stiffness=30,
-        #     damping=3,
-        #     armature=0.0522,
-        # ),
+
         "waist_yaw": MiraxImplicitActuatorCfg(
             # 电机参数 (与 hip_yaw 同款): rotor_inertia=63 kg·mm², N=30.25
             #   -> armature = 0.0577 kg·m² (输出端)
@@ -164,7 +147,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             stiffness=60,
             damping=4.0,
             armature=0.0577,
-            action_scale_factor=0.3,
+            action_scale_factor=0.25,
         ),
         
         "waist_roll_pitch": SmoothIdealPDActuatorCfg(
@@ -172,35 +155,22 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             effort_limit_sim=40.0,
             velocity_limit_sim=12.0,
             
-            stiffness=60,
-            damping=6.0,
+            stiffness={
+                "waist_roll_joint": 30,
+                "torso_pitch_joint": 60,
+            },
+            damping={
+                "waist_roll_joint": 3.0,
+                "torso_pitch_joint": 6.0,
+            },
             armature=0.113,
 
             control_period=0.005,
             noise_range=(-0.03, 0.03),
-            min_delay_sec=0.001,
-            max_delay_sec=0.01,
+            min_delay_sec=0.005,
+            max_delay_sec=0.015,
             action_scale_factor=0.25,
         ),
-
-        # "waist_roll": ImplicitActuatorCfg(
-        #     # I_eff ≈ 0.50 + 0.113 = 0.613, wn≈9.9, zeta≈0.80
-        #     joint_names_expr=["waist_roll_joint"],
-        #     effort_limit_sim=40.0,
-        #     velocity_limit_sim=37.0,
-        #     stiffness=60,
-        #     damping=6.0,
-        #     armature=0.113,
-        # ),
-        # "torso_pitch": ImplicitActuatorCfg(
-        #     # I_eff ≈ 0.50 + 0.307 = 0.807, wn≈8.6, zeta≈0.80
-        #     joint_names_expr=["torso_pitch_joint"],
-        #     effort_limit_sim=40.0,
-        #     velocity_limit_sim=37.0,
-        #     stiffness=60,
-        #     damping=6.0,
-        #     armature=0.307,
-        # ),
 
         "arms": MiraxImplicitActuatorCfg(
             # 电机参数: rotor_inertia=18 kg·mm², 减速比 N=36

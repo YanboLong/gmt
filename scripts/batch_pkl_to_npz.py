@@ -75,6 +75,28 @@ def release_gpu_memory() -> None:
         torch.cuda.empty_cache()
 
 
+def _ensure_numpy2_pickle_compat() -> None:
+    """GMR 等工具用 NumPy 2.x 保存的 object 数组会 pickle ``numpy._core``，Isaac Lab 环境为 NumPy 1.x。"""
+    import sys
+
+    if "numpy._core" in sys.modules:
+        return
+    import numpy.core as _core
+
+    sys.modules["numpy._core"] = _core
+    sys.modules["numpy._core.multiarray"] = _core.multiarray
+    sys.modules["numpy._core.umath"] = _core.umath
+    if hasattr(_core, "_multiarray_umath"):
+        sys.modules["numpy._core._multiarray_umath"] = _core._multiarray_umath
+
+
+def load_npz_compat(path: str | Path) -> dict[str, np.ndarray]:
+    """加载 npz，兼容 NumPy 2.x 保存、NumPy 1.x 读取（object 数组 pickle 路径）。"""
+    _ensure_numpy2_pickle_compat()
+    with np.load(path, allow_pickle=True) as archive:
+        return {key: archive[key] for key in archive.files}
+
+
 @configclass
 class ReplayMotionsSceneCfg(InteractiveSceneCfg):
     """与单文件转换脚本保持一致的场景配置。"""
@@ -192,7 +214,7 @@ class MotionLoader:
         first_yaw_conj = quat_conjugate(first_yaw_quat)
 
         poss = poss - first_pos
-        poss[..., 2] = poss[..., 2] + first_pos[2]
+        poss[..., 2] = poss[..., 2] + first_pos[2] + 0.02
 
         first_yaw_conj_expanded = first_yaw_conj[None, :].expand(poss.shape[0], -1)
         poss = quat_apply(first_yaw_conj_expanded, poss)
@@ -206,12 +228,12 @@ class MotionLoader:
 
     def _load_motion_npz(self):
         skip_frames = 10
-        with np.load(self.motion_file, allow_pickle=True) as curr_motion:
-            poss = curr_motion["root_pos"][skip_frames:-skip_frames].copy()
-            rots = curr_motion["root_rot"][skip_frames:-skip_frames, [3, 0, 1, 2]].copy()
-            dof_pos = curr_motion["dof_pos"][skip_frames:-skip_frames].copy()
-            joint_names = curr_motion.get("joint_list", None)
-            input_fps = int(curr_motion["fps"])
+        curr_motion = load_npz_compat(self.motion_file)
+        poss = curr_motion["root_pos"][skip_frames:-skip_frames].copy()
+        rots = curr_motion["root_rot"][skip_frames:-skip_frames, [3, 0, 1, 2]].copy()
+        dof_pos = curr_motion["dof_pos"][skip_frames:-skip_frames].copy()
+        joint_names = curr_motion.get("joint_list", None)
+        input_fps = int(curr_motion["fps"])
 
         rots, poss = self._align_rotations(rots, poss)
 

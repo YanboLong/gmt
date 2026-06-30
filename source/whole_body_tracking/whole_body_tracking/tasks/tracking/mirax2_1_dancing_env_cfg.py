@@ -319,7 +319,7 @@ class EventCfg:
         },
     )
 
-    # interval
+    # interval（play 时由 play.py 置为 None，见 commands.motion.play_mode）
     push_robot = EventTerm(
         func=mdp.push_by_setting_velocity,
         mode="interval",

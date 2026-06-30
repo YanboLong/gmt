@@ -329,7 +329,7 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     
     # 拼接所有本体感受特征
     # proprioception_features = torch.cat([motion_anchor_ori_b_noise, base_projected_gravity, base_ang, joint_pos, joint_vel, last_act], dim=-1)
-    proprioception_features = torch.cat([joint_pos, joint_vel, base_projected_gravity, base_ang, last_act], dim=-1)
+    proprioception_features = torch.cat([joint_pos, joint_vel * 0.05, base_projected_gravity, base_ang, last_act], dim=-1)
     
     # 获取或创建历史buffer
     proprioception_buffer = _get_or_create_buffer(env, history_length=history_length)
@@ -488,5 +488,5 @@ def mimic_observations(env: ManagerBasedEnv, command_name: str = "motion", apply
     if apply_noise:
         command_anchor_ori_b = command_anchor_ori_b + torch.empty_like(command_anchor_ori_b).uniform_(-0.05, 0.05)
     
-    return torch.cat([joint_pos, joint_vel, base_projected_gravity, base_ang, last_act, 
+    return torch.cat([joint_pos, joint_vel * 0.05, base_projected_gravity, base_ang, last_act, 
                       command_joint_pos, command_joint_vel, command_anchor_ori_b], dim=-1).reshape(env.num_envs, -1)

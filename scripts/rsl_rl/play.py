@@ -73,6 +73,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     env_cfg.episode_length_s = 1000.0
     env_cfg.commands.motion.play_mode = True
     env_cfg.commands.motion.motion_freq_jitter_prob = 0.0
+    env_cfg.events.push_robot = None
 
     # specify directory for logging experiments
     log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name)

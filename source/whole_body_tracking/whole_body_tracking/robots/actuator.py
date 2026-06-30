@@ -16,15 +16,19 @@ class SmoothIdealPDActuator(IdealPDActuator):
 
     def __init__(self, cfg: SmoothIdealPDActuatorCfg, *args, **kwargs):
         super().__init__(cfg, *args, **kwargs)
-        # instantiate the delay buffers
-        self.delay_alpha = torch.zeros(self._num_envs, self.num_joints, dtype=torch.float, device=self._device)
-        self.init_pos = torch.zeros(self._num_envs, self.num_joints, dtype=torch.float, device=self._device)
+        # 把秒制延迟换算成离散物理步数（与 DelayedImplicitActuator 一致的延迟方式）
+        period = max(float(cfg.control_period), 1e-9)
+        self._min_delay_steps = int(round(float(cfg.min_delay_sec) / period))
+        self._max_delay_steps = int(round(float(cfg.max_delay_sec) / period))
+        self._min_delay_steps = max(self._min_delay_steps, 0)
+        self._max_delay_steps = max(self._max_delay_steps, self._min_delay_steps)
+        # 位置指令离散时间步延迟缓冲（替代原一阶 EMA 平滑）
+        self.positions_delay_buffer = DelayBuffer(self._max_delay_steps, self._num_envs, device=self._device)
         self.kp_scale = torch.zeros(self._num_envs, self.num_joints, dtype=torch.float, device=self._device)
         self.kd_scale = torch.zeros(self._num_envs, self.num_joints, dtype=torch.float, device=self._device)
         self.torque_scale = torch.zeros(self._num_envs, self.num_joints, dtype=torch.float, device=self._device)
         # 每个 reset 重采样的 Stribeck 摩擦缩放（域随机化用），默认 1.0 即关闭随机
         self.friction_scale = torch.ones(self._num_envs, self.num_joints, dtype=torch.float, device=self._device)
-        self.reset_indices = torch.zeros(self._num_envs, dtype=torch.bool, device=self._device)
         # all of the envs
         self._ALL_INDICES = torch.arange(self._num_envs, dtype=torch.long, device=self._device)
 
@@ -35,13 +39,16 @@ class SmoothIdealPDActuator(IdealPDActuator):
             num_envs = self._num_envs
         else:
             num_envs = len(env_ids)
-        # set a new random delay for environments in env_ids
-        delay_sec = math_utils.sample_uniform(
-            lower=self.cfg.min_delay_sec,
-            upper=self.cfg.max_delay_sec + self.cfg.control_period,
-            size=(num_envs, self.num_joints),
+        # 为这些 env 采样新的离散延迟步数（每个 env 一个标量，跨关节一致）
+        time_lags = torch.randint(
+            low=self._min_delay_steps,
+            high=self._max_delay_steps + 1,
+            size=(num_envs,),
+            dtype=torch.int,
             device=self._device,
         )
+        self.positions_delay_buffer.set_time_lag(time_lags, env_ids)
+        self.positions_delay_buffer.reset(env_ids)
         self.kp_scale[env_ids] = math_utils.sample_uniform(
             lower=0.9,
             upper=1.1,
@@ -66,8 +73,6 @@ class SmoothIdealPDActuator(IdealPDActuator):
             size=(num_envs, self.num_joints),
             device=self._device,
         )
-        self.delay_alpha[env_ids] = self.cfg.control_period / (delay_sec + self.cfg.control_period)
-        self.reset_indices[env_ids] = True
 
     def _stribeck_friction_torque(
         self, joint_vel: torch.Tensor, load: torch.Tensor | None = None
@@ -104,9 +109,7 @@ class SmoothIdealPDActuator(IdealPDActuator):
     def compute(
         self, control_action: ArticulationActions, joint_pos: torch.Tensor, joint_vel: torch.Tensor
     ) -> ArticulationActions:
-        # apply delay based on the delay the model for all the setpoints
-        self.init_pos[self.reset_indices] = joint_pos[self.reset_indices]
-        self.reset_indices[:] = False
+        # 命令噪声：叠加到位置设定点
         noise = math_utils.sample_uniform(
             lower=self.cfg.noise_range[0],
             upper=self.cfg.noise_range[1],
@@ -114,8 +117,8 @@ class SmoothIdealPDActuator(IdealPDActuator):
             device=self._device,
         )
         control_action.joint_positions = control_action.joint_positions + noise
-        control_action.joint_positions = control_action.joint_positions * self.delay_alpha + self.init_pos * (1 - self.delay_alpha)
-        self.init_pos = control_action.joint_positions
+        # 位置指令离散时间步延迟（与 DelayedImplicitActuator 一致，替代原一阶 EMA 平滑）
+        control_action.joint_positions = self.positions_delay_buffer.compute(control_action.joint_positions)
 
         # store approximate torques for reward computation
         error_pos = control_action.joint_positions - joint_pos
