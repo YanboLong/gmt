@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import torch
 from typing import TYPE_CHECKING
 
@@ -35,6 +37,63 @@ if TYPE_CHECKING:
 
 # 全局buffer字典，key为env的唯一标识
 _proprioception_buffers: dict[int, CircularBuffer] = {}
+
+_WAIST_PARALLEL_JOINT_NAMES = ("waist_roll_joint", "torso_pitch_joint")
+# key=id(env) -> {joint_ids, x_prev, y_prev}
+_waist_hf_noise_state: dict[int, dict[str, torch.Tensor]] = {}
+
+
+def _add_waist_parallel_joint_vel_hf_noise(
+    env: ManagerBasedEnv,
+    joint_vel: torch.Tensor,
+    cutoff_hz: float = 4.0,
+    amplitude: float = 0.5,
+) -> torch.Tensor:
+    """对 waist_roll / torso_pitch 的 joint_vel 叠加一阶高通随机噪声 (fc≈cutoff_hz)。
+
+    白噪声经高通后主要能量在 cutoff 以上，模拟并联腰在真机上的高频测速抖动，
+    促使策略不依赖 waist 关节速度中的低频/中频成分。
+    """
+    env_key = id(env)
+    device = env.device
+    num_envs = env.num_envs
+    n_waist = len(_WAIST_PARALLEL_JOINT_NAMES)
+
+    if env_key not in _waist_hf_noise_state:
+        robot = env.scene["robot"]
+        joint_ids = torch.tensor(
+            [robot.joint_names.index(name) for name in _WAIST_PARALLEL_JOINT_NAMES],
+            device=device,
+            dtype=torch.long,
+        )
+        _waist_hf_noise_state[env_key] = {
+            "joint_ids": joint_ids,
+            "x_prev": torch.zeros(num_envs, n_waist, device=device),
+            "y_prev": torch.zeros(num_envs, n_waist, device=device),
+        }
+
+    st = _waist_hf_noise_state[env_key]
+    if st["x_prev"].shape[0] != num_envs:
+        st["x_prev"] = torch.zeros(num_envs, n_waist, device=device)
+        st["y_prev"] = torch.zeros(num_envs, n_waist, device=device)
+
+    reset_env_ids = (env.episode_length_buf == 0).nonzero(as_tuple=False).squeeze(-1)
+    if reset_env_ids.numel() > 0:
+        st["x_prev"][reset_env_ids] = 0.0
+        st["y_prev"][reset_env_ids] = 0.0
+
+    policy_dt = float(getattr(env, "step_dt", env.cfg.sim.dt * env.cfg.decimation))
+    rc = 1.0 / (2.0 * math.pi * cutoff_hz)
+    alpha = rc / (rc + policy_dt)
+
+    white = torch.empty(num_envs, n_waist, device=device).uniform_(-amplitude, amplitude)
+    y = alpha * (st["y_prev"] + white - st["x_prev"])
+    st["x_prev"] = white
+    st["y_prev"] = y
+
+    out = joint_vel.clone()
+    out[:, st["joint_ids"]] += y
+    return out
 
 
 def _get_or_create_buffer(env: ManagerBasedEnv, history_length: int = 10) -> CircularBuffer:
@@ -294,7 +353,14 @@ def motion_anchor_pose_b_future(env: ManagerBasedEnv, command_name: str, num_fut
     # 展平输出
     return pose_combined.reshape(env.num_envs, -1)  # (num_envs, num_frames * 9)
 
-def proprioception_observations(env: ManagerBasedEnv, command_name: str, history_length: int = 10, apply_noise: bool = True) -> torch.Tensor:
+def proprioception_observations(
+    env: ManagerBasedEnv,
+    command_name: str,
+    history_length: int = 10,
+    apply_noise: bool = True,
+    waist_hf_noise_cutoff_hz: float = 6.0,
+    waist_hf_noise_amplitude: float = 0.8,
+) -> torch.Tensor:
     """获取本体感受观测信息。
     
     Args:
@@ -323,7 +389,7 @@ def proprioception_observations(env: ManagerBasedEnv, command_name: str, history
     
     joint_vel = mdp.joint_vel(env)
     if apply_noise:
-        joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
+        joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-1.0, 1.0)
     
     last_act = mdp.last_action(env)
     
@@ -478,6 +544,12 @@ def mimic_observations(env: ManagerBasedEnv, command_name: str = "motion", apply
     joint_vel = mdp.joint_vel(env)
     if apply_noise:
         joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
+        # joint_vel = _add_waist_parallel_joint_vel_hf_noise(
+        #     env,
+        #     joint_vel,
+        #     cutoff_hz=6.0,
+        #     amplitude=0.8,
+        # )
     
     last_act = mdp.last_action(env)
 
@@ -488,5 +560,5 @@ def mimic_observations(env: ManagerBasedEnv, command_name: str = "motion", apply
     if apply_noise:
         command_anchor_ori_b = command_anchor_ori_b + torch.empty_like(command_anchor_ori_b).uniform_(-0.05, 0.05)
     
-    return torch.cat([joint_pos, joint_vel * 0.05, base_projected_gravity, base_ang, last_act, 
+    return torch.cat([joint_pos, joint_vel, base_projected_gravity, base_ang, last_act, 
                       command_joint_pos, command_joint_vel, command_anchor_ori_b], dim=-1).reshape(env.num_envs, -1)

@@ -135,6 +135,7 @@ def get_tracking_reward_groups():
             "foot_sliding_penalty",
             "undesired_contacts",
             "joint_torques_l2",
+            "ankle_joint_torques_l2",
             "applied_torque_limits",
             "knee_negative_power_penalty",
             "anchor_height_error_penalty",
@@ -147,5 +148,5 @@ def get_tracking_group_weights():
     """Tracking 多头 critic 组权重（用于合成 policy advantage）。"""
     return {
         "tracking": 1.0,
-        "regularization": 0.5,
+        "regularization": 0.4,
     }

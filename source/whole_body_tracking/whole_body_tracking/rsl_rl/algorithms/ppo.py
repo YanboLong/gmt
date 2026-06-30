@@ -279,14 +279,14 @@ class PPO:
         self.policy.to(self.device)
         # 按模块归属拆分 actor / critic 参数，便于分别使用独立优化器、学习率与梯度裁剪阈值
         critic_param_ids = set()
-        if hasattr(self.policy, "critic"):
+        if getattr(self.policy, "critic", None) is not None:
             critic_param_ids = set(id(p) for p in self.policy.critic.parameters())
-        elif hasattr(self.policy, "shared_trunk"):
+        elif getattr(self.policy, "shared_trunk", None) is not None:
             critic_param_ids = set(id(p) for p in self.policy.shared_trunk.parameters())
-            if hasattr(self.policy, "critic_heads"):
+            if getattr(self.policy, "critic_heads", None) is not None:
                 for head in self.policy.critic_heads:
                     critic_param_ids.update(id(p) for p in head.parameters())
-        elif hasattr(self.policy, "critic_heads"):
+        elif getattr(self.policy, "critic_heads", None) is not None:
             for head in self.policy.critic_heads:
                 critic_param_ids.update(id(p) for p in head.parameters())
         self.actor_params = [p for p in self.policy.parameters() if id(p) not in critic_param_ids]
@@ -348,9 +348,64 @@ class PPO:
         self.gradient_penalty_enabled = False  # 是否启用 gradient penalty
         self.gradient_penalty_freq = 2  # 每隔 N 个 mini-batch 计算一次（1=每次都计算）
         self.gradient_penalty_sample_ratio = 0.5  # 只对部分样本计算（1.0=全部，0.5=一半）
+        # ── value-loss 幅值守卫 ─────────────────────────────────────────────────────────
+        # critic 偶发单步发散（value_loss 暴涨数个量级）会通过下一轮 GAE bootstrap 污染 advantage，
+        # 进而打崩 actor。这里维护 value_loss 的 EMA，当某 mini-batch 的 value_loss 远超 EMA 时，
+        # 判定为异常并跳过该步 optimizer，阻断 critic 继续发散与对 actor 的传染。
+        self.value_loss_guard_enabled = True
+        self.value_loss_guard_factor = 100.0   # vl > factor × EMA 视为爆炸
+        self.value_loss_guard_stale_ratio = 10.0  # EMA < vl/ratio 视为滞后，重同步不拦截
+        self.value_loss_guard_abs_max = 1.0e4  # 仅对 vl 低于此值的 stale-EMA 重同步
+        self.value_loss_guard_warmup = 50      # 预热 value 更新步数
+        self.value_loss_guard_ema_decay = 0.99
+        self.value_loss_ema: float | None = None
+        self._value_loss_guard_count = 0
+        self._value_loss_guard_skips = 0
+
+    def reset_value_loss_guard(self) -> None:
+        """resume / 新 run 时重置 EMA，避免旧尺度 EMA 误触发守卫。"""
+        self.value_loss_ema = None
+        self._value_loss_guard_count = 0
+        self._value_loss_guard_skips = 0
         # 异常日志记录器，由 runner 调用 set_log_dir() 后初始化
         self._anomaly_logger: AnomalyLogger | None = None
         
+    def _update_value_loss_guard(self, value_loss: torch.Tensor) -> bool:
+        """value-loss 幅值守卫：判断本 mini-batch 是否异常，并维护正常值的 EMA。
+
+        返回 ``True`` 表示 value_loss 远超历史 EMA（critic 疑似单步发散），调用方应跳过该步
+        optimizer，阻断 critic 继续发散并经下一轮 GAE 污染 actor。仅用正常值更新 EMA，
+        避免异常值把基线抬高而失去后续检测灵敏度。
+        """
+        if not self.value_loss_guard_enabled:
+            return False
+        vl = float(value_loss.detach())
+        # 非有限交给既有 loss NaN 守卫处理，这里只管"有限但过大"
+        if not math.isfinite(vl):
+            return False
+        is_anomaly = False
+        if self.value_loss_ema is not None and self._value_loss_guard_count >= self.value_loss_guard_warmup:
+            ema = max(self.value_loss_ema, 1e-6)
+            # 1) EMA 严重滞后（常见于 resume 后 value_loss 量级变化）：重同步，不拦截
+            if (
+                self.value_loss_ema < vl / self.value_loss_guard_stale_ratio
+                and vl < self.value_loss_guard_abs_max
+            ):
+                self.value_loss_ema = vl
+                self._value_loss_guard_count += 1
+                return False
+            # 2) 相对 EMA 的单步爆炸（如 1e7 级 spike）
+            if vl > self.value_loss_guard_factor * ema:
+                is_anomaly = True
+        if not is_anomaly:
+            if self.value_loss_ema is None:
+                self.value_loss_ema = vl
+            else:
+                d = self.value_loss_guard_ema_decay
+                self.value_loss_ema = d * self.value_loss_ema + (1.0 - d) * vl
+            self._value_loss_guard_count += 1
+        return is_anomaly
+
     def set_log_dir(self, log_dir: str | None, rank: int = 0) -> None:
         """由 OnPolicyRunner 在 __init__ 结束后调用，初始化异常日志文件。
 
@@ -666,6 +721,8 @@ class PPO:
             )
             surrogate_loss = torch.max(surrogate, surrogate_clipped).mean()
 
+            # value-loss 幅值守卫：本 mini-batch value_loss 是否异常偏大（需跳过 optimizer step）
+            _value_loss_anomaly = False
             if self.update_step % self.value_update_freq == 0 :
                 # -- critic
                 value_batch = self.policy.evaluate(critic_obs_batch, masks=masks_batch, hidden_states=hid_states_batch[1])
@@ -679,6 +736,7 @@ class PPO:
                     value_loss = torch.max(value_losses, value_losses_clipped).mean()
                 else:
                     value_loss = (returns_batch - value_batch).pow(2).mean()
+                _value_loss_anomaly = self._update_value_loss_guard(value_loss)
                 loss = surrogate_loss + self.value_loss_coef * value_loss - self.entropy_coef * entropy_batch.mean()
             else :
                 loss = surrogate_loss - self.entropy_coef * entropy_batch.mean()
@@ -772,6 +830,16 @@ class PPO:
             # 正确做法：本卡 loss 非有限 → 跳过 backward，把零梯度送入 reduce_parameters()，
             # 通过 local_bad=True 让全局 bad_flag 通知所有卡跳过 optimizer step。
             _loss_has_anomaly = not torch.isfinite(loss)
+            # 跳过本步 optimizer 的统一标志：loss 非有限 或 value_loss 幅值异常
+            _skip_step = _loss_has_anomaly or _value_loss_anomaly
+            if _value_loss_anomaly:
+                self._value_loss_guard_skips += 1
+                print(
+                    f"[PPO][rank={self.gpu_global_rank}] update_step={self.update_step}: "
+                    f"value_loss={value_loss.item():.3g} >> EMA({self.value_loss_ema:.3g})×"
+                    f"{self.value_loss_guard_factor:.0f} — skip optimizer step "
+                    f"(total skips={self._value_loss_guard_skips})."
+                )
 
             if _fwd_has_anomaly or _loss_has_anomaly:
                 # 仅在检测到异常时才计算详细 stats（避免正常 mini-batch 多余开销）
@@ -819,23 +887,23 @@ class PPO:
             # set_to_none=False：保持 grad 为零张量而非 None，使多卡 all_reduce 向量尺寸一致
             self.actor_optimizer.zero_grad(set_to_none=False)
             self.critic_optimizer.zero_grad(set_to_none=False)
-            if not _loss_has_anomaly:
+            if not _skip_step:
                 loss.backward()
             # -- For RND
             if self.rnd:
                 self.rnd_optimizer.zero_grad(set_to_none=False)  # type: ignore
-                if not _loss_has_anomaly:
+                if not _skip_step:
                     rnd_loss.backward()
 
             # Collect gradients from all GPUs
             # local_bad=True 时：reduce_parameters 把本卡的坏信号通过 all_reduce 广播给所有卡
             grads_ok = True
             if self.is_multi_gpu:
-                grads_ok = self.reduce_parameters(local_bad=_loss_has_anomaly)
+                grads_ok = self.reduce_parameters(local_bad=_skip_step)
                 if not grads_ok and self._anomaly_logger is not None:
                     _reason = (
-                        f"rank={self.gpu_global_rank} local_bad={_loss_has_anomaly} "
-                        "(loss not finite or NaN grad on some rank), skip optimizer step"
+                        f"rank={self.gpu_global_rank} local_bad={_skip_step} "
+                        "(loss not finite / value_loss anomaly / NaN grad on some rank), skip optimizer step"
                     )
                     self._anomaly_logger.log_grad_anomaly(
                         ppo_iter=self.counter,
@@ -847,7 +915,7 @@ class PPO:
 
             # ── 单卡模式：裁剪前检查本地梯度 ──────────────────────────────────────────────
             if not self.is_multi_gpu:
-                if _loss_has_anomaly:
+                if _skip_step:
                     grads_ok = False
                 else:
                     for param in self.policy.parameters():

@@ -16,6 +16,8 @@ class MultiCriticRolloutStorage:
             self.observations = None
             self.next_observations = None
             self.privileged_observations = None
+            self.next_privileged_observations = None
+            self.clean_command_observations = None
             self.actions = None
             self.privileged_actions = None
             self.rewards = None
@@ -41,6 +43,7 @@ class MultiCriticRolloutStorage:
         num_critics,
         reward_group_weights,
         rnd_state_shape=None,
+        clean_command_shape=None,
         device="cpu",
     ):
         # store inputs
@@ -51,6 +54,7 @@ class MultiCriticRolloutStorage:
         self.obs_shape = obs_shape
         self.privileged_obs_shape = privileged_obs_shape
         self.rnd_state_shape = rnd_state_shape
+        self.clean_command_shape = clean_command_shape
         self.actions_shape = actions_shape
 
         self.num_critics = num_critics
@@ -63,8 +67,18 @@ class MultiCriticRolloutStorage:
             self.privileged_observations = torch.zeros(
                 num_transitions_per_env, num_envs, *privileged_obs_shape, device=self.device
             )
+            self.next_privileged_observations = torch.zeros(
+                num_transitions_per_env, num_envs, *privileged_obs_shape, device=self.device
+            )
         else:
             self.privileged_observations = None
+            self.next_privileged_observations = None
+        if clean_command_shape is not None:
+            self.clean_command_observations = torch.zeros(
+                num_transitions_per_env, num_envs, *clean_command_shape, device=self.device
+            )
+        else:
+            self.clean_command_observations = None
         self.rewards = torch.zeros(num_transitions_per_env, num_envs, num_critics, device=self.device)
         self.actions = torch.zeros(num_transitions_per_env, num_envs, *actions_shape, device=self.device)
         self.dones = torch.zeros(num_transitions_per_env, num_envs, 1, device=self.device).byte()
@@ -103,6 +117,10 @@ class MultiCriticRolloutStorage:
         self.next_observations[self.step].copy_(transition.next_observations)
         if self.privileged_observations is not None:
             self.privileged_observations[self.step].copy_(transition.privileged_observations)
+            if transition.next_privileged_observations is not None:
+                self.next_privileged_observations[self.step].copy_(transition.next_privileged_observations)
+        if self.clean_command_observations is not None and transition.clean_command_observations is not None:
+            self.clean_command_observations[self.step].copy_(transition.clean_command_observations)
         self.actions[self.step].copy_(transition.actions)
         self.rewards[self.step].copy_(transition.rewards.view(-1, self.num_critics))
         self.dones[self.step].copy_(transition.dones.view(-1, 1))
@@ -205,8 +223,14 @@ class MultiCriticRolloutStorage:
         next_observations = self.next_observations.flatten(0, 1)
         if self.privileged_observations is not None:
             privileged_observations = self.privileged_observations.flatten(0, 1)
+            next_privileged_observations = self.next_privileged_observations.flatten(0, 1)
         else:
             privileged_observations = observations
+            next_privileged_observations = None
+        if self.clean_command_observations is not None:
+            clean_command_observations = self.clean_command_observations.flatten(0, 1)
+        else:
+            clean_command_observations = None
 
         actions = self.actions.flatten(0, 1)
         values = self.values.flatten(0, 1)
@@ -249,13 +273,20 @@ class MultiCriticRolloutStorage:
                     rnd_state_batch = rnd_state[batch_idx]
                 else:
                     rnd_state_batch = None
+                next_privileged_observations_batch = (
+                    next_privileged_observations[batch_idx]
+                    if next_privileged_observations is not None
+                    else None
+                )
+                clean_command_batch = (
+                    clean_command_observations[batch_idx] if clean_command_observations is not None else None
+                )
 
                 # yield the mini-batch
-                dones_batch = dones[batch_idx]
                 yield obs_batch, privileged_observations_batch, actions_batch, target_values_batch, advantages_batch, returns_batch, old_actions_log_prob_batch, old_mu_batch, old_sigma_batch, (
                     None,
                     None,
-                ), None, rnd_state_batch, next_obs_batch, dones_batch
+                ), None, rnd_state_batch, next_privileged_observations_batch, clean_command_batch
 
     # for reinfrocement learning with recurrent networks
     def recurrent_mini_batch_generator(self, num_mini_batches, num_epochs=8):

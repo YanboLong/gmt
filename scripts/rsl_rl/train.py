@@ -120,10 +120,8 @@ from isaaclab.envs import (
 )
 from isaaclab.utils.dict import print_dict
 from isaaclab.utils.io import dump_pickle, dump_yaml
-from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg
-from whole_body_tracking.rsl_rl.vecenv_wrapper import RslRlVecEnvWrapper
+from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
 from whole_body_tracking.rsl_rl.multi_critic_vecenv_wrapper import MultiCriticVecEnvWrapper
-from whole_body_tracking.tasks.tracking.mdp.reward_grouping import get_tracking_group_weights, get_tracking_reward_groups
 from isaaclab_tasks.utils import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
@@ -141,6 +139,81 @@ def setup_sdpa_backend():
     torch.backends.cuda.enable_flash_sdp(False)
     torch.backends.cuda.enable_mem_efficient_sdp(False)
     torch.backends.cuda.enable_math_sdp(True)
+
+
+def _gmt_torch_rank() -> int:
+    return int(os.environ.get("RANK", "0"))
+
+
+def _gmt_is_distributed_job() -> bool:
+    return int(os.environ.get("WORLD_SIZE", "1")) > 1
+
+
+def _gmt_get_resume_checkpoint_path(log_root_path: str, load_run: str, checkpoint: str) -> str:
+    """未指定具体 load_run 时，从最新 run 起向前找第一个含 checkpoint 的目录。"""
+    import re
+
+    if load_run not in (".*", ""):
+        return get_checkpoint_path(log_root_path, load_run, checkpoint)
+
+    runs = [
+        os.path.join(log_root_path, entry.name)
+        for entry in os.scandir(log_root_path)
+        if entry.is_dir() and re.match(load_run, entry.name)
+    ]
+    if not runs:
+        raise ValueError(f"No runs present in the directory: '{log_root_path}' match: '{load_run}'.")
+    runs.sort()
+    for run_path in reversed(runs):
+        model_checkpoints = [f for f in os.listdir(run_path) if re.match(checkpoint, f)]
+        if model_checkpoints:
+            model_checkpoints.sort(key=lambda m: f"{m:0>15}")
+            return os.path.join(run_path, model_checkpoints[-1])
+    raise ValueError(
+        f"No checkpoints in any run directory under '{log_root_path}' match '{checkpoint}'."
+    )
+
+
+def _gmt_make_synced_log_dir(log_root_path: str, run_name: str) -> str:
+    """多卡时由 rank 0 生成 run 子目录名并广播，避免各进程各建一个日志文件夹。"""
+    if not _gmt_is_distributed_job():
+        subdir = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        if run_name:
+            subdir += f"_{run_name}"
+        return os.path.join(log_root_path, subdir)
+
+    import torch.distributed as dist
+
+    rank = _gmt_torch_rank()
+    world_size = int(os.environ.get("WORLD_SIZE", "1"))
+    print(
+        f"[GMT][rank={rank}] syncing log dir (world_size={world_size}, "
+        f"dist_init={dist.is_initialized()})...",
+        flush=True,
+    )
+    if not dist.is_initialized():
+        # torchrun 已通过环境变量注入 RANK/WORLD_SIZE/MASTER_ADDR/MASTER_PORT，用 env:// 最稳妥
+        dist.init_process_group(backend="nccl", init_method="env://")
+        local_rank = _gmt_torch_local_rank()
+        if os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1":
+            torch.cuda.set_device(0)
+        else:
+            torch.cuda.set_device(local_rank)
+        print(f"[GMT][rank={rank}] process group initialized.", flush=True)
+
+    payload = [None]
+    if rank == 0:
+        subdir = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        if run_name:
+            subdir += f"_{run_name}"
+        payload[0] = subdir
+    dist.broadcast_object_list(payload, src=0)
+    log_dir = os.path.join(log_root_path, payload[0])
+    if rank == 0:
+        os.makedirs(log_dir, exist_ok=True)
+    dist.barrier()
+    print(f"[GMT][rank={rank}] log dir ready: {log_dir}", flush=True)
+    return log_dir
 
 @hydra_task_config(args_cli.task, "rsl_rl_cfg_entry_point")
 def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agent_cfg: RslRlOnPolicyRunnerCfg):
@@ -207,13 +280,19 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name)
     log_root_path = os.path.abspath(log_root_path)
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
+    # resume 须在创建本次 run 目录之前解析，否则新空目录会被 load_run=.* 当成最新 run
+    resume_path = None
+    if agent_cfg.resume:
+        resume_path = _gmt_get_resume_checkpoint_path(
+            log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint
+        )
+        print(f"[INFO]: Resume checkpoint: {resume_path}", flush=True)
     # specify directory for logging runs: {time-stamp}_{run_name}
-    log_dir = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    if agent_cfg.run_name:
-        log_dir += f"_{agent_cfg.run_name}"
-    log_dir = os.path.join(log_root_path, log_dir)
+    log_dir = _gmt_make_synced_log_dir(log_root_path, agent_cfg.run_name or "")
+    print(f"[INFO] Run log directory: {log_dir}", flush=True)
 
     # create isaac environment
+    print(f"[GMT][rank={_gmt_torch_rank()}] creating Isaac env (num_envs={env_cfg.scene.num_envs})...", flush=True)
     env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
     # wrap for video recording
     if args_cli.video:
@@ -232,38 +311,37 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         env = multi_agent_to_single_agent(env)
 
     # wrap around environment for rsl-rl（与 IsaacLab 一致：runner 的 clip_actions 在此生效）
-    use_multi_critic = getattr(agent_cfg.algorithm, "class_name", "PPO") == "MultiCriticPPO"
-    if use_multi_critic:
-        reward_groups = getattr(agent_cfg.algorithm, "reward_groups", None) or get_tracking_reward_groups()
-        group_weights = getattr(agent_cfg.algorithm, "group_weights", None) or get_tracking_group_weights()
+    clip_actions = getattr(agent_cfg, "clip_actions", None)
+    if getattr(agent_cfg.algorithm, "class_name", "PPO") == "MultiCriticPPO":
         env = MultiCriticVecEnvWrapper(
             env,
-            reward_groups=reward_groups,
-            group_weights=group_weights,
-            clip_actions=getattr(agent_cfg, "clip_actions", None),
+            reward_groups=agent_cfg.algorithm.reward_groups,
+            group_weights=agent_cfg.algorithm.group_weights,
+            clip_actions=clip_actions,
         )
     else:
-        env = RslRlVecEnvWrapper(env, clip_actions=getattr(agent_cfg, "clip_actions", None))
+        env = RslRlVecEnvWrapper(env, clip_actions=clip_actions)
 
     # create runner from rsl-rl
     runner = OnPolicyRunner(
         env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device, registry_name=registry_name
     )
     # write git state to logs
-    runner.add_git_repo_to_log(__file__)
-    # save resume path before creating a new log_dir
-    if agent_cfg.resume:
-        # get path to previous checkpoint
-        resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+    if _gmt_torch_rank() == 0:
+        runner.add_git_repo_to_log(__file__)
+    if resume_path is not None:
         print(f"[INFO]: Loading model checkpoint from: {resume_path}")
-        # load previously trained model
         runner.load(resume_path)
+    else:
+        runner.maybe_load_external_command_encoder()
 
-    # dump the configuration into log-directory
-    dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
-    dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
-    dump_pickle(os.path.join(log_dir, "params", "env.pkl"), env_cfg)
-    dump_pickle(os.path.join(log_dir, "params", "agent.pkl"), agent_cfg)
+    # dump the configuration into log-directory（仅 rank 0 写盘，避免多进程重复建目录/写文件）
+    if _gmt_torch_rank() == 0:
+        os.makedirs(os.path.join(log_dir, "params"), exist_ok=True)
+        dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
+        dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
+        dump_pickle(os.path.join(log_dir, "params", "env.pkl"), env_cfg)
+        dump_pickle(os.path.join(log_dir, "params", "agent.pkl"), agent_cfg)
 
     # run training
     runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)

@@ -20,13 +20,13 @@ _SONIC_TABLE4_ALGORITHM = dict(
     num_learning_epochs=5,
     num_mini_batches=4,
     learning_rate=2.0e-5,
-    critic_learning_rate=1.0e-3,
+    critic_learning_rate=3.0e-4,
     schedule="adaptive",
     gamma=0.99,
     lam=0.95,
     desired_kl=0.015,
     max_grad_norm=0.1,
-    max_grad_norm_critic=1.0,
+    max_grad_norm_critic=0.5,
     adaptive_lr_min=1.0e-5,
     adaptive_lr_max=2.0e-4,
     actor_std_clamp_min=0.001,
@@ -104,6 +104,11 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         fsq_num_levels=32,
         enable_motion_reconstruction=True,
 
+        # 第二阶段：可选从 stage-1 .pt 加载 E_r（仅新训练生效，--resume 时忽略）
+        command_encoder_checkpoint_path="/home/midea/locomotion/gmt/logs/rsl_rl/MIRAX2.1_flat_sonic_multi_critic/2026-06-22_18-18-23_gmt/model_65500.pt",
+        # 是否冻结 encoder 与是否加载外部权重解耦
+        freeze_command_encoder=True,
+
         history_encoder_type="cnn",
         history_emb_dim=256,
         history_cnn_kernel_size=[3, 3],
@@ -123,6 +128,48 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
 
 
 @configclass
+class MIRAX2_1_FlatSonicMultiCriticPPORunnerCfg(MIRAX2_1_FlatSonicPPORunnerCfg):
+    """SONIC Table 4 超参 + FSQ/encoder 路径 + 多头 critic（tracking / regularization 分组）。"""
+
+    experiment_name = "MIRAX2.1_flat_sonic_multi_critic"
+    policy = RslRlPpoSonicRobotMotionActorCriticCfg(
+        init_noise_std=0.05,
+        actor_hidden_dims=[256, 256, 128],
+        critic_hidden_dims=[1024, 512, 256, 128],
+        critic_head_hidden_dims=[128],
+        activation="elu",
+        proprio_dim=93,
+        history_length=10,
+        cmd_per_frame_dim=64,
+        cmd_window_len=10,
+        token_dim=64,
+        fsq_num_levels=32,
+        enable_motion_reconstruction=True,
+        
+        history_encoder_type="cnn",
+        history_emb_dim=256,
+        history_cnn_kernel_size=[3, 3],
+        history_cnn_filter_size=[64, 128],
+        history_cnn_stride_size=[1, 2],
+    )
+    algorithm = RslRlMultiCriticPpoAlgorithmCfg(
+        # motion_reconstruction_coef=0.5,
+        # body_pos_aux_coef=0,
+        # cycle_consistency_coef=0.25,
+        # codebook_entropy_coef=0.01,
+
+        motion_reconstruction_coef=0.0,
+        body_pos_aux_coef=0,
+        cycle_consistency_coef=0.0,
+        codebook_entropy_coef=0.0,
+
+        reward_groups=get_tracking_reward_groups(),
+        group_weights=get_tracking_group_weights(),
+        **_SONIC_TABLE4_ALGORITHM,
+    )
+
+
+@configclass
 class MIRAX2_1_FlatSonicAMPPPORunnerCfg(MIRAX2_1_FlatSonicPPORunnerCfg):
     """SONIC PPO + AMP（Wasserstein 判别器风格奖励）。
 
@@ -134,10 +181,16 @@ class MIRAX2_1_FlatSonicAMPPPORunnerCfg(MIRAX2_1_FlatSonicPPORunnerCfg):
     experiment_name = "MIRAX2.1_flat_sonic_amp"
     algorithm = WbtRslRlPpoAlgorithmCfg(
         class_name="AMPPPO",
-        motion_reconstruction_coef=1.0,
-        body_pos_aux_coef=0.0,
-        cycle_consistency_coef=0.5,
-        codebook_entropy_coef=0.02,
+        # motion_reconstruction_coef=1.0,
+        # body_pos_aux_coef=0.0,
+        # cycle_consistency_coef=0.5,
+        # codebook_entropy_coef=0.02,
+
+        motion_reconstruction_coef=0.0,
+        body_pos_aux_coef=0,
+        cycle_consistency_coef=0.0,
+        codebook_entropy_coef=0.0,
+
         amp_cfg=RslRlAmpCfg(
             command_name="motion",
             amp_reward_coef=0.5,

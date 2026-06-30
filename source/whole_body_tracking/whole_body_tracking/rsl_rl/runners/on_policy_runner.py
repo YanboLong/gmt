@@ -93,6 +93,9 @@ class OnPolicyRunner:
                 )
 
         # evaluate the policy class
+        self._command_encoder_checkpoint_path = (
+            self.policy_cfg.pop("command_encoder_checkpoint_path", None) or ""
+        ).strip()
         policy_class = eval(self.policy_cfg.pop("class_name"))
         self.num_critics = 1
         self.reward_groups_name: list[str] = []
@@ -115,9 +118,11 @@ class OnPolicyRunner:
                 f"[MultiCritic] num_critics={self.num_critics}, "
                 f"groups={self.reward_groups_name}, weights={self.reward_group_weights}"
             )
-            policy: ActorCritic | ActorCriticRecurrent | MultiCriticActorCritic = policy_class(
-                num_obs, num_privileged_obs, self.env.num_actions, self.num_critics, **self.policy_cfg
-            ).to(self.device)
+            policy: ActorCritic | ActorCriticRecurrent | MultiCriticActorCritic | SonicRobotMotionActorCritic = (
+                policy_class(
+                    num_obs, num_privileged_obs, self.env.num_actions, self.num_critics, **self.policy_cfg
+                ).to(self.device)
+            )
         else:
             policy: ActorCritic | ActorCriticRecurrent | StudentTeacher | StudentTeacherRecurrent = policy_class(
                 num_obs, num_privileged_obs, self.env.num_actions, **self.policy_cfg
@@ -212,6 +217,24 @@ class OnPolicyRunner:
         self.tot_time = 0
         self.current_learning_iteration = 0
         self.git_status_repos = [whole_body_tracking.rsl_rl.__file__]
+
+    def maybe_load_external_command_encoder(self) -> None:
+        """新训练时从 ``command_encoder_checkpoint_path`` 加载 ``robot_encoder``。
+
+        与 ``freeze_command_encoder`` 解耦；``--resume`` 时不应调用（resume checkpoint 自带 encoder）。
+        """
+        path = getattr(self, "_command_encoder_checkpoint_path", "") or ""
+        if not path:
+            return
+        policy = self.alg.policy
+        if not isinstance(policy, SonicRobotMotionActorCritic):
+            raise TypeError(
+                "policy.command_encoder_checkpoint_path 仅适用于 SonicRobotMotionActorCritic，"
+                f"当前为 {type(policy).__name__}。"
+            )
+        if not self.disable_logs:
+            print(f"[CommandEncoder] 从外部 checkpoint 加载 robot_encoder: {path}", flush=True)
+        policy.load_command_encoder_from_checkpoint(path)
 
     def _maybe_load_obs_normalizer_from_residual_pretrained(self) -> None:
         """残差微调时从同一预训练 .pt 恢复观测归一化。
@@ -707,6 +730,9 @@ class OnPolicyRunner:
             except (AttributeError, KeyError) as e:
                 if not self.disable_logs:
                     print(f"[Resume] skip set_global_sim_step: {e}")
+        if hasattr(self.alg, "reset_value_loss_guard"):
+            self.alg.reset_value_loss_guard()
+            print("[Resume] value_loss guard EMA reset.")
         return loaded_dict["infos"]
 
     def get_inference_policy(self, device=None):
@@ -796,6 +822,9 @@ class OnPolicyRunner:
             )
 
         # initialize torch distributed
-        torch.distributed.init_process_group(backend="nccl", rank=self.gpu_global_rank, world_size=self.gpu_world_size)
+        if not torch.distributed.is_initialized():
+            torch.distributed.init_process_group(
+                backend="nccl", rank=self.gpu_global_rank, world_size=self.gpu_world_size
+            )
         # set device to the local rank (or 0 when each process only sees one GPU)
         torch.cuda.set_device(0 if os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1" else self.gpu_local_rank)

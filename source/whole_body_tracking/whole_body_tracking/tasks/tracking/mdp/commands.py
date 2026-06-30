@@ -12,6 +12,14 @@ from typing import TYPE_CHECKING
 
 # 支持的 motion 文件扩展名
 _MOTION_EXTENSIONS = {".npz", ".npy"}
+_MOTION_TENSOR_ATTRS = (
+    "joint_pos",
+    "joint_vel",
+    "body_pos_w",
+    "body_quat_w",
+    "body_lin_vel_w",
+    "body_ang_vel_w",
+)
 
 from isaaclab.assets import Articulation
 from isaaclab.managers import CommandTerm, CommandTermCfg
@@ -33,34 +41,93 @@ if TYPE_CHECKING:
 
 
 class MotionLoader:
+    """单条 motion 的 CPU/GPU 张量容器；加载时只保留 ``body_indexes`` 对应的刚体。"""
+
     def __init__(self, motion_file: str, body_indexes: Sequence[int], device: str = "cpu"):
         assert os.path.isfile(motion_file), f"Invalid file path: {motion_file}"
         data = np.load(motion_file)
-        self.fps = data["fps"]
+        self.fps = float(data["fps"])
+        if isinstance(body_indexes, torch.Tensor):
+            body_idx = body_indexes.detach().cpu().tolist()
+        else:
+            body_idx = list(body_indexes)
         self.joint_pos = torch.tensor(data["joint_pos"], dtype=torch.float32, device=device)
         self.joint_vel = torch.tensor(data["joint_vel"], dtype=torch.float32, device=device)
-        self._body_pos_w = torch.tensor(data["body_pos_w"], dtype=torch.float32, device=device)
-        self._body_quat_w = torch.tensor(data["body_quat_w"], dtype=torch.float32, device=device)
-        self._body_lin_vel_w = torch.tensor(data["body_lin_vel_w"], dtype=torch.float32, device=device)
-        self._body_ang_vel_w = torch.tensor(data["body_ang_vel_w"], dtype=torch.float32, device=device)
-        self._body_indexes = body_indexes
+        self._body_pos_w = torch.tensor(data["body_pos_w"][:, body_idx], dtype=torch.float32, device=device)
+        self._body_quat_w = torch.tensor(data["body_quat_w"][:, body_idx], dtype=torch.float32, device=device)
+        self._body_lin_vel_w = torch.tensor(data["body_lin_vel_w"][:, body_idx], dtype=torch.float32, device=device)
+        self._body_ang_vel_w = torch.tensor(data["body_ang_vel_w"][:, body_idx], dtype=torch.float32, device=device)
+        self._body_indexes = body_idx
         self.time_step_total = self.joint_pos.shape[0]
 
     @property
     def body_pos_w(self) -> torch.Tensor:
-        return self._body_pos_w[:, self._body_indexes]
+        return self._body_pos_w
 
     @property
     def body_quat_w(self) -> torch.Tensor:
-        return self._body_quat_w[:, self._body_indexes]
+        return self._body_quat_w
 
     @property
     def body_lin_vel_w(self) -> torch.Tensor:
-        return self._body_lin_vel_w[:, self._body_indexes]
+        return self._body_lin_vel_w
 
     @property
     def body_ang_vel_w(self) -> torch.Tensor:
-        return self._body_ang_vel_w[:, self._body_indexes]
+        return self._body_ang_vel_w
+
+
+class _MotionTensorSlice:
+    """``motion_tensors`` 上的一段零拷贝视图，供 AMP / ONNX 导出复用，不重复占显存。"""
+
+    __slots__ = ("time_step_total", "fps", "_start", "_end", "_tensors")
+
+    def __init__(self, tensors: dict[str, torch.Tensor], start: int, end: int, fps: float):
+        self._tensors = tensors
+        self._start = start
+        self._end = end
+        self.time_step_total = end - start
+        self.fps = fps
+
+    @property
+    def joint_pos(self) -> torch.Tensor:
+        return self._tensors["joint_pos"][self._start : self._end]
+
+    @property
+    def joint_vel(self) -> torch.Tensor:
+        return self._tensors["joint_vel"][self._start : self._end]
+
+    @property
+    def _body_pos_w(self) -> torch.Tensor:
+        return self._tensors["body_pos_w"][self._start : self._end]
+
+    @property
+    def _body_quat_w(self) -> torch.Tensor:
+        return self._tensors["body_quat_w"][self._start : self._end]
+
+    @property
+    def _body_lin_vel_w(self) -> torch.Tensor:
+        return self._tensors["body_lin_vel_w"][self._start : self._end]
+
+    @property
+    def _body_ang_vel_w(self) -> torch.Tensor:
+        return self._tensors["body_ang_vel_w"][self._start : self._end]
+
+    @property
+    def body_pos_w(self) -> torch.Tensor:
+        return self._body_pos_w
+
+    @property
+    def body_quat_w(self) -> torch.Tensor:
+        return self._body_quat_w
+
+    @property
+    def body_lin_vel_w(self) -> torch.Tensor:
+        return self._body_lin_vel_w
+
+    @property
+    def body_ang_vel_w(self) -> torch.Tensor:
+        return self._body_ang_vel_w
 
 
 class MotionCommand(CommandTerm):
@@ -135,15 +202,41 @@ class MotionCommand(CommandTerm):
 
         assert len(motion_files) > 0, "必须提供至少一个 motion_file 或 motion_files"
 
-        self.motion_loaders = [
-            MotionLoader(motion_file=mf, body_indexes=self.body_indexes, device=self.device) for mf in motion_files
-        ]
-        self.num_motions = len(self.motion_loaders)
-        self.motion_lengths = torch.tensor(
-            [m.time_step_total for m in self.motion_loaders], device=self.device, dtype=torch.long
-        )
+        # CPU 逐文件加载 → 单次 cat → 一次上传 GPU，避免「每文件一个 MotionLoader@GPU + motion_tensors」双份显存。
+        motion_lengths_list: list[int] = []
+        motion_fps_list: list[float] = []
+        cpu_parts: dict[str, list[torch.Tensor]] = {attr: [] for attr in _MOTION_TENSOR_ATTRS}
+        for mf in motion_files:
+            loader = MotionLoader(motion_file=mf, body_indexes=self.body_indexes, device="cpu")
+            motion_lengths_list.append(loader.time_step_total)
+            motion_fps_list.append(loader.fps)
+            for attr in _MOTION_TENSOR_ATTRS:
+                cpu_parts[attr].append(getattr(loader, attr))
+            del loader
+
+        self.num_motions = len(motion_files)
+        self.motion_lengths = torch.tensor(motion_lengths_list, device=self.device, dtype=torch.long)
         self.motion_offsets = torch.zeros(self.num_motions + 1, device=self.device, dtype=torch.long)
         self.motion_offsets[1:] = torch.cumsum(self.motion_lengths, dim=0)
+        self.motion_tensors = {
+            attr: torch.cat(cpu_parts[attr], dim=0).to(self.device) for attr in _MOTION_TENSOR_ATTRS
+        }
+        del cpu_parts
+        self.motion_loaders = [
+            _MotionTensorSlice(
+                self.motion_tensors,
+                int(self.motion_offsets[i].item()),
+                int(self.motion_offsets[i + 1].item()),
+                motion_fps_list[i],
+            )
+            for i in range(self.num_motions)
+        ]
+        total_frames = int(self.motion_offsets[-1].item())
+        motion_bytes = sum(t.numel() * t.element_size() for t in self.motion_tensors.values())
+        print(
+            f"[MotionCommand] motion bank: {self.num_motions} files, {total_frames} frames, "
+            f"GPU ≈ {motion_bytes / (1024 ** 2):.1f} MiB (single copy)"
+        )
         # 计算 episode 最大步数（timeout）
         self.max_episode_steps = int(env.max_episode_length)
         # 有效时长 = min(motion_length, timeout)，用于计算存活比例
@@ -170,18 +263,6 @@ class MotionCommand(CommandTerm):
         else:
             self.motion_sample_weights = self.motion_lengths.float() / self.motion_lengths.sum().float()
         self.adaptive_weights = self.motion_sample_weights.clone()
-        # 预先堆叠所有 motion 张量，后续通过 offset+index 一次性 gather，避免循环
-        self.motion_tensors = {
-            attr: torch.cat([getattr(m, attr) for m in self.motion_loaders], dim=0)
-            for attr in (
-                "joint_pos",
-                "joint_vel",
-                "body_pos_w",
-                "body_quat_w",
-                "body_lin_vel_w",
-                "body_ang_vel_w",
-            )
-        }
         self.time_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         self.start_time_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)  # 记录起始时间步
         self.motion_indices = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
@@ -198,21 +279,25 @@ class MotionCommand(CommandTerm):
         self._cached_body_quat_w = torch.zeros(self.num_envs, num_bodies, 4, device=self.device)
         self._cached_body_lin_vel_w = torch.zeros(self.num_envs, num_bodies, 3, device=self.device)
         self._cached_body_ang_vel_w = torch.zeros(self.num_envs, num_bodies, 3, device=self.device)
+        self._num_bodies = num_bodies
+        self._all_env_ids = torch.arange(self.num_envs, device=self.device, dtype=torch.long)
+        self._env_origins = env.scene.env_origins
+        self._delta_pos_w = torch.zeros(self.num_envs, num_bodies, 3, device=self.device)
 
         sim_dt = float(env.cfg.decimation * env.cfg.sim.dt)
         bin_dur = self.cfg.adaptive_bin_duration_s
         if bin_dur is not None and bin_dur > 0:
             self.bin_counts = torch.tensor(
                 [
-                    max(1, int(math.ceil(motion.time_step_total * sim_dt / bin_dur)))
-                    for motion in self.motion_loaders
+                    max(1, int(math.ceil(length * sim_dt / bin_dur)))
+                    for length in motion_lengths_list
                 ],
                 device=self.device,
                 dtype=torch.long,
             )
         else:
             self.bin_counts = torch.tensor(
-                [int(motion.time_step_total // (1 / sim_dt)) + 1 for motion in self.motion_loaders],
+                [int(length // (1 / sim_dt)) + 1 for length in motion_lengths_list],
                 device=self.device,
                 dtype=torch.long,
             )
@@ -235,6 +320,8 @@ class MotionCommand(CommandTerm):
         self.metrics["error_body_rot"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["error_body_pos_global"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["error_body_rot_global"] = torch.zeros(self.num_envs, device=self.device)
+        self.metrics["error_body_lin_vel"] = torch.zeros(self.num_envs, device=self.device)
+        self.metrics["error_body_ang_vel"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["error_joint_pos"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["error_joint_vel"] = torch.zeros(self.num_envs, device=self.device)
         self.metrics["mpjpe"] = torch.zeros(self.num_envs, device=self.device)  # Mean Per-Joint Position Error (mm)
@@ -287,7 +374,7 @@ class MotionCommand(CommandTerm):
         self.metrics["motion_sampling_prob_entropy"] = torch.zeros(self.num_envs, device=self.device)
 
         # 初始为每个环境随机分配一个运动序列
-        self._assign_motion(torch.arange(self.num_envs, device=self.device, dtype=torch.long))
+        self._assign_motion(self._all_env_ids)
         if self.cfg.play_mode:
             self.time_steps.zero_()
             self.start_time_steps.zero_()
@@ -467,21 +554,28 @@ class MotionCommand(CommandTerm):
         Args:
             env_ids: 如果提供，只刷新指定环境的缓存；否则刷新所有环境
         """
-        if env_ids is None:
-            env_ids = torch.arange(self.num_envs, device=self.device, dtype=torch.long)
-        
-        # 边界检查：如果 env_ids 为空，直接返回
-        if len(env_ids) == 0:
-            return
-        
         lengths = self.motion_lengths[self.motion_indices]
         t = torch.minimum(self.time_steps, lengths - 1)
         idx = self.motion_offsets[self.motion_indices] + t
-        
-        # 只更新指定环境的缓存
+
+        if env_ids is None:
+            self._cached_joint_pos.copy_(self.motion_tensors["joint_pos"][idx])
+            self._cached_joint_vel.copy_(self.motion_tensors["joint_vel"][idx])
+            self._cached_body_pos_w.copy_(self.motion_tensors["body_pos_w"][idx])
+            self._cached_body_pos_w.add_(self._env_origins[:, None, :])
+            self._cached_body_quat_w.copy_(self.motion_tensors["body_quat_w"][idx])
+            self._cached_body_lin_vel_w.copy_(self.motion_tensors["body_lin_vel_w"][idx])
+            self._cached_body_ang_vel_w.copy_(self.motion_tensors["body_ang_vel_w"][idx])
+            return
+
+        if env_ids.numel() == 0:
+            return
+
         self._cached_joint_pos[env_ids] = self.motion_tensors["joint_pos"][idx[env_ids]]
         self._cached_joint_vel[env_ids] = self.motion_tensors["joint_vel"][idx[env_ids]]
-        self._cached_body_pos_w[env_ids] = self.motion_tensors["body_pos_w"][idx[env_ids]] + self._env.scene.env_origins[env_ids, None, :]
+        self._cached_body_pos_w[env_ids] = (
+            self.motion_tensors["body_pos_w"][idx[env_ids]] + self._env_origins[env_ids, None, :]
+        )
         self._cached_body_quat_w[env_ids] = self.motion_tensors["body_quat_w"][idx[env_ids]]
         self._cached_body_lin_vel_w[env_ids] = self.motion_tensors["body_lin_vel_w"][idx[env_ids]]
         self._cached_body_ang_vel_w[env_ids] = self.motion_tensors["body_ang_vel_w"][idx[env_ids]]
@@ -566,7 +660,7 @@ class MotionCommand(CommandTerm):
 
         # ---- 3. 均匀分量（P_uniform）----
         # 按时长加权：时长越长的运动序列采样概率越高
-        prob_uniform = self.motion_sample_weights.clone()
+        prob_uniform = self.motion_sample_weights
 
         # ---- 4. Warmup + Ramp 混合 ----
         progress = self._motion_sampling_progress()
@@ -590,7 +684,7 @@ class MotionCommand(CommandTerm):
         # 归一化
         weight_sum = adaptive_weights.sum()
         if weight_sum <= 0:
-            adaptive_weights = prob_uniform  # 默认使用时长权重
+            adaptive_weights = prob_uniform.clone()  # 默认使用时长权重（clone 避免与 motion_sample_weights 别名）
         else:
             adaptive_weights = adaptive_weights / weight_sum
 
@@ -655,42 +749,6 @@ class MotionCommand(CommandTerm):
         return self.robot.data.body_ang_vel_w[:, self.robot_anchor_body_index]
 
     def _update_metrics(self):
-        self.metrics["error_anchor_pos"] = torch.norm(self.anchor_pos_w - self.robot_anchor_pos_w, dim=-1)
-        self.metrics["error_anchor_rot"] = quat_error_magnitude(self.anchor_quat_w, self.robot_anchor_quat_w)
-        self.metrics["error_anchor_lin_vel"] = torch.norm(self.anchor_lin_vel_w - self.robot_anchor_lin_vel_w, dim=-1)
-        self.metrics["error_anchor_ang_vel"] = torch.norm(self.anchor_ang_vel_w - self.robot_anchor_ang_vel_w, dim=-1)
-
-        self.metrics["error_body_pos"] = torch.norm(self.body_pos_relative_w - self.robot_body_pos_w, dim=-1).mean(
-            dim=-1
-        )
-        self.metrics["error_body_rot"] = quat_error_magnitude(self.body_quat_relative_w, self.robot_body_quat_w).mean(
-            dim=-1
-        )
-        self.metrics["error_body_pos_global"] = torch.norm(self.body_pos_w - self.robot_body_pos_w, dim=-1).mean(
-            dim=-1
-        )
-        self.metrics["error_body_rot_global"] = quat_error_magnitude(self.body_quat_w, self.robot_body_quat_w).mean(
-            dim=-1
-        )
-        self.metrics["error_body_lin_vel"] = torch.norm(self.body_lin_vel_w - self.robot_body_lin_vel_w, dim=-1).mean(
-            dim=-1
-        )
-        self.metrics["error_body_ang_vel"] = torch.norm(self.body_ang_vel_w - self.robot_body_ang_vel_w, dim=-1).mean(
-            dim=-1
-        )
-
-        self.metrics["error_joint_pos"] = torch.norm(self.joint_pos - self.robot_joint_pos, dim=-1)
-        self.metrics["error_joint_vel"] = torch.norm(self.joint_vel - self.robot_joint_vel, dim=-1)
-
-        # MPJPE (Mean Per-Joint Position Error): root-relative, in millimeters (mm)
-        # This is the standard metric used in motion tracking literature
-        self.metrics["mpjpe"] = (
-            torch.norm(self.body_pos_relative_w - self.robot_body_pos_w, dim=-1).mean(dim=-1) * 1000.0
-        )
-
-        self._update_motion_stats()
-
-    def _update_motion_stats(self):
         """按序列汇总失败率（终止标记），做滑动平均并可选打印。"""
         self._motion_metrics_step += 1
 
@@ -699,60 +757,87 @@ class MotionCommand(CommandTerm):
             self.cfg.motion_metrics_log_interval > 0
             and self._motion_metrics_step % self.cfg.motion_metrics_log_interval == 0
         ):
-            # 计算存活比例：avg_survival / min(motion_length, timeout)
-            survival_ratio = self.motion_avg_survival_time / self.motion_effective_lengths.float().clamp(min=1)
-            progress = self._motion_sampling_progress()
-            
-            sorted_indices = torch.argsort(self.motion_avg_survival_time, descending=False)  # 从低到高
-            top_k = min(100, len(sorted_indices))
+            self.metrics["error_anchor_pos"] = torch.norm(self.anchor_pos_w - self.robot_anchor_pos_w, dim=-1)
+            self.metrics["error_anchor_rot"] = quat_error_magnitude(self.anchor_quat_w, self.robot_anchor_quat_w)
+            self.metrics["error_anchor_lin_vel"] = torch.norm(self.anchor_lin_vel_w - self.robot_anchor_lin_vel_w, dim=-1)
+            self.metrics["error_anchor_ang_vel"] = torch.norm(self.anchor_ang_vel_w - self.robot_anchor_ang_vel_w, dim=-1)
 
-            def _fmt_time(seconds: float) -> str:
-                if seconds < 60:
-                    return f"{seconds:.1f}s"
-                if seconds < 3600:
-                    return f"{seconds / 60:.1f}min"
-                hours = int(seconds // 3600)
-                minutes = (seconds % 3600) / 60
-                return f"{hours}h{minutes:.1f}min"
-
-            # 分别统计每个文件夹的总时长、配置目标权重、实际采样概率
-            total_config_weight = max(1e-9, sum(self._folder_to_config_weight.values()) if self._folder_to_config_weight else 1.0)
-            folder_time_strs: list[str] = []
-            for folder_name in sorted(self._folder_to_indices.keys()):
-                indices = self._folder_to_indices[folder_name]
-                folder_steps = self.motion_lengths[indices].sum().item()
-                folder_seconds = folder_steps * self.sim_dt
-                folder_prob = self.adaptive_weights[indices].sum().item()
-                cfg_w = self._folder_to_config_weight.get(folder_name)
-                cfg_pct = f"cfg={cfg_w / total_config_weight:.1%}" if cfg_w is not None else ""
-                folder_time_strs.append(f"\n# {folder_name}: {_fmt_time(folder_seconds)} ### {folder_prob:.2%} {cfg_pct}")
-            header = (
-                f"[MotionStats @ step {self._motion_metrics_step}] "
-                f"ramp_progress={progress:.2%}\n"
-                f"  time_by_folder: {', '.join(folder_time_strs)}\n"
+            self.metrics["error_body_pos"] = torch.norm(self.body_pos_relative_w - self.robot_body_pos_w, dim=-1).mean(
+                dim=-1
             )
-            print(header)
-            # 打印表头
-            print(f"{'#':<3} {'File':<30} {'Dur':<10} {'Surv':<8} {'Time':<12} {'Prob':<8}")
-            print("-" * 95)
-            for rank, idx in enumerate(sorted_indices[:top_k]):
-                i = int(idx.item())
-                ratio = survival_ratio[i].item()
-                prob = self.adaptive_weights[i].item()
-                eff_len = self.motion_effective_lengths[i].item()
-                file_duration_s = self.motion_lengths[i].item() * self.sim_dt
-                duration_str = _fmt_time(file_duration_s)
-                p = Path(self.motion_files[i])
-                motion_name = f"{p.parent.name}/{p.name}"
-                # 截断过长的文件名
-                if len(motion_name) > 28:
-                    motion_name = motion_name[:25] + "..."
-                print(
-                    f"{rank + 1:<3} {motion_name:<30} {duration_str:<10} "
-                    f"{ratio:>6.1%} "
-                    f"{self.motion_avg_survival_time[i].item():>5.0f}/{eff_len:>5.0f} "
-                    f"{prob:>6.2%} "
-                )
+            self.metrics["error_body_rot"] = quat_error_magnitude(self.body_quat_relative_w, self.robot_body_quat_w).mean(
+                dim=-1
+            )
+            self.metrics["error_body_pos_global"] = torch.norm(self.body_pos_w - self.robot_body_pos_w, dim=-1).mean(
+                dim=-1
+            )
+            self.metrics["error_body_rot_global"] = quat_error_magnitude(self.body_quat_w, self.robot_body_quat_w).mean(
+                dim=-1
+            )
+            self.metrics["error_body_lin_vel"] = torch.norm(self.body_lin_vel_w - self.robot_body_lin_vel_w, dim=-1).mean(
+                dim=-1
+            )
+            self.metrics["error_body_ang_vel"] = torch.norm(self.body_ang_vel_w - self.robot_body_ang_vel_w, dim=-1).mean(
+                dim=-1
+            )
+
+            self.metrics["error_joint_pos"] = torch.norm(self.joint_pos - self.robot_joint_pos, dim=-1)
+            self.metrics["error_joint_vel"] = torch.norm(self.joint_vel - self.robot_joint_vel, dim=-1)
+
+            # MPJPE (Mean Per-Joint Position Error): root-relative, in millimeters (mm)
+            # This is the standard metric used in motion tracking literature
+            self.metrics["mpjpe"] = (
+                torch.norm(self.body_pos_relative_w - self.robot_body_pos_w, dim=-1).mean(dim=-1) * 1000.0
+            )
+
+            self._update_motion_stats()
+
+    def _update_motion_stats(self):
+        
+        # 计算存活比例：avg_survival / min(motion_length, timeout)
+        survival_ratio = self.motion_avg_survival_time / self.motion_effective_lengths.float().clamp(min=1)
+        progress = self._motion_sampling_progress()
+        
+        sorted_indices = torch.argsort(self.motion_avg_survival_time, descending=False)  # 从低到高
+        top_k = min(100, len(sorted_indices))
+
+        def _fmt_time(seconds: float) -> str:
+            if seconds < 60:
+                return f"{seconds:.1f}s"
+            if seconds < 3600:
+                return f"{seconds / 60:.1f}min"
+            hours = int(seconds // 3600)
+            minutes = (seconds % 3600) / 60
+            return f"{hours}h{minutes:.1f}min"
+
+        total_seconds = self.motion_lengths.sum().item() * self.sim_dt
+        header = (
+            f"[MotionStats @ step {self._motion_metrics_step}] "
+            f"ramp_progress={progress:.2%}\n"
+            f"  total_time: {_fmt_time(total_seconds)}\n"
+        )
+        print(header)
+        # 打印表头
+        print(f"{'#':<3} {'File':<50} {'Dur':<10} {'Surv':<8} {'Time':<12} {'Prob':<8}")
+        print("-" * 95)
+        for rank, idx in enumerate(sorted_indices[:top_k]):
+            i = int(idx.item())
+            ratio = survival_ratio[i].item()
+            prob = self.adaptive_weights[i].item()
+            eff_len = self.motion_effective_lengths[i].item()
+            file_duration_s = self.motion_lengths[i].item() * self.sim_dt
+            duration_str = _fmt_time(file_duration_s)
+            p = Path(self.motion_files[i])
+            motion_name = p.stem
+            # 截断过长的文件名
+            if len(motion_name) > 48:
+                motion_name = motion_name[:45] + "..."
+            print(
+                f"{rank + 1:<3} {motion_name:<50} {duration_str:<10} "
+                f"{ratio:>6.1%} "
+                f"{self.motion_avg_survival_time[i].item():>5.0f}/{eff_len:>5.0f} "
+                f"{prob:>6.2%} "
+            )
 
     def _update_bin_failed_counts(self, env_ids: torch.Tensor):
         """用终止前的 motion/time_steps 更新失败 bin 统计和存活时间（在 _assign_motion 之前调用）。
@@ -904,10 +989,13 @@ class MotionCommand(CommandTerm):
             #         f"bin_count={bin_count}"
             #     )
 
-    def _resample_command(self, env_ids: Sequence[int]):
-        if len(env_ids) == 0:
+    def _resample_command(self, env_ids):
+        # 注意：本方法既在 _update_command 里被调用，也会被基类 CommandTerm.reset()
+        # → _resample() 在 episode 终止/重置时调用，因此必须自包含：刷新缓存 + 写 sim。
+        if not isinstance(env_ids, torch.Tensor):
+            env_ids = torch.tensor(list(env_ids), device=self.device, dtype=torch.long)
+        if env_ids.numel() == 0:
             return
-        env_ids = torch.tensor(list(env_ids), device=self.device, dtype=torch.long)
         # 先用终止前的 motion/time_steps 更新失败统计
         self._update_bin_failed_counts(env_ids)
         # 重新分配 motion（会重置 time_steps 为 0）
@@ -919,13 +1007,11 @@ class MotionCommand(CommandTerm):
         if self.cfg.play_mode:
             self.start_time_steps[env_ids] = 0
         self._resample_normal_command(env_ids)
-         
-
 
     def _resample_normal_command(self, env_ids: torch.Tensor):
 
         """Resample command with motion randomization for normal environments."""
-        # 刷新指定环境的缓存，确保使用新采样的运动数据
+        # 刷新指定环境的缓存，确保使用新采样的运动数据（reset 路径依赖此刷新）
         self._refresh_motion_cache(env_ids)
         root_pos = self.body_pos_w[:, 0].clone()
         root_ori = self.body_quat_w[:, 0].clone()
@@ -962,18 +1048,17 @@ class MotionCommand(CommandTerm):
         self._global_sim_step += 1
         # 频率抖动：有概率对 time_steps 施加随机偏移，模拟不稳定采样；带 cooldown 避免同一 env 短时间内重复
         if (not self.cfg.play_mode) and self.cfg.motion_freq_jitter_prob > 0:
-            jitter = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
             rand = torch.rand(self.num_envs, device=self.device)
             # 冷却：距上次 jitter 已过 cooldown 秒的 env 才有资格被采样
             cooldown_steps = max(1, int(round(self.cfg.motion_freq_jitter_cooldown_s / max(self.sim_dt, 1e-9))))
             steps_since_jitter = self._global_sim_step - self._last_jitter_global_step
             eligible_mask = steps_since_jitter >= cooldown_steps
             jitter_mask = (rand < self.cfg.motion_freq_jitter_prob) & eligible_mask
-            n_jitter = jitter_mask.sum().item()
-            if n_jitter > 0:
-                jitter_time = int(25 * self._motion_sampling_progress())
-                jitter[jitter_mask] = torch.randint(0, jitter_time + 1, (n_jitter,), device=self.device, dtype=torch.long)
-                self._last_jitter_global_step[jitter_mask] = self._global_sim_step
+            # 全向量化，避免 .item() 引发的每步 GPU 同步
+            jitter_time = int(25 * self._motion_sampling_progress())
+            jitter_full = torch.randint(0, jitter_time + 1, (self.num_envs,), device=self.device, dtype=torch.long)
+            jitter = torch.where(jitter_mask, jitter_full, torch.zeros_like(jitter_full))
+            self._last_jitter_global_step[jitter_mask] = self._global_sim_step
             self.time_steps += 1 + jitter
             self.start_time_steps += jitter
         else:
@@ -981,27 +1066,27 @@ class MotionCommand(CommandTerm):
         
         motion_lengths = self.motion_lengths[self.motion_indices]
         env_ids = torch.where(self.time_steps >= motion_lengths)[0]
+        # _resample_command 内部已刷新 env_ids 并写 sim；这里再做全量刷新覆盖未过期 env 的时间步推进
         self._resample_command(env_ids)
-        # resample 后 motion_indices/time_steps 可能变化，刷新缓存
         self._refresh_motion_cache()
 
-        num_bodies = len(self.cfg.body_names)
-        anchor_pos_w_repeat = self.anchor_pos_w[:, None, :].expand(-1, num_bodies, -1)
-        anchor_quat_w_repeat = self.anchor_quat_w[:, None, :].expand(-1, num_bodies, -1)
-        robot_anchor_pos_w_repeat = self.robot_anchor_pos_w[:, None, :].expand(-1, num_bodies, -1)
-        robot_anchor_quat_w_repeat = self.robot_anchor_quat_w[:, None, :].expand(-1, num_bodies, -1)
+        nb = self._num_bodies
+        anchor_pos_w_repeat = self.anchor_pos_w[:, None, :].expand(-1, nb, -1)
+        anchor_quat_w_repeat = self.anchor_quat_w[:, None, :].expand(-1, nb, -1)
+        robot_anchor_pos_w_repeat = self.robot_anchor_pos_w[:, None, :].expand(-1, nb, -1)
+        robot_anchor_quat_w_repeat = self.robot_anchor_quat_w[:, None, :].expand(-1, nb, -1)
 
-        delta_pos_w = robot_anchor_pos_w_repeat.clone()
-        delta_pos_w[..., 2] = anchor_pos_w_repeat[..., 2]
+        self._delta_pos_w[..., :2] = robot_anchor_pos_w_repeat[..., :2]
+        self._delta_pos_w[..., 2:3] = anchor_pos_w_repeat[..., 2:3]
         delta_ori_w = yaw_quat(quat_mul(robot_anchor_quat_w_repeat, quat_inv(anchor_quat_w_repeat)))
 
         self.body_quat_relative_w = quat_mul(delta_ori_w, self.body_quat_w)
-        self.body_pos_relative_w = delta_pos_w + quat_apply(delta_ori_w, self.body_pos_w - anchor_pos_w_repeat)
+        self.body_pos_relative_w = self._delta_pos_w + quat_apply(delta_ori_w, self.body_pos_w - anchor_pos_w_repeat)
 
-        # 向量化更新 bin_failed_counts（2D 张量操作，无循环）
+        # 向量化更新 bin_failed_counts（2D 张量原地操作，无循环、无新分配）
         alpha = self.cfg.adaptive_alpha
-        self.bin_failed_counts = alpha * self._current_bin_failed + (1 - alpha) * self.bin_failed_counts
-        self.bin_total_counts = alpha * self._current_bin_total + (1 - alpha) * self.bin_total_counts
+        self.bin_failed_counts.mul_(1 - alpha).add_(self._current_bin_failed, alpha=alpha)
+        self.bin_total_counts.mul_(1 - alpha).add_(self._current_bin_total, alpha=alpha)
         self._current_bin_failed.zero_()
         self._current_bin_total.zero_()
 

@@ -21,6 +21,7 @@ FSQ 采用有限级标量量化 + STE，对应论文中的 vector quantizer（�
 from __future__ import annotations
 
 import math
+import os
 
 import torch
 import torch.nn as nn
@@ -220,6 +221,7 @@ class SonicRobotMotionActorCritic(nn.Module):
         num_actor_obs: int,
         num_critic_obs: int,
         num_actions: int,
+        num_critics: int = 1,
         proprio_dim: int = 93,
         history_length: int = 10,
         cmd_per_frame_dim: int = 38,
@@ -227,10 +229,12 @@ class SonicRobotMotionActorCritic(nn.Module):
         token_dim: int = 64,
         fsq_num_levels: int = 8,
         critic_hidden_dims: list[int] | None = None,
+        critic_head_hidden_dims: list[int] | None = None,
         activation: str = "elu",
         init_noise_std: float = 1.0,
         noise_std_type: str = "scalar",
         enable_motion_reconstruction: bool = True,
+        freeze_command_encoder: bool = False,
         diag_std_min: float = 1e-3,
         diag_std_max: float = 0.5,
         # ---- 本体历史编码器 ----
@@ -249,6 +253,8 @@ class SonicRobotMotionActorCritic(nn.Module):
         super().__init__()
         
         critic_hidden_dims = critic_hidden_dims or [256, 256, 256]
+        critic_head_hidden_dims = critic_head_hidden_dims or [128]
+        self.num_critics = max(1, int(num_critics))
 
         self.proprio_dim = proprio_dim
         self.history_length = history_length
@@ -258,6 +264,7 @@ class SonicRobotMotionActorCritic(nn.Module):
         self.fsq_num_levels = int(fsq_num_levels)
         self.num_critic_obs = num_critic_obs
         self.enable_motion_reconstruction = enable_motion_reconstruction
+        self.freeze_command_encoder = bool(freeze_command_encoder)
         self.diag_std_min = float(diag_std_min)
         self.diag_std_max = float(diag_std_max)
 
@@ -346,19 +353,49 @@ class SonicRobotMotionActorCritic(nn.Module):
         self.motion_body_pos_decoder = None
         self.robot_body_pos_decoder = None
 
-        critic_layers: list[nn.Module] = []
-        prev_dim = num_critic_obs
-        for hidden_dim in critic_hidden_dims:
-            critic_layers.append(nn.Linear(prev_dim, hidden_dim))
-            critic_layers.append(torch.nn.SiLU())
-            prev_dim = hidden_dim
-        critic_layers.append(nn.Linear(prev_dim, 1))
-        self.critic = nn.Sequential(*critic_layers)
+        self.critic: nn.Sequential | None
+        self.shared_trunk: nn.Sequential | None
+        self.critic_heads: nn.ModuleList | None
+        if self.num_critics <= 1:
+            critic_layers: list[nn.Module] = []
+            prev_dim = num_critic_obs
+            for hidden_dim in critic_hidden_dims:
+                critic_layers.append(nn.Linear(prev_dim, hidden_dim))
+                critic_layers.append(torch.nn.SiLU())
+                prev_dim = hidden_dim
+            critic_layers.append(nn.Linear(prev_dim, 1))
+            self.critic = nn.Sequential(*critic_layers)
+            self.shared_trunk = None
+            self.critic_heads = None
+        else:
+            shared_layers: list[nn.Module] = []
+            prev_dim = num_critic_obs
+            for hidden_dim in critic_hidden_dims:
+                shared_layers.append(nn.Linear(prev_dim, hidden_dim))
+                shared_layers.append(torch.nn.SiLU())
+                prev_dim = hidden_dim
+            self.shared_trunk = nn.Sequential(*shared_layers)
+            self.critic_heads = nn.ModuleList()
+            for _ in range(self.num_critics):
+                head_layers: list[nn.Module] = []
+                head_in = prev_dim
+                for hidden_dim in critic_head_hidden_dims:
+                    head_layers.append(nn.Linear(head_in, hidden_dim))
+                    head_layers.append(torch.nn.SiLU())
+                    head_in = hidden_dim
+                head_layers.append(nn.Linear(head_in, 1))
+                self.critic_heads.append(nn.Sequential(*head_layers))
+            self.critic = None
 
         total_params = sum(p.numel() for p in self.parameters())
         enc_params = sum(p.numel() for p in self.robot_encoder.parameters())
         act_params = sum(p.numel() for p in self.actor.parameters())
-        cri_params = sum(p.numel() for p in self.critic.parameters())
+        if self.critic is not None:
+            cri_params = sum(p.numel() for p in self.critic.parameters())
+        else:
+            cri_params = sum(p.numel() for p in self.shared_trunk.parameters()) + sum(
+                p.numel() for head in self.critic_heads for p in head.parameters()
+            )
         dec_r_params = (
             sum(p.numel() for p in self.motion_ref_decoder.parameters())
             if self.motion_ref_decoder is not None
@@ -401,7 +438,13 @@ class SonicRobotMotionActorCritic(nn.Module):
         print(
             f"  Policy MLP in_dim={policy_in_dim} → {num_actions}"
         )
-        print(f"  Critic: {num_critic_obs} → {critic_hidden_dims} → 1")
+        if self.num_critics <= 1:
+            print(f"  Critic: {num_critic_obs} → {critic_hidden_dims} → 1")
+        else:
+            print(
+                f"  Critic: {num_critic_obs} → shared {critic_hidden_dims} "
+                f"→ {self.num_critics} heads {critic_head_hidden_dims} → 1"
+            )
         print("-" * 60)
         print(
             f"  Params — history_enc: {hist_params:,}  robot_enc: {enc_params:,}  "
@@ -410,6 +453,9 @@ class SonicRobotMotionActorCritic(nn.Module):
             f"total: {total_params:,}"
         )
         print("=" * 60)
+
+        if self.freeze_command_encoder:
+            self._freeze_command_encoder()
 
         self.noise_std_type = noise_std_type
         if self.noise_std_type == "scalar":
@@ -430,18 +476,70 @@ class SonicRobotMotionActorCritic(nn.Module):
         # 隔离 cycle_consistency_loss 内二次过 encoder 时对 robot_encoder._last_pre_quant_tanh 的覆写。
         self._last_pre_quant_tanh: torch.Tensor | None = None
 
-    def clear_runtime_caches(self) -> None:
-        """清除前向缓存的非叶张量，避免 ``copy.deepcopy`` / ONNX 导出失败。"""
-        self._last_motion_token = None
-        self._last_history_feature = None
-        self._last_pre_quant_tanh = None
-        if hasattr(self, "robot_encoder"):
-            self.robot_encoder.clear_runtime_caches()
+    def load_command_encoder_from_checkpoint(self, checkpoint_path: str) -> None:
+        """从 runner 保存的 checkpoint 仅加载 ``robot_encoder``（E_r + FSQ）权重。
+
+        其余模块（控制解码器、critic、history encoder 等）保持当前初始化不变。
+        是否与 ``freeze_command_encoder`` 联动由调用方配置决定。
+        """
+        path = (checkpoint_path or "").strip()
+        if not path:
+            return
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"command_encoder_checkpoint_path 不存在: {path}")
+        loaded = torch.load(path, map_location="cpu", weights_only=False)
+        if isinstance(loaded, dict) and "model_state_dict" in loaded:
+            state_dict = loaded["model_state_dict"]
+        elif isinstance(loaded, dict):
+            state_dict = loaded
+        else:
+            raise TypeError(f"无法从 checkpoint 解析 state_dict: {path}")
+        state_dict = {k.replace("module.", "", 1): v for k, v in state_dict.items()}
+        prefix = "robot_encoder."
+        encoder_sd = {k[len(prefix) :]: v for k, v in state_dict.items() if k.startswith(prefix)}
+        if not encoder_sd:
+            raise KeyError(
+                f"checkpoint 中未找到 robot_encoder 权重: {path}。"
+                "请确认路径与 SONIC 策略 checkpoint 匹配。"
+            )
+        self.robot_encoder.load_state_dict(encoder_sd, strict=True)
+        print(
+            f"[SonicRobotMotionActorCritic] 已从 checkpoint 加载 robot_encoder "
+            f"({len(encoder_sd)} tensors): {path}",
+            flush=True,
+        )
+
+    def _freeze_command_encoder(self) -> None:
+        """冻结命令编码器 E_r（及辅助解码器 𝒟_r），进入仅训练控制解码器阶段。"""
+        for param in self.robot_encoder.parameters():
+            param.requires_grad = False
+        if self.motion_ref_decoder is not None:
+            for param in self.motion_ref_decoder.parameters():
+                param.requires_grad = False
+        frozen_enc = sum(p.numel() for p in self.robot_encoder.parameters())
+        frozen_dec = (
+            sum(p.numel() for p in self.motion_ref_decoder.parameters())
+            if self.motion_ref_decoder is not None
+            else 0
+        )
+        trainable_actor = sum(p.numel() for p in self.actor.parameters() if p.requires_grad)
+        trainable_hist = (
+            sum(p.numel() for p in self.history_encoder.parameters() if p.requires_grad)
+            if self.history_encoder is not None
+            else 0
+        )
+        print(
+            "[SonicRobotMotionActorCritic] freeze_command_encoder=True: "
+            f"frozen robot_enc={frozen_enc:,} motion_dec={frozen_dec:,}; "
+            f"trainable control_decoder={trainable_actor:,} history_enc={trainable_hist:,} "
+            "(+ critic / action std)."
+        )
 
     def clear_runtime_caches(self) -> None:
         """清除训练前向缓存，避免 deepcopy / ONNX 导出时携带非叶张量。"""
         self._last_motion_token = None
         self._last_history_feature = None
+        self._last_pre_quant_tanh = None
         enc = getattr(self, "robot_encoder", None)
         if enc is not None and hasattr(enc, "clear_runtime_caches"):
             enc.clear_runtime_caches()
@@ -456,7 +554,10 @@ class SonicRobotMotionActorCritic(nn.Module):
 
     def encode_robot_motion_token(self, cmd_window: torch.Tensor) -> torch.Tensor:
         """z = FSQ(E_r(g_r))，供自定义 loss（如 L_token / L_cycle）使用。"""
-        return self.robot_encoder(cmd_window)
+        token = self.robot_encoder(cmd_window)
+        if self.freeze_command_encoder:
+            token = token.detach()
+        return token
 
     def decode_robot_motion_command(self, z: torch.Tensor) -> torch.Tensor:
         """ĝ_r = 𝒟_r(z)，形状 ``(B, cmd_window_flat_dim)``。"""
@@ -486,6 +587,8 @@ class SonicRobotMotionActorCritic(nn.Module):
         Policy 前向使用带噪 command；encoder 输入 g_noisy（可复用 act 路径 ``motion_token``），
         decoder 监督目标为无噪声 g_clean（``cmd_flat_clean``）。
         """
+        if self.freeze_command_encoder:
+            return observations.new_zeros(())
         if self.motion_ref_decoder is None:
             return observations.new_zeros(())
         _, cmd_flat = self._split_obs(observations)
@@ -507,6 +610,8 @@ class SonicRobotMotionActorCritic(nn.Module):
 
         循环路径： z = E(g_noisy) → ĝ = D(z) → ẑ = E(ĝ) → g̃ = D(ẑ)
         """
+        if self.freeze_command_encoder:
+            return observations.new_zeros(())
         if self.motion_ref_decoder is None:
             return observations.new_zeros(())
         _, cmd_flat = self._split_obs(observations)
@@ -533,8 +638,10 @@ class SonicRobotMotionActorCritic(nn.Module):
 
         参数：
             temperature: 软分配温度 τ；``None`` 时按 ``1 / (L−1)²`` 自适应，使最近-次近 bin
-                的对数赔率 ~O(L=8 时 4)，既保留差异又能反传梯度。
+                的对数赔率 ~O(L=8 时 4)，                既保留差异又能反传梯度。
         """
+        if self.freeze_command_encoder:
+            return next(self.parameters()).new_zeros(())
         z_pre = self._last_pre_quant_tanh
         if z_pre is None or self.fsq_num_levels < 2:
             return next(self.parameters()).new_zeros(())
@@ -577,6 +684,8 @@ class SonicRobotMotionActorCritic(nn.Module):
         若传入 ``next_critic_observations``，则目标为下一帧的 body_pos（预测任务）；
         否则目标为当前帧的 body_pos（重构任务）。
         """
+        if self.freeze_command_encoder:
+            return observations.new_zeros(())
         if self.motion_body_pos_decoder is None or self.robot_body_pos_decoder is None:
             return observations.new_zeros(())
 
@@ -603,6 +712,8 @@ class SonicRobotMotionActorCritic(nn.Module):
     def _encode_with_token(self, observations: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         proprio_flat, cmd_flat = self._split_obs(observations)
         token = self.robot_encoder(cmd_flat)
+        if self.freeze_command_encoder:
+            token = token.detach()
         # snapshot pre-FSQ tanh 自 act-path 的首个 encoder 前向，避免后续 cycle 中的二次 encode 覆盖
         self._last_pre_quant_tanh = self.robot_encoder._last_pre_quant_tanh
 
@@ -709,4 +820,7 @@ class SonicRobotMotionActorCritic(nn.Module):
         return self.actor(self._encode(observations))
 
     def evaluate(self, critic_observations: torch.Tensor, **kwargs) -> torch.Tensor:
-        return self.critic(critic_observations)
+        if self.num_critics <= 1:
+            return self.critic(critic_observations)
+        shared = self.shared_trunk(critic_observations)
+        return torch.cat([head(shared) for head in self.critic_heads], dim=-1)

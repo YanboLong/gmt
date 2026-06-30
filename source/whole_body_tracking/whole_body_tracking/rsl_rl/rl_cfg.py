@@ -95,6 +95,7 @@ class RslRlPpoTransformerActorCriticCfg(RslRlPpoActorCriticCfg):
 class RslRlPpoSonicRobotMotionActorCriticCfg(RslRlPpoActorCriticCfg):
     """SONIC 单路 robot motion 编码 + FSQ + 深 MLP 策略（见 ``sonic_robot_motion_actor_critic``）。
 
+    ``num_critics > 1`` 时 critic 为共享 trunk + 多 value head（由 runner 按奖励组数注入）。
     动作幅值裁剪请使用 :class:`RslRlOnPolicyRunnerCfg` 的 ``clip_actions``，由 ``RslRlVecEnvWrapper`` 在 step 前执行；
     勿在策略网络或 ONNX 导出中再实现一套 clip。
     """
@@ -123,6 +124,15 @@ class RslRlPpoSonicRobotMotionActorCriticCfg(RslRlPpoActorCriticCfg):
     enable_motion_reconstruction: bool = True
     """是否实例化运动重构解码器 𝒟_r（关闭则无法使用 L_recon）。"""
 
+    freeze_command_encoder: bool = False
+    """若为 ``True``，冻结命令编码器 E_r 与 𝒟_r，仅训练控制解码器 𝒟_c、本体历史编码器、critic 与动作噪声。
+    适用于两阶段训练：先训 encoder/FSQ，再固定 token 只训 policy。此阶段应将
+    ``motion_reconstruction_coef`` / ``cycle_consistency_coef`` / ``codebook_entropy_coef`` 设为 0。"""
+
+    command_encoder_checkpoint_path: str = ""
+    """新训练（非 ``--resume``）时，从外部 ``.pt`` 仅加载 ``robot_encoder``（E_r + FSQ）权重。
+    与 ``freeze_command_encoder`` 解耦：加载后可继续训练或冻结 encoder。``--resume`` 时忽略此路径。"""
+
     diag_std_min: float = 1e-3
     """策略对角噪声下界（与 SONIC Table 4 actor std clamp 下限一致）；前向构造 Normal 时强制满足。"""
 
@@ -146,6 +156,8 @@ class RslRlPpoSonicRobotMotionActorCriticCfg(RslRlPpoActorCriticCfg):
     history_cnn_stride_size: list[int] | None = None
     """CNN encoder 每层步长；``None`` 时使用默认 ``[2, 1]``。"""
 
+    critic_head_hidden_dims: list[int] = [128]
+    """``num_critics > 1`` 时各 value head 的隐藏层；runner 按奖励组数注入 ``num_critics``。"""
 
 
 @configclass
