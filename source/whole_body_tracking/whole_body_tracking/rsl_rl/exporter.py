@@ -8,6 +8,60 @@ import os
 import torch
 
 
+def sonic_gated_mlp_in_features(module: object) -> int:
+    """``SonicGatedMLP`` 或包装它的 encoder/decoder 的第一层输入维。"""
+    body = getattr(module, "body", module)
+    if hasattr(body, "in_features"):
+        return int(body.in_features)
+    hidden = getattr(body, "hidden", None)
+    if hidden is not None and len(hidden) > 0:
+        return int(hidden[0].in_features)
+    raise AttributeError(f"Cannot resolve Sonic MLP input dim on {type(module).__name__}")
+
+
+def sonic_gated_mlp_out_features(module: object) -> int:
+    """``SonicGatedMLP`` 输出头 out_features（motion ref decoder 等）。"""
+    body = getattr(module, "body", module)
+    out = getattr(body, "out", None)
+    if out is not None:
+        return int(out.out_features)
+    raise AttributeError(f"Cannot resolve Sonic MLP output dim on {type(module).__name__}")
+
+
+def sonic_state_dict_mlp_in_features(state_dict: dict[str, torch.Tensor], prefix: str) -> int:
+    """从 checkpoint 权重推断 Sonic MLP 第一层输入维（兼容 ``body.hidden.0`` 与旧 ``fc1``）。"""
+    new_key = f"{prefix}.body.hidden.0.weight"
+    old_key = f"{prefix}.fc1.weight"
+    if new_key in state_dict:
+        return int(state_dict[new_key].shape[1])
+    if old_key in state_dict:
+        return int(state_dict[old_key].shape[1])
+    raise KeyError(
+        f"checkpoint 中未找到 {prefix} 的首层权重（期望 {new_key!r} 或 {old_key!r}）。"
+    )
+
+
+def sonic_state_dict_actor_num_actions(state_dict: dict[str, torch.Tensor], prefix: str = "actor") -> int:
+    """从 checkpoint 权重推断动作维（兼容 ``body.out`` 与旧 ``fc_out``）。"""
+    new_key = f"{prefix}.body.out.weight"
+    old_key = f"{prefix}.fc_out.weight"
+    if new_key in state_dict:
+        return int(state_dict[new_key].shape[0])
+    if old_key in state_dict:
+        return int(state_dict[old_key].shape[0])
+    raise KeyError(
+        f"checkpoint 中未找到 {prefix} 的输出层权重（期望 {new_key!r} 或 {old_key!r}）。"
+    )
+
+
+def sonic_state_dict_has_robot_encoder(state_dict: dict[str, torch.Tensor]) -> bool:
+    """checkpoint 是否含 Sonic robot_encoder 权重。"""
+    return (
+        "robot_encoder.body.hidden.0.weight" in state_dict
+        or "robot_encoder.fc1.weight" in state_dict
+    )
+
+
 def export_policy_as_jit(policy: object, normalizer: object | None, path: str, filename="policy.pt"):
     """Export policy into a Torch JIT file.
 
@@ -289,23 +343,23 @@ def _assert_sonic_policy_obs_matches_weights(policy: object) -> None:
     """Sonic 策略：标称 obs 切分须与网络权重一致，否则导出的 ONNX 输入维会错。
 
     期望展平 policy 输入维度 = ``proprio_history_dim + cmd_window_flat_dim``，
-    且 ``robot_encoder.fc1.in_features == cmd_window_flat_dim``，
-    ``actor.fc1.in_features`` 与 ``policy_in_dim`` 一致：
+    且 robot encoder 第一层 in_features == cmd_window_flat_dim，
+    actor 第一层 in_features 与 ``policy_in_dim`` 一致：
     ``flatten`` 时为 ``proprio_history_dim + token_out_dim``；
     ``cnn`` 时为 ``proprio_dim + history_out_dim + token_out_dim``（含当前帧拼接）。
     """
-    enc_in = int(policy.robot_encoder.fc1.in_features)
+    enc_in = sonic_gated_mlp_in_features(policy.robot_encoder)
     cfg_cmd = int(policy.cmd_window_flat_dim)
     if enc_in != cfg_cmd:
         raise ValueError(
-            f"Sonic export: cmd_window_flat_dim ({cfg_cmd}) != robot_encoder.fc1.in_features ({enc_in}). "
+            f"Sonic export: cmd_window_flat_dim ({cfg_cmd}) != robot_encoder input ({enc_in}). "
             "Policy config 与 checkpoint 权重不一致，请勿导出。"
         )
-    act_in = int(policy.actor.fc1.in_features)
+    act_in = sonic_gated_mlp_in_features(policy.actor)
     exp_in = _sonic_expected_policy_in_dim(policy)
     if act_in != exp_in:
         raise ValueError(
-            f"Sonic export: actor.fc1.in_features ({act_in}) != expected policy_in_dim ({exp_in}). "
+            f"Sonic export: actor input ({act_in}) != expected policy_in_dim ({exp_in}). "
             "Policy 内部维度（本体历史 flatten/cnn、token）与权重不一致，请勿导出。"
         )
 
@@ -392,7 +446,6 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
             policy.robot_encoder.clear_runtime_caches()
             policy._last_pre_quant_tanh = None
             policy._last_motion_token = None
-            policy._last_history_feature = None
         self.robot_encoder = copy.deepcopy(policy.robot_encoder)
         self.actor = copy.deepcopy(policy.actor)
         motion_ref_dec = getattr(policy, "motion_ref_decoder", None)
@@ -443,11 +496,12 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
         os.makedirs(path, exist_ok=True)
         self.to("cpu")
         # 与 __init__ 中校验一致；显式用 encoder 第一层输入维作为 cmd 展平长度（= cmd_window_flat_dim）
-        input_features = self.proprio_history_dim + self.robot_encoder.fc1.in_features
+        input_features = self.proprio_history_dim + sonic_gated_mlp_in_features(self.robot_encoder)
         if self.verbose:
+            cmd_in = sonic_gated_mlp_in_features(self.robot_encoder)
             print(
                 f"[Sonic ONNX] obs dim={input_features} "
-                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={self.robot_encoder.fc1.in_features})"
+                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={cmd_in})"
             )
         obs = torch.zeros(1, input_features)
         torch.onnx.export(
@@ -474,7 +528,7 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
         os.makedirs(path, exist_ok=True)
         self.to("cpu")
         m = _OnnxSonicCommandEncoderExport(self.robot_encoder).eval()
-        cmd_dim = int(self.robot_encoder.fc1.in_features)
+        cmd_dim = sonic_gated_mlp_in_features(self.robot_encoder)
         dummy = torch.zeros(1, cmd_dim)
         if self.verbose:
             print(f"[Sonic ONNX segment] cmd_encoder: in={cmd_dim}, out={self.token_out_dim} -> {filename}")
@@ -508,7 +562,7 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
         if self.verbose:
             print(
                 f"[Sonic ONNX segment] proprio+decoder: proprio_in={self.proprio_history_dim}, "
-                f"token_in={self.token_out_dim}, actor_in={int(self.actor.fc1.in_features)} -> {filename}"
+                f"token_in={self.token_out_dim}, actor_in={sonic_gated_mlp_in_features(self.actor)} -> {filename}"
             )
         torch.onnx.export(
             m,
@@ -534,7 +588,7 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
         self.to("cpu")
         m = _OnnxSonicMotionRefDecoderExport(self.motion_ref_decoder).eval()
         dummy_z = torch.zeros(1, self.token_out_dim)
-        cmd_out_dim = int(self.motion_ref_decoder.fc_out.out_features)
+        cmd_out_dim = sonic_gated_mlp_out_features(self.motion_ref_decoder)
         if self.verbose:
             print(
                 f"[Sonic ONNX segment] motion_ref_decoder: token_in={self.token_out_dim}, "
@@ -566,7 +620,7 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
         ``actions = proprio_decoder(proprio_flat, z)``。
         """
         self.export_command_encoder_onnx(path, cmd_encoder_filename)
-        self.export_motion_ref_decoder_onnx(path, motion_ref_decoder_filename)
+        # self.export_motion_ref_decoder_onnx(path, motion_ref_decoder_filename)
         self.export_proprio_and_decoder_onnx(path, proprio_decoder_filename)
 
 

@@ -12,13 +12,12 @@ import torch
 from collections import deque
 
 import whole_body_tracking.rsl_rl
-from whole_body_tracking.rsl_rl.algorithms import PPO, AMPPPO, Distillation, MultiCriticPPO
+from whole_body_tracking.rsl_rl.algorithms import PPO, AMPPPO, Distillation
 from whole_body_tracking.rsl_rl.env import VecEnv
 from whole_body_tracking.rsl_rl.modules import (
     ActorCritic,
     ActorCriticRecurrent,
     EmpiricalNormalization,
-    MultiCriticActorCritic,
     SonicRobotMotionActorCritic,
     StudentTeacher,
     StudentTeacherRecurrent,
@@ -44,8 +43,6 @@ class OnPolicyRunner:
         # resolve training type depending on the algorithm
         if self.alg_cfg["class_name"] in ("PPO", "AMPPPO"):
             self.training_type = "rl"
-        elif self.alg_cfg["class_name"] == "MultiCriticPPO":
-            self.training_type = "multi_critic_rl"
         elif self.alg_cfg["class_name"] == "Distillation":
             self.training_type = "distillation"
         else:
@@ -56,7 +53,7 @@ class OnPolicyRunner:
         num_obs = obs.shape[1]
 
         # resolve type of privileged observations
-        if self.training_type in ("rl", "multi_critic_rl"):
+        if self.training_type == "rl":
             if "critic" in extras["observations"]:
                 self.privileged_obs_type = "critic"  # actor-critic reinforcement learnig, e.g., PPO
             else:
@@ -74,7 +71,7 @@ class OnPolicyRunner:
             num_privileged_obs = num_obs
 
         self.clean_command_obs_type = None
-        if self.training_type in ("rl", "multi_critic_rl") and "clean_command" in extras["observations"]:
+        if self.training_type == "rl" and "clean_command" in extras["observations"]:
             self.clean_command_obs_type = "clean_command"
             num_clean_command = extras["observations"]["clean_command"].shape[1]
         else:
@@ -97,36 +94,9 @@ class OnPolicyRunner:
             self.policy_cfg.pop("command_encoder_checkpoint_path", None) or ""
         ).strip()
         policy_class = eval(self.policy_cfg.pop("class_name"))
-        self.num_critics = 1
-        self.reward_groups_name: list[str] = []
-        self.reward_group_weights: list[float] = []
-
-        if self.training_type == "multi_critic_rl":
-            reward_groups = self.alg_cfg.pop("reward_groups", {})
-            group_weights = self.alg_cfg.pop("group_weights", {})
-            if not reward_groups:
-                raise ValueError("MultiCriticPPO requires non-empty algorithm.reward_groups.")
-            self.num_critics = len(reward_groups)
-            self.reward_groups_name = list(reward_groups.keys())
-            if not group_weights:
-                group_weights = {name: 1.0 for name in self.reward_groups_name}
-            missing = [n for n in self.reward_groups_name if n not in group_weights]
-            if missing:
-                raise ValueError(f"MultiCriticPPO group_weights missing keys: {missing}")
-            self.reward_group_weights = [group_weights[name] for name in self.reward_groups_name]
-            print(
-                f"[MultiCritic] num_critics={self.num_critics}, "
-                f"groups={self.reward_groups_name}, weights={self.reward_group_weights}"
-            )
-            policy: ActorCritic | ActorCriticRecurrent | MultiCriticActorCritic | SonicRobotMotionActorCritic = (
-                policy_class(
-                    num_obs, num_privileged_obs, self.env.num_actions, self.num_critics, **self.policy_cfg
-                ).to(self.device)
-            )
-        else:
-            policy: ActorCritic | ActorCriticRecurrent | StudentTeacher | StudentTeacherRecurrent = policy_class(
-                num_obs, num_privileged_obs, self.env.num_actions, **self.policy_cfg
-            ).to(self.device)
+        policy: ActorCritic | ActorCriticRecurrent | StudentTeacher | StudentTeacherRecurrent | SonicRobotMotionActorCritic = (
+            policy_class(num_obs, num_privileged_obs, self.env.num_actions, **self.policy_cfg).to(self.device)
+        )
 
         # resolve dimension of rnd gated state
         if "rnd_cfg" in self.alg_cfg and self.alg_cfg["rnd_cfg"] is not None:
@@ -157,9 +127,7 @@ class OnPolicyRunner:
             if amp_cfg is not None and hasattr(amp_cfg, "to_dict"):
                 amp_cfg = amp_cfg.to_dict()
             alg_kwargs["amp_cfg"] = amp_cfg
-        if alg_class_name == "MultiCriticPPO":
-            alg_kwargs["reward_group_weights"] = self.reward_group_weights
-        self.alg: PPO | Distillation | MultiCriticPPO = alg_class(policy, device=self.device, **alg_kwargs)
+        self.alg: PPO | AMPPPO | Distillation = alg_class(policy, device=self.device, **alg_kwargs)
         # 给算法注入 env 引用（AMPPPO 用于构造判别器和 expert buffer；PPO 基类无操作）
         if hasattr(self.alg, "bind_env"):
             self.alg.bind_env(env)
@@ -184,28 +152,15 @@ class OnPolicyRunner:
         self._maybe_load_obs_normalizer_from_residual_pretrained()
 
         # init storage and model
-        if self.training_type == "multi_critic_rl":
-            self.alg.init_storage(
-                self.training_type,
-                self.env.num_envs,
-                self.num_steps_per_env,
-                [num_obs],
-                [num_privileged_obs],
-                [self.env.num_actions],
-                self.num_critics,
-                self.reward_group_weights,
-                [num_clean_command] if num_clean_command is not None else None,
-            )
-        else:
-            self.alg.init_storage(
-                self.training_type,
-                self.env.num_envs,
-                self.num_steps_per_env,
-                [num_obs],
-                [num_privileged_obs],
-                [self.env.num_actions],
-                [num_clean_command] if num_clean_command is not None else None,
-            )
+        self.alg.init_storage(
+            self.training_type,
+            self.env.num_envs,
+            self.num_steps_per_env,
+            [num_obs],
+            [num_privileged_obs],
+            [self.env.num_actions],
+            [num_clean_command] if num_clean_command is not None else None,
+        )
 
         # Decide whether to disable logging
         # We only log from the process with rank 0 (main process)
@@ -345,14 +300,6 @@ class OnPolicyRunner:
         lenbuffer = deque(maxlen=100)
         cur_reward_sum = torch.zeros(self.env.num_envs, dtype=torch.float, device=self.device)
         cur_episode_length = torch.zeros(self.env.num_envs, dtype=torch.float, device=self.device)
-        if self.training_type == "multi_critic_rl":
-            self.reward_group_buffers = {
-                name: deque(maxlen=100) for name in self.reward_groups_name
-            }
-            self.cur_reward_group_sums = {
-                name: torch.zeros(self.env.num_envs, dtype=torch.float, device=self.device)
-                for name in self.reward_groups_name
-            }
 
         # create buffers for logging extrinsic and intrinsic rewards
         if self.alg.rnd:
@@ -410,12 +357,7 @@ class OnPolicyRunner:
                             rewards = rewards + amp_reward.to(rewards.device).unsqueeze(-1)
 
                     # process the step (pass next privileged obs for auxiliary losses)
-                    if self.training_type == "multi_critic_rl":
-                        self.alg.process_env_step(
-                            rewards, dones, infos, next_critic_obs=next_privileged_obs, next_actor_obs=obs
-                        )
-                    else:
-                        self.alg.process_env_step(rewards, dones, infos, next_privileged_obs)
+                    self.alg.process_env_step(rewards, dones, infos, next_privileged_obs)
                     # Update privileged_obs to next step for next iteration
                     privileged_obs = next_privileged_obs
 
@@ -434,10 +376,7 @@ class OnPolicyRunner:
                             cur_ireward_sum += intrinsic_rewards  # type: ignore
                             cur_reward_sum += (rewards.sum(dim=-1) if rewards.dim() > 1 else rewards) + intrinsic_rewards
                         else:
-                            cur_reward_sum += rewards.sum(dim=-1) if rewards.dim() > 1 else rewards
-                        if self.training_type == "multi_critic_rl" and rewards.dim() > 1:
-                            for i, group_name in enumerate(self.reward_groups_name):
-                                self.cur_reward_group_sums[group_name] += rewards[:, i]
+                            cur_reward_sum += rewards
                         # Update episode length
                         cur_episode_length += 1
                         # Clear data for completed episodes
@@ -448,12 +387,6 @@ class OnPolicyRunner:
                             lenbuffer.extend(cur_episode_length[new_ids].cpu().numpy().tolist())
                         cur_reward_sum[new_ids] = 0
                         cur_episode_length[new_ids] = 0
-                        if self.training_type == "multi_critic_rl" and new_ids.numel() > 0:
-                            for group_name in self.reward_groups_name:
-                                reward_values = self.cur_reward_group_sums[group_name][new_ids].cpu().numpy()
-                                for val in reward_values:
-                                    self.reward_group_buffers[group_name].append(float(val))
-                                self.cur_reward_group_sums[group_name][new_ids] = 0
                         # -- intrinsic and extrinsic rewards
                         if self.alg.rnd and new_ids.numel() > 0:
                             erewbuffer.extend(cur_ereward_sum[new_ids].cpu().numpy().tolist())
@@ -466,7 +399,7 @@ class OnPolicyRunner:
                 start = stop
 
                 # compute returns
-                if self.training_type in ("rl", "multi_critic_rl"):
+                if self.training_type == "rl":
                     self.alg.compute_returns(privileged_obs)
 
             # update policy
@@ -543,22 +476,6 @@ class OnPolicyRunner:
 
         # -- Policy
         self.writer.add_scalar("Policy/mean_noise_std", mean_std.item(), locs["it"])
-        if self.training_type == "multi_critic_rl" and hasattr(self.alg, "individual_critic_losses"):
-            for i, critic_name in enumerate(self.reward_groups_name):
-                if i < len(self.alg.individual_critic_losses):
-                    self.writer.add_scalar(
-                        f"Loss/value_{critic_name}",
-                        self.alg.individual_critic_losses[i],
-                        locs["it"],
-                    )
-            if hasattr(self, "reward_group_buffers"):
-                for group_name, buffer in self.reward_group_buffers.items():
-                    if len(buffer) > 0:
-                        self.writer.add_scalar(
-                            f"Train/mean_reward_{group_name}",
-                            statistics.mean(buffer),
-                            locs["it"],
-                        )
 
         # -- Performance
         self.writer.add_scalar("Perf/total_fps", fps, locs["it"])

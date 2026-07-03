@@ -3,13 +3,10 @@ from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlPpoActorCriticCfg, R
 
 from whole_body_tracking.rsl_rl.rl_cfg import (
     RslRlAmpCfg,
-    RslRlMultiCriticPpoAlgorithmCfg,
     RslRlPpoAlgorithmCfg as WbtRslRlPpoAlgorithmCfg,
-    RslRlPpoMultiCriticActorCriticCfg,
     RslRlPpoSonicRobotMotionActorCriticCfg,
     RslRlPpoTransformerActorCriticCfg,
 )
-from whole_body_tracking.tasks.tracking.mdp.reward_grouping import get_tracking_group_weights, get_tracking_reward_groups
 
 # SONIC 论文 Table 4 训练超参（与 Isaac Lab 中 PPO 字段对应）
 _SONIC_TABLE4_ALGORITHM = dict(
@@ -24,7 +21,7 @@ _SONIC_TABLE4_ALGORITHM = dict(
     schedule="adaptive",
     gamma=0.99,
     lam=0.95,
-    desired_kl=0.015,
+    desired_kl=0.01,
     max_grad_norm=0.1,
     max_grad_norm_critic=0.5,
     adaptive_lr_min=1.0e-5,
@@ -86,85 +83,41 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     """Table 4 超参 + SONIC 单路 robot motion + FSQ + L_recon。"""
 
     num_steps_per_env = 24
-    max_iterations = 60000
+    max_iterations = 100000
     save_interval = 500
     experiment_name = "MIRAX2.1_flat_sonic"
     empirical_normalization = True
     clip_actions = 20.0
     policy = RslRlPpoSonicRobotMotionActorCriticCfg(
         init_noise_std=0.05,
-        actor_hidden_dims=[256, 256, 128],
-        critic_hidden_dims=[1024, 512, 256, 128],
-        activation="elu",
+        critic_hidden_dims=[1024, 1024, 1024, 1024],
+        actor_hidden_dims=[1024, 1024, 1024, 512, 256],
+        robot_encoder_hidden_dims=[1024, 1024, 1024, 512, 256],
+        motion_ref_decoder_hidden_dims=[1024, 1024, 1024, 512, 256],
+        activation="relu",
         proprio_dim=93,
         history_length=10,
         cmd_per_frame_dim=64,
         cmd_window_len=10,
-        token_dim=64,
-        fsq_num_levels=32,
-        enable_motion_reconstruction=True,
+        token_dim=40,
+        fsq_num_levels=9,
 
+        enable_motion_reconstruction=False,
         # 第二阶段：可选从 stage-1 .pt 加载 E_r（仅新训练生效，--resume 时忽略）
-        command_encoder_checkpoint_path="/home/midea/locomotion/gmt/logs/rsl_rl/MIRAX2.1_flat_sonic_multi_critic/2026-06-22_18-18-23_gmt/model_65500.pt",
+        command_encoder_checkpoint_path=None, #"/home/midea/locomotion/gmt/logs/rsl_rl/MIRAX2.1_flat_sonic_multi_critic/2026-06-22_18-18-23_gmt/model_65500.pt",
         # 是否冻结 encoder 与是否加载外部权重解耦
-        freeze_command_encoder=True,
+        freeze_command_encoder=False,
 
-        history_encoder_type="cnn",
-        history_emb_dim=256,
+        history_encoder_type="flatten",
+        history_emb_dim=64,
         history_cnn_kernel_size=[3, 3],
         history_cnn_filter_size=[64, 128],
         history_cnn_stride_size=[1, 2],
     )
     algorithm = WbtRslRlPpoAlgorithmCfg(
-        motion_reconstruction_coef=1.0,
-        body_pos_aux_coef=0,
-        # L_cycle 与 FSQ codebook 熵正则；默认 0 不改变现有训练，
-        # 建议起点：cycle_consistency_coef=0.1, codebook_entropy_coef=0.02
-        cycle_consistency_coef=0.5,
-        codebook_entropy_coef=0.02,
-        # codebook_entropy_temperature=None,  # None → 自适应 1/(L-1)²
-        **_SONIC_TABLE4_ALGORITHM,
-    )
-
-
-@configclass
-class MIRAX2_1_FlatSonicMultiCriticPPORunnerCfg(MIRAX2_1_FlatSonicPPORunnerCfg):
-    """SONIC Table 4 超参 + FSQ/encoder 路径 + 多头 critic（tracking / regularization 分组）。"""
-
-    experiment_name = "MIRAX2.1_flat_sonic_multi_critic"
-    policy = RslRlPpoSonicRobotMotionActorCriticCfg(
-        init_noise_std=0.05,
-        actor_hidden_dims=[256, 256, 128],
-        critic_hidden_dims=[1024, 512, 256, 128],
-        critic_head_hidden_dims=[128],
-        activation="elu",
-        proprio_dim=93,
-        history_length=10,
-        cmd_per_frame_dim=64,
-        cmd_window_len=10,
-        token_dim=64,
-        fsq_num_levels=32,
-        enable_motion_reconstruction=True,
-        
-        history_encoder_type="cnn",
-        history_emb_dim=256,
-        history_cnn_kernel_size=[3, 3],
-        history_cnn_filter_size=[64, 128],
-        history_cnn_stride_size=[1, 2],
-    )
-    algorithm = RslRlMultiCriticPpoAlgorithmCfg(
-        # motion_reconstruction_coef=0.5,
-        # body_pos_aux_coef=0,
-        # cycle_consistency_coef=0.25,
-        # codebook_entropy_coef=0.01,
-
         motion_reconstruction_coef=0.0,
-        body_pos_aux_coef=0,
         cycle_consistency_coef=0.0,
         codebook_entropy_coef=0.0,
-
-        reward_groups=get_tracking_reward_groups(),
-        group_weights=get_tracking_group_weights(),
         **_SONIC_TABLE4_ALGORITHM,
     )
 
@@ -181,15 +134,6 @@ class MIRAX2_1_FlatSonicAMPPPORunnerCfg(MIRAX2_1_FlatSonicPPORunnerCfg):
     experiment_name = "MIRAX2.1_flat_sonic_amp"
     algorithm = WbtRslRlPpoAlgorithmCfg(
         class_name="AMPPPO",
-        # motion_reconstruction_coef=1.0,
-        # body_pos_aux_coef=0.0,
-        # cycle_consistency_coef=0.5,
-        # codebook_entropy_coef=0.02,
-
-        motion_reconstruction_coef=0.0,
-        body_pos_aux_coef=0,
-        cycle_consistency_coef=0.0,
-        codebook_entropy_coef=0.0,
 
         amp_cfg=RslRlAmpCfg(
             command_name="motion",
@@ -237,39 +181,4 @@ class MIRAX2_1_FlatDancingPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         lam=0.95,
         desired_kl=0.01,
         max_grad_norm=1.0,
-    )
-
-
-@configclass
-class MIRAX2_1_FlatDancingMultiCriticPPORunnerCfg(RslRlOnPolicyRunnerCfg):
-    """Dancing + 多头 critic（tracking / regularization 分组）。"""
-
-    num_steps_per_env = 24
-    max_iterations = 100000
-    save_interval = 500
-    experiment_name = "MIRAX2.1_flat_dancing_multi_critic"
-    empirical_normalization = True
-    clip_actions = 20.0
-    policy = RslRlPpoMultiCriticActorCriticCfg(
-        init_noise_std=1.0,
-        actor_hidden_dims=[512, 256, 128],
-        critic_hidden_dims=[512, 256, 128],
-        critic_head_hidden_dims=[128],
-        activation="elu",
-    )
-    algorithm = RslRlMultiCriticPpoAlgorithmCfg(
-        value_loss_coef=1.0,
-        use_clipped_value_loss=True,
-        clip_param=0.2,
-        entropy_coef=0.005,
-        num_learning_epochs=5,
-        num_mini_batches=4,
-        learning_rate=1.0e-3,
-        schedule="adaptive",
-        gamma=0.99,
-        lam=0.95,
-        desired_kl=0.01,
-        max_grad_norm=1.0,
-        reward_groups=get_tracking_reward_groups(),
-        group_weights=get_tracking_group_weights(),
     )

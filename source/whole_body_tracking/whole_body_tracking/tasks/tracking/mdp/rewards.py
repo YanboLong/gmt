@@ -290,6 +290,43 @@ def knee_negative_power_penalty(
     return c_knee
 
 
+def joint_action_rate_l2(
+    env: ManagerBasedRLEnv,
+    asset_cfg: SceneEntityCfg,
+    action_term_name: str = "joint_pos",
+) -> torch.Tensor:
+    """Penalize action rate of change on a subset of joints (L2 squared).
+
+    Maps ``asset_cfg.joint_ids`` to columns in the specified action term.
+    """
+    action_term = env.action_manager.get_term(action_term_name)
+    term_joint_ids = action_term._joint_ids
+    if isinstance(term_joint_ids, slice):
+        term_joint_id_list = list(range(env.scene[asset_cfg.name].num_joints))
+    else:
+        term_joint_id_list = list(term_joint_ids)
+
+    target_joint_ids = asset_cfg.joint_ids
+    if isinstance(target_joint_ids, slice):
+        target_joint_id_list = term_joint_id_list
+    else:
+        target_joint_id_list = list(target_joint_ids)
+
+    joint_to_local_idx = {jid: idx for idx, jid in enumerate(term_joint_id_list)}
+    local_indices = [joint_to_local_idx[jid] for jid in target_joint_id_list]
+
+    action_start = 0
+    for name in env.action_manager.active_terms:
+        if name == action_term_name:
+            break
+        action_start += env.action_manager.get_term(name).action_dim
+
+    cols = [action_start + idx for idx in local_indices]
+    action = env.action_manager.action[:, cols]
+    prev_action = env.action_manager.prev_action[:, cols]
+    return torch.sum(torch.square(action - prev_action), dim=1)
+
+
 _LPF_ACTION_STATE: dict[int, torch.Tensor] = {}
 
 

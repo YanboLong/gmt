@@ -9,6 +9,4 @@ from .distillation import Distillation
 from .ppo import PPO
 from .amp_ppo import AMPPPO
 
-from .multi_critic_ppo import MultiCriticPPO
-
-__all__ = ["PPO", "Distillation", "AMPPPO", "MultiCriticPPO"]
+__all__ = ["PPO", "Distillation", "AMPPPO"]

@@ -15,6 +15,7 @@ from whole_body_tracking.rsl_rl.exporter import (
     _OnnxPolicyExporterSonic,
     _OnnxPolicyExporterTransformer,
     _OnnxPolicyExporterTransformer1,
+    sonic_gated_mlp_in_features,
 )
 from whole_body_tracking.tasks.tracking.mdp import MotionCommand
 
@@ -179,11 +180,12 @@ class _OnnxMotionPolicyExporterSonic(_OnnxPolicyExporterSonic):
     def export(self, path, filename):
         self.to("cpu")
         # 与 rsl_rl.exporter._OnnxPolicyExporterSonic 一致：cmd 展平维以 encoder 第一层为准（已在校验中与 cfg 对齐）
-        input_features = self.proprio_history_dim + self.robot_encoder.fc1.in_features
+        input_features = self.proprio_history_dim + sonic_gated_mlp_in_features(self.robot_encoder)
         if self.verbose:
+            cmd_in = sonic_gated_mlp_in_features(self.robot_encoder)
             print(
                 f"[Sonic motion ONNX] obs dim={input_features} "
-                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={self.robot_encoder.fc1.in_features})"
+                f"(proprio_hist={self.proprio_history_dim}, cmd_flat={cmd_in})"
             )
         obs = torch.zeros(1, input_features)
         time_step = torch.zeros(1, 1)

@@ -230,7 +230,6 @@ class PPO:
         actor_std_clamp_min: float | None = None,
         actor_std_clamp_max: float | None = None,
         max_grad_norm_critic: float | None = None,
-        body_pos_aux_coef: float = 0.0,
         cycle_consistency_coef: float = 0.0,
         codebook_entropy_coef: float = 0.0,
         codebook_entropy_temperature: float | None = None,
@@ -325,15 +324,14 @@ class PPO:
         self.update_step = 0
         self.value_update_freq: int = value_update_freq
         self.motion_reconstruction_coef = motion_reconstruction_coef
-        self.body_pos_aux_coef = body_pos_aux_coef
         self.cycle_consistency_coef = cycle_consistency_coef
         self.codebook_entropy_coef = codebook_entropy_coef
         self.codebook_entropy_temperature = codebook_entropy_temperature
+        if hasattr(self.policy, "_track_codebook_entropy"):
+            self.policy._track_codebook_entropy = self.codebook_entropy_coef > 0.0
         print("cirtic update freq:", self.value_update_freq)
         if self.motion_reconstruction_coef > 0.0:
             print("motion_reconstruction_coef:", self.motion_reconstruction_coef)
-        if self.body_pos_aux_coef > 0.0:
-            print("body_pos_aux_coef:", self.body_pos_aux_coef)
         if self.cycle_consistency_coef > 0.0:
             print("cycle_consistency_coef:", self.cycle_consistency_coef)
         if self.codebook_entropy_coef > 0.0:
@@ -540,14 +538,10 @@ class PPO:
         mean_gradient_penalty_loss = 0
         mean_moe_balance_loss = 0
         mean_motion_recon_loss = 0.0
-        mean_body_pos_aux_loss = 0.0
         mean_cycle_loss = 0.0
         mean_codebook_entropy_loss = 0.0
         track_motion_recon = self.motion_reconstruction_coef > 0.0 and callable(
             getattr(self.policy, "motion_reconstruction_loss", None)
-        )
-        track_body_pos_aux = self.body_pos_aux_coef > 0.0 and callable(
-            getattr(self.policy, "body_pos_auxiliary_loss", None)
         )
         track_cycle = self.cycle_consistency_coef > 0.0 and callable(
             getattr(self.policy, "cycle_consistency_loss", None)
@@ -784,19 +778,6 @@ class PPO:
                             )
                     _clean_cmd_update_debug = False
 
-            # 任务空间辅助损失：motion token 解码 motion_body_pos，history encoder 解码 robot_body_pos
-            body_pos_aux_loss = torch.tensor(0.0, device=self.device)
-            if track_body_pos_aux:
-                history_cached = getattr(self.policy, "_last_history_feature", None)
-                body_pos_aux_loss = self.policy.body_pos_auxiliary_loss(
-                    obs_batch,
-                    critic_obs_batch,
-                    motion_token=z_cached,
-                    history_feature=history_cached,
-                    next_critic_observations=next_critic_obs_batch,
-                )
-                loss += self.body_pos_aux_coef * body_pos_aux_loss
-
             # FSQ codebook 利用率熵正则：读 policy 在 act 路径 snapshot 的 pre-FSQ tanh(z)，
             # 与后面 cycle 中的二次 encode 解耦，故先于 cycle 调用更直观（实际顺序无关）。
             codebook_entropy_loss = torch.tensor(0.0, device=self.device)
@@ -993,10 +974,6 @@ class PPO:
                 mean_motion_recon_loss += float(
                     torch.nan_to_num(motion_recon_loss, nan=0.0, posinf=0.0, neginf=0.0).item()
                 )
-            if track_body_pos_aux:
-                mean_body_pos_aux_loss += float(
-                    torch.nan_to_num(body_pos_aux_loss, nan=0.0, posinf=0.0, neginf=0.0).item()
-                )
             if track_cycle:
                 mean_cycle_loss += float(
                     torch.nan_to_num(cycle_loss, nan=0.0, posinf=0.0, neginf=0.0).item()
@@ -1027,8 +1004,6 @@ class PPO:
         mean_moe_balance_loss /= num_updates
         if track_motion_recon:
             mean_motion_recon_loss /= num_updates
-        if track_body_pos_aux:
-            mean_body_pos_aux_loss /= num_updates
         if track_cycle:
             mean_cycle_loss /= num_updates
         if track_codebook_entropy:
@@ -1051,7 +1026,6 @@ class PPO:
             "gradient_penalty_coef": gradient_penalty_coef,
             "moe_balance": mean_moe_balance_loss,
             "motion_reconstruction": mean_motion_recon_loss if track_motion_recon else 0.0,
-            "body_pos_aux": mean_body_pos_aux_loss if track_body_pos_aux else 0.0,
             "cycle_consistency": mean_cycle_loss if track_cycle else 0.0,
             "codebook_entropy": mean_codebook_entropy_loss if track_codebook_entropy else 0.0,
         }

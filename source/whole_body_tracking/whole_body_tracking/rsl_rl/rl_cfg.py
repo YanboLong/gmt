@@ -95,7 +95,6 @@ class RslRlPpoTransformerActorCriticCfg(RslRlPpoActorCriticCfg):
 class RslRlPpoSonicRobotMotionActorCriticCfg(RslRlPpoActorCriticCfg):
     """SONIC 单路 robot motion 编码 + FSQ + 深 MLP 策略（见 ``sonic_robot_motion_actor_critic``）。
 
-    ``num_critics > 1`` 时 critic 为共享 trunk + 多 value head（由 runner 按奖励组数注入）。
     动作幅值裁剪请使用 :class:`RslRlOnPolicyRunnerCfg` 的 ``clip_actions``，由 ``RslRlVecEnvWrapper`` 在 step 前执行；
     勿在策略网络或 ONNX 导出中再实现一套 clip。
     """
@@ -120,6 +119,15 @@ class RslRlPpoSonicRobotMotionActorCriticCfg(RslRlPpoActorCriticCfg):
 
     fsq_num_levels: int = 8
     """FSQ 每维量化级数 L_z。"""
+
+    actor_hidden_dims: list[int] = [2048, 2048, 1024, 1024, 512, 512]
+    """控制解码器 𝒟_c 的 Gated MLP 隐层（SONIC Table 3 默认）。"""
+
+    robot_encoder_hidden_dims: list[int] = [2048, 1024, 512, 512]
+    """Robot motion encoder E_r 的 Gated MLP 隐层。"""
+
+    motion_ref_decoder_hidden_dims: list[int] = [2048, 1024, 512, 512]
+    """运动重构解码器 𝒟_r 的 Gated MLP 隐层。"""
 
     enable_motion_reconstruction: bool = True
     """是否实例化运动重构解码器 𝒟_r（关闭则无法使用 L_recon）。"""
@@ -155,17 +163,6 @@ class RslRlPpoSonicRobotMotionActorCriticCfg(RslRlPpoActorCriticCfg):
 
     history_cnn_stride_size: list[int] | None = None
     """CNN encoder 每层步长；``None`` 时使用默认 ``[2, 1]``。"""
-
-    critic_head_hidden_dims: list[int] = [128]
-    """``num_critics > 1`` 时各 value head 的隐藏层；runner 按奖励组数注入 ``num_critics``。"""
-
-
-@configclass
-class RslRlPpoMultiCriticActorCriticCfg(RslRlPpoActorCriticCfg):
-    """多头 critic：共享 trunk + 每组奖励独立 value head。"""
-
-    class_name: str = "MultiCriticActorCritic"
-    critic_head_hidden_dims: list[int] = [128]
 
 
 @configclass
@@ -344,19 +341,16 @@ class RslRlPpoAlgorithmCfg:
     """SONIC L_recon 系数。>0 且策略实现 ``motion_reconstruction_loss`` 时，
     在 PPO 的 ``update()`` 中与 surrogate / entropy 一并反传。默认 0 不改变现有实验。"""
 
-    body_pos_aux_coef: float = 0.0
-    """SONIC 任务空间辅助损失系数。>0 且策略实现 ``body_pos_auxiliary_loss`` 时，
-    让 motion token 解码 ``motion_body_pos``，history encoder 解码 ``robot_body_pos``。"""
-
     cycle_consistency_coef: float = 0.0
     """L_cycle = ‖z − E(D(z))‖² + ‖g − D(E(D(z)))‖² 的系数。
     >0 且策略实现 ``cycle_consistency_loss`` 时启用，强化 encoder/decoder 的可逆性。
     建议起点 0.05~0.2（一般弱于 L_recon），过大易压缩 token 表达力。"""
 
     codebook_entropy_coef: float = 0.0
-    """FSQ codebook 利用率熵正则系数。>0 且策略实现 ``codebook_entropy_loss`` 时启用，
-    通过对 pre-FSQ tanh(z) 做软分配并最大化 batch 边缘分布的归一化熵 ``H/log(L)``，
-    缓解某些 token 维度退化（始终落在少数离散级）。建议起点 0.01~0.05。"""
+    """FSQ codebook 利用率熵正则系数。``0`` 时不计算该项 loss；``>0`` 且策略实现
+    ``codebook_entropy_loss`` 时启用，通过对 pre-FSQ tanh(z) 做软分配并最大化 batch
+    边缘分布的归一化熵 ``H/log(L)``，缓解某些 token 维度退化（始终落在少数离散级）。
+    建议起点 0.01~0.05。"""
 
     codebook_entropy_temperature: float | None = None
     """``codebook_entropy_loss`` 软分配温度 τ；``None`` 时按 ``1/(L−1)²`` 自适应，
@@ -370,15 +364,6 @@ class RslRlPpoAlgorithmCfg:
 
     amp_cfg: RslRlAmpCfg | None = None
     """AMP（Adversarial Motion Priors）风格奖励配置；非空时算法应改为 ``AMPPPO``。"""
-
-
-@configclass
-class RslRlMultiCriticPpoAlgorithmCfg(RslRlPpoAlgorithmCfg):
-    """多头 critic PPO 算法配置。"""
-
-    class_name: str = "MultiCriticPPO"
-    reward_groups: dict = MISSING
-    group_weights: dict = MISSING
 
 
 #########################

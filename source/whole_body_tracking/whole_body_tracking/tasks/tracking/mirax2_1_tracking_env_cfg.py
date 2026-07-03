@@ -455,14 +455,28 @@ class RewardsCfg:
     )
 
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1.5e-1)
+
     joint_torques_l2 = RewTerm(func=mdp.joint_torques_l2, weight=-4e-5)
-    ankle_joint_torques_l2 = RewTerm(
+    
+    waist_action_rate_l2 = RewTerm(
+        func=mdp.joint_action_rate_l2,
+        weight=-1.0,
+        params={
+            "asset_cfg": SceneEntityCfg(
+                "robot",
+                joint_names=[
+                    "waist_roll_joint",
+                ],
+            ),
+        },
+    )
+    waist_joint_torques_l2 = RewTerm(
         func=mdp.joint_torques_l2,
         weight=-4e-4,
         params={
             "asset_cfg": SceneEntityCfg(
                 "robot",
-                joint_names=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
+                joint_names=[ "waist_roll_joint"],
             ),
         },
     )
