@@ -17,8 +17,6 @@ _REPO_ROOT = _SCRIPTS_DIR.parent
 
 ROBOT_CANONICAL = {
     "g1": "g1",
-    "mirax3": "mirax3",
-    "mirox1": "mirox1",
     "mirax2_1": "mirax2_1",
     "mirax2.1": "mirax2_1",
 }
@@ -151,14 +149,6 @@ def cylinder_cfg(robot: str) -> Any:
         from whole_body_tracking.robots.mirax2_1 import MIRAX2_1_CYLINDER_CFG
 
         return MIRAX2_1_CYLINDER_CFG
-    if robot == "mirax3":
-        from whole_body_tracking.robots.mirax3 import MIRAX3_CYLINDER_CFG
-
-        return MIRAX3_CYLINDER_CFG
-    if robot == "mirox1":
-        from whole_body_tracking.robots.mirox1 import MIROX1_CYLINDER_CFG
-
-        return MIROX1_CYLINDER_CFG
     if robot == "g1":
         from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
 

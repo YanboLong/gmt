@@ -1,9 +1,7 @@
 from isaaclab.utils import configclass
 
 from whole_body_tracking.rsl_rl.rl_cfg import (
-    RslRlAmpCfg,
     RslRlOnPolicyRunnerCfg,
-    RslRlPpoActorCriticCfg,
     RslRlPpoAlgorithmCfg,
     RslRlPpoSonicRobotMotionActorCriticCfg,
     RslRlPpoTransformerActorCriticCfg,
@@ -16,7 +14,6 @@ def _sonic_table4_algorithm(
     motion_reconstruction_coef: float = 0.0,
     cycle_consistency_coef: float = 0.0,
     codebook_entropy_coef: float = 0.0,
-    amp_cfg: RslRlAmpCfg | None = None,
 ) -> RslRlPpoAlgorithmCfg:
     """SONIC Table 4 超参。显式传字段，避免 ``**dict`` 让 Pylance 对不上 Isaac Lab 的官方 PPO cfg。"""
     return RslRlPpoAlgorithmCfg(
@@ -42,7 +39,6 @@ def _sonic_table4_algorithm(
         motion_reconstruction_coef=motion_reconstruction_coef,
         cycle_consistency_coef=cycle_consistency_coef,
         codebook_entropy_coef=codebook_entropy_coef,
-        amp_cfg=amp_cfg,
     )
 
 
@@ -133,63 +129,4 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         motion_reconstruction_coef=0.0,
         cycle_consistency_coef=0.0,
         codebook_entropy_coef=0.0,
-    )
-
-
-@configclass
-class MIRAX2_1_FlatSonicAMPPPORunnerCfg(MIRAX2_1_FlatSonicPPORunnerCfg):
-    """SONIC PPO + AMP（Wasserstein 判别器风格奖励）。
-
-    专家数据直接复用 ``CommandsCfg.motion`` 的 MotionLoader（同一份 motion_files），
-    在算法初始化时按文件采样权重把所有帧离线算出 AMP 观测（root vel/h/grav + joint pos/vel）
-    并放进 GPU 上的 pool。训练时每 PPO 迭代后多走 ``num_mini_batches`` 次判别器更新。
-    """
-
-    experiment_name = "MIRAX2.1_flat_sonic_amp"
-    algorithm = _sonic_table4_algorithm(
-        class_name="AMPPPO",
-        amp_cfg=RslRlAmpCfg(
-            command_name="motion",
-            amp_reward_coef=0.5,
-            hidden_layer_sizes=(1024, 512, 256),
-            eta=0.3,
-            num_heads=6,
-            history_length=6,  # 6 步频间隔 ≈ legged_lab 默认（gap=5 steps，约 100ms@50Hz）
-            expert_buffer_size=2_000_000,
-            replay_buffer_size=2_000_000,
-            learning_rate=1e-3,
-            grad_penalty_lambda=5.0,
-            num_mini_batches=4,
-            batch_size=4096,
-            use_normalizer=False,
-            amp_root_body_name="base_link",
-        ),
-    )
-
-@configclass
-class MIRAX2_1_FlatDancingPPORunnerCfg(RslRlOnPolicyRunnerCfg):
-    num_steps_per_env = 24
-    max_iterations = 100000
-    save_interval = 500
-    experiment_name = "MIRAX2.1_flat_dancing"
-    empirical_normalization = True
-    policy = RslRlPpoActorCriticCfg(
-        init_noise_std=1.0,
-        actor_hidden_dims=[512, 256, 128],
-        critic_hidden_dims=[512, 256, 128],
-        activation="elu",
-    )
-    algorithm = RslRlPpoAlgorithmCfg(
-        value_loss_coef=1.0,
-        use_clipped_value_loss=True,
-        clip_param=0.2,
-        entropy_coef=0.005,
-        num_learning_epochs=5,
-        num_mini_batches=4,
-        learning_rate=1.0e-3,
-        schedule="adaptive",
-        gamma=0.99,
-        lam=0.95,
-        desired_kl=0.01,
-        max_grad_norm=1.0,
     )

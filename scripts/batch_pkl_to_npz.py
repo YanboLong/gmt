@@ -39,7 +39,7 @@ parser.add_argument(
     "--robot",
     type=_bootstrap.parse_robot,
     default="g1",
-    help="机器人型号（g1, mirax3, mirox1, mirax2_1 / mirax2.1）",
+    help="机器人型号（g1, mirax2_1 / mirax2.1）",
 )
 parser.add_argument(
     "--overwrite",

@@ -30,21 +30,9 @@ ROBOTS: dict[str, dict[str, Path]] = {
         "urdf": ASSET / "unitree_description/urdf/g1/main.urdf",
         "usd": ASSET / "unitree_description/usd/g1.usd",
     },
-    "mirax2": {
-        "urdf": ASSET / "mirax_description/mirax2/urdf/mirax2.urdf",
-        "usd": ASSET / "mirax_description/mirax2/usd/mirax2.usd",
-    },
     "mirax2_1": {
         "urdf": ASSET / "mirax_description/mirax2.1/urdf/mirax2.1.urdf",
         "usd": ASSET / "mirax_description/mirax2.1/usd/mirax2_1.usd",
-    },
-    "mirax3": {
-        "urdf": ASSET / "mirax_description/mirax3/mirax3.urdf",
-        "usd": ASSET / "mirax_description/mirax3/usd/mirax3.usd",
-    },
-    "mirox1": {
-        "urdf": ASSET / "mirox1/urdf/mirox1.urdf",
-        "usd": ASSET / "mirox1/usd/mirox1.usd",
     },
 }
 
@@ -154,7 +142,7 @@ def main() -> None:
         "--robot",
         type=_parse_robot,
         default="mirax2_1",
-        help="Robot to convert (g1, mirax2, mirax2.1, mirax3, mirox1, all).",
+        help="Robot to convert (g1, mirax2.1, all).",
     )
     args = parser.parse_args()
 

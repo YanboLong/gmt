@@ -19,8 +19,8 @@
     --experiment-name MIRAX2.1_flat_sonic --load-run 2026-xx-xx_xx-xx-xx --checkpoint model_30000.pt
 
   python scripts/rsl_rl/export_sonic_onnx.py \\
-    --task Tracking-Flat-MIRAX2.1-Sonic-AMP-v0 \\
-    --checkpoint logs/rsl_rl/MIRAX2.1_flat_sonic_amp/.../model_30000.pt
+    --task Tracking-Flat-MIRAX2.1-Sonic-v0 \\
+    --checkpoint logs/rsl_rl/MIRAX2.1_flat_sonic/.../model_30000.pt
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ from whole_body_tracking.utils.onnx_deploy_metadata import (
     print_deploy_joint_metadata,
 )
 
-DEFAULT_TASK_NAME = "Tracking-Flat-MIRAX2.1-Sonic-AMP-v0"
+DEFAULT_TASK_NAME = "Tracking-Flat-MIRAX2.1-Sonic-v0"
 
 # 与 play 写入的 gmt_decoder.onnx metadata 一致（MIRAX2.1_flat_sonic_amp run，PhysX dof 顺序）
 # 来源: logs/rsl_rl/MIRAX2.1_flat_sonic_amp/2026-06-01_19-56-14_gmt/exported/gmt_decoder.onnx
