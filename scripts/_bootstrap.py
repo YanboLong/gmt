@@ -28,10 +28,7 @@ PHYSICS_CHOICES = ("newton_mjwarp", "isaacsim_physx", "ovphysx", "physx")
 
 def setup() -> Path:
     """Put local source packages on ``sys.path`` and return the repo root."""
-    for src in (
-        _REPO_ROOT / "source" / "whole_body_tracking",
-        _REPO_ROOT / "source" / "ext_template",
-    ):
+    for src in (_REPO_ROOT / "source" / "whole_body_tracking",):
         src_str = str(src)
         if src_str not in sys.path:
             sys.path.insert(0, src_str)

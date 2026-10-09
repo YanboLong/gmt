@@ -37,8 +37,8 @@ whole_body_tracking = "whole_body_tracking.tasks"
 dev = ["codespell>=2.4", "pre-commit>=4.2", "pytest>=8.3", "ruff>=0.11"]
 
 [tool.setuptools.packages.find]
-where = ["source/whole_body_tracking", "source/ext_template"]
-include = ["whole_body_tracking*", "ext_template*"]
+where = ["source/whole_body_tracking"]
+include = ["whole_body_tracking*"]
 
 [tool.setuptools.package-data]
 "whole_body_tracking" = ["assets/**/*"]
@@ -155,7 +155,7 @@ known_isaaclabparty = [
     "isaaclab_ov",
     "isaaclab_visualizers",
 ]
-known_firstparty = ["whole_body_tracking", "ext_template"]
+known_firstparty = ["whole_body_tracking"]
 known_local_folder = "config"
 
 [tool.pyright]
@@ -163,7 +163,6 @@ venvPath = "/home/ccy/Code/omni/IsaacLab"
 venv = ".venv"
 extraPaths = [
     "source/whole_body_tracking",
-    "source/ext_template",
     "/home/ccy/Code/omni/IsaacLab/source/isaaclab",
     "/home/ccy/Code/omni/IsaacLab/source/isaaclab_tasks",
     "/home/ccy/Code/omni/IsaacLab/source/isaaclab_assets",
