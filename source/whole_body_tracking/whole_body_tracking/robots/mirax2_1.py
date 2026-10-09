@@ -113,7 +113,7 @@ MIRAX2_1_CYLINDER_CFG = ArticulationCfg(
             joint_names_expr=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
             joint_effort_limit=40.0,
             joint_velocity_limit=8.0,
-            
+
             stiffness=30,
             damping=3,
             armature=0.1434,

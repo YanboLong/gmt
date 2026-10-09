@@ -265,6 +265,19 @@ def foot_sliding_penalty(
     return penalty
 
 
+def energy_consumption(
+    env: ManagerBasedRLEnv,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """瞬时机械功率之和：``Σ |τ · q̇|``。权重取负。"""
+    from isaaclab.assets import Articulation
+
+    asset: Articulation = env.scene[asset_cfg.name]
+    tau = asset.actuators.applied_effort.torch[:, asset_cfg.joint_ids]
+    vel = asset.data.joint_vel.torch[:, asset_cfg.joint_ids]
+    return torch.abs(tau * vel).sum(dim=-1)
+
+
 def knee_negative_power_penalty(
     env: ManagerBasedRLEnv,
     asset_cfg: SceneEntityCfg = SceneEntityCfg("robot", joint_names=[".*_knee_joint"]),

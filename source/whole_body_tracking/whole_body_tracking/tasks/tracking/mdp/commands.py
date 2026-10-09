@@ -275,6 +275,8 @@ class MotionCommand(CommandTerm):
         self.adaptive_weights = self.motion_sample_weights.clone()
         self.time_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         self.start_time_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)  # 记录起始时间步
+        # 起始帧，不随频率抖动平移；用于统计本段 episode 走过了哪些 bin。
+        self._episode_start_frames = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         self.motion_indices = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         self.body_pos_relative_w = torch.zeros(self.num_envs, len(cfg.body_names), 3, device=self.device)
         self.body_quat_relative_w = torch.zeros(self.num_envs, len(cfg.body_names), 4, device=self.device)
@@ -880,7 +882,12 @@ class MotionCommand(CommandTerm):
 
             # 更新平均存活时间（滑动平均）：存活时间 = 当前时间步 - 起始时间步
             survival_time = (time_steps_sel - start_steps_sel).float()
-            avg_survival = survival_time.mean()
+            # 从 clip 中间起步时最多只能走 motion_length - start 步（也不超过 timeout）。
+            # 按「本次可达长度」归一化，否则没摔倒的晚起点 episode 也会被算成低存活率，
+            # 让 P_fail 偏向「常被抽到晚起点」的 clip。
+            achievable = (motion_length - start_steps_sel).clamp(min=1).float().clamp(max=self.max_episode_steps)
+            survival_ratio_ep = (survival_time / achievable).clamp(0.0, 1.0)
+            avg_survival = survival_ratio_ep.mean() * self.motion_effective_lengths[motion_idx].float()
             self.motion_avg_survival_time[motion_idx] = (
                 alpha * avg_survival + (1 - alpha) * self.motion_avg_survival_time[motion_idx]
             )
@@ -889,14 +896,18 @@ class MotionCommand(CommandTerm):
             if self._in_motion_sampling_warmup():
                 continue
 
-            current_bin_index = torch.clamp(
-                (time_steps_sel * bin_count) // max(motion_length, 1), 0, bin_count - 1
+            bin_count = int(bin_count)
+            motion_length_i = max(int(motion_length), 1)
+            end_bin = torch.clamp((time_steps_sel * bin_count) // motion_length_i, 0, bin_count - 1)
+            start_bin = torch.clamp(
+                (self._episode_start_frames[selected_envs] * bin_count) // motion_length_i, 0, bin_count - 1
             )
-            # 累加而不是整行覆盖：同一 step 里 reset() 与 clip wrap 都可能
-            # 再进这里，后一次 zero_() 会把前一批 env 的失败/访问计数清掉。
-            self._current_bin_total[motion_idx, :bin_count] += torch.bincount(
-                current_bin_index, minlength=bin_count
-            ).float()
+            # 本段走过的每个 bin 都记一次访问，失败只记在结束的那个 bin，
+            # 这样 failed / total 才是「走到这个 bin 后摔倒」的条件概率。
+            bin_ids = torch.arange(bin_count, device=self.device)
+            visited = (bin_ids[None, :] >= start_bin[:, None]) & (bin_ids[None, :] <= end_bin[:, None])
+            # 累加而不是整行覆盖：同一 step 里 reset() 与 clip wrap 都可能再进这里。
+            self._current_bin_total[motion_idx, :bin_count] += visited.sum(dim=0).float()
 
             episode_failed = self._env.termination_manager.terminated[selected_envs]
             if torch.any(episode_failed):
@@ -904,7 +915,7 @@ class MotionCommand(CommandTerm):
                 num_failed = episode_failed.sum()
                 self.motion_fail_counts[motion_idx] += num_failed.float()
 
-                fail_bins = current_bin_index[episode_failed]
+                fail_bins = end_bin[episode_failed]
                 self._current_bin_failed[motion_idx, :bin_count] += torch.bincount(
                     fail_bins, minlength=bin_count
                 ).float()
@@ -932,12 +943,13 @@ class MotionCommand(CommandTerm):
             bin_total_count = self.bin_total_counts[motion_idx, :bin_count]
             motion_length = self.motion_lengths[motion_idx]
 
-            # sampling probabilities（conv1d 保持原逻辑）
-            # 低样本 bin 不放大失败计数，避免偶发失败导致过度聚焦。
+            # 按失败率（而非绝对失败数）加权，低样本 bin 按访问次数降权，
+            # 避免偶发失败导致过度聚焦。conv1d 再把失败往更早的 bin 摊。
+            bin_fail_rate = bin_failed_count / bin_total_count.clamp(min=1e-6)
             reliability = (
                 bin_total_count / max(self.cfg.adaptive_bin_min_count_for_full_weight, 1e-12)
             ).clamp(0.0, 1.0)
-            effective_failed = bin_failed_count * reliability
+            effective_failed = bin_fail_rate * reliability
             sampling_probabilities = effective_failed + self.cfg.adaptive_uniform_ratio / float(bin_count)
             sampling_probabilities = torch.nn.functional.pad(
                 sampling_probabilities.unsqueeze(0).unsqueeze(0),
@@ -949,7 +961,6 @@ class MotionCommand(CommandTerm):
             ).view(-1)
 
             # 对“高失败率且样本充分”的极端 bin 做降权，避免其长期山头采样预算。
-            bin_fail_rate = bin_failed_count / (bin_total_count + 1e-6)
             hard_bin_mask = (bin_total_count >= self.cfg.adaptive_bin_hard_fail_min_count) & (
                 bin_fail_rate >= self.cfg.adaptive_bin_hard_fail_threshold
             )
@@ -981,9 +992,11 @@ class MotionCommand(CommandTerm):
             sampling_probabilities = sampling_probabilities / sampling_probabilities.sum()
 
             sampled_bins = torch.multinomial(sampling_probabilities, len(selected_envs), replacement=True)
-            new_steps = (sampled_bins / bin_count * (motion_length - 1)).long()
+            # 取 bin 左端点并向上取整，保证 (t * bin_count) // motion_length == bin，
+            # 与 _update_bin_failed_counts 的 bin 换算一致；否则左端点会落进前一个 bin。
+            new_steps = ((sampled_bins * motion_length + bin_count - 1) // bin_count).clamp(max=motion_length - 1)
             self.time_steps[selected_envs] = new_steps
-            if motion_length < self.max_episode_steps:
+            if self.cfg.adaptive_short_motion_from_start and motion_length < self.max_episode_steps:
                 self.time_steps[selected_envs] = 0
 
             H = -(sampling_probabilities * (sampling_probabilities + 1e-12).log()).sum()
@@ -1019,6 +1032,7 @@ class MotionCommand(CommandTerm):
         self.start_time_steps[env_ids] = self.time_steps[env_ids].clone()
         if self.cfg.play_mode:
             self.start_time_steps[env_ids] = 0
+        self._episode_start_frames[env_ids] = self.start_time_steps[env_ids]
         self._resample_normal_command(env_ids)
 
     def _resample_normal_command(self, env_ids: torch.Tensor):
@@ -1096,13 +1110,13 @@ class MotionCommand(CommandTerm):
         self.body_quat_relative_w = quat_mul(delta_ori_w, self.body_quat_w)
         self.body_pos_relative_w = self._delta_pos_w + quat_apply(delta_ori_w, self.body_pos_w - anchor_pos_w_repeat)
 
-        # 只对这一步 resample 过的 clip 做 EMA。每步对全库乘 (1-α) 会把未播放
-        # 的 bin 统计以约 1/α 步的半衰期推向 0（α=0.001 时约 14s）。
+        # 带遗忘的累计计数：只有这一步结算过的 clip 乘 (1-α)，新计数按原值加入，
+        # 计数单位是「次」，与 adaptive_bin_min_count_for_full_weight 等门槛同量级。
         alpha = self.cfg.adaptive_alpha
         updated = (self._current_bin_total.any(dim=1) | self._current_bin_failed.any(dim=1)).unsqueeze(1)
         decay = torch.where(updated, 1.0 - alpha, 1.0)
-        self.bin_failed_counts.mul_(decay).add_(self._current_bin_failed, alpha=alpha)
-        self.bin_total_counts.mul_(decay).add_(self._current_bin_total, alpha=alpha)
+        self.bin_failed_counts.mul_(decay).add_(self._current_bin_failed)
+        self.bin_total_counts.mul_(decay).add_(self._current_bin_total)
         self._current_bin_failed.zero_()
         self._current_bin_total.zero_()
 
@@ -1179,8 +1193,10 @@ class MotionCommandCfg(CommandTermCfg):
     adaptive_kernel_size: int = 3
     adaptive_lambda: float = 0.8
     adaptive_uniform_ratio: float = 0.1
+    # 某条 clip 在一个 step 里有结算时，其旧计数乘一次 (1-α)，再加上这一步的新计数。
+    # 同一步多个 env 结算同一 clip 只衰减一次，所以遗忘视野按「有结算的 step 数」算，不是按 episode 数。
     adaptive_alpha: float = 0.001
-    # 低于该样本数的 bin，失败计数会按比例降权（防止少量偶发失败放大）。
+    # 访问次数低于该值的 bin，失败率会按比例降权（防止少量偶发失败放大）。
     adaptive_bin_min_count_for_full_weight: float = 20.0
     # 若某 bin 样本数 >= min_count 且失败率 >= threshold，则视为 hard-fail bin 并降权。
     adaptive_bin_hard_fail_min_count: float = 20.0
@@ -1194,6 +1210,8 @@ class MotionCommandCfg(CommandTermCfg):
     # 自适应采样沿时间轴划分的 bin 时长（秒）。整条 motion 时长按 motion 帧数×(decimation*sim.dt) 换算为秒后，
     # bin 个数为 ceil(时长 / 该值)，至少 1 个 bin。None 表示沿用旧公式（与 sim_dt 相关的分段，约按整秒量级）。
     adaptive_bin_duration_s: float | None = 5.0
+    # True 时短于一个 episode 的 clip 始终从第 0 帧开始（旧行为）；False 时也按 bin 失败率抽起始帧。
+    adaptive_short_motion_from_start: bool = False
 
     # 频率抖动：模拟不稳定的采样频率
     motion_freq_jitter_prob: float = 0.01  # 发生抖动的概率（0=禁用）
