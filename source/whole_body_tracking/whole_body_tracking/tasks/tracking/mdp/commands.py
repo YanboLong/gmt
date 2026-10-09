@@ -759,47 +759,48 @@ class MotionCommand(CommandTerm):
         return self.robot.data.body_ang_vel_w.torch[:, self.robot_anchor_body_index]
 
     def _update_metrics(self):
-        """按序列汇总失败率（终止标记），做滑动平均并可选打印。"""
+        """每步写入跟踪误差。Episode 结束时基类 reset() 会取这些值的均值再清零。
+
+        motion stats 的打印仍由 ``motion_metrics_log_interval`` 控制，不决定误差是否更新。
+        """
         self._motion_metrics_step += 1
 
-        # 可选打印：按存活比例从低到高（学得最差的排前面）
+        self.metrics["error_anchor_pos"] = torch.norm(self.anchor_pos_w - self.robot_anchor_pos_w, dim=-1)
+        self.metrics["error_anchor_rot"] = quat_error_magnitude(self.anchor_quat_w, self.robot_anchor_quat_w)
+        self.metrics["error_anchor_lin_vel"] = torch.norm(self.anchor_lin_vel_w - self.robot_anchor_lin_vel_w, dim=-1)
+        self.metrics["error_anchor_ang_vel"] = torch.norm(self.anchor_ang_vel_w - self.robot_anchor_ang_vel_w, dim=-1)
+
+        self.metrics["error_body_pos"] = torch.norm(self.body_pos_relative_w - self.robot_body_pos_w, dim=-1).mean(
+            dim=-1
+        )
+        self.metrics["error_body_rot"] = quat_error_magnitude(self.body_quat_relative_w, self.robot_body_quat_w).mean(
+            dim=-1
+        )
+        self.metrics["error_body_pos_global"] = torch.norm(self.body_pos_w - self.robot_body_pos_w, dim=-1).mean(
+            dim=-1
+        )
+        self.metrics["error_body_rot_global"] = quat_error_magnitude(self.body_quat_w, self.robot_body_quat_w).mean(
+            dim=-1
+        )
+        self.metrics["error_body_lin_vel"] = torch.norm(self.body_lin_vel_w - self.robot_body_lin_vel_w, dim=-1).mean(
+            dim=-1
+        )
+        self.metrics["error_body_ang_vel"] = torch.norm(self.body_ang_vel_w - self.robot_body_ang_vel_w, dim=-1).mean(
+            dim=-1
+        )
+
+        self.metrics["error_joint_pos"] = torch.norm(self.joint_pos - self.robot_joint_pos, dim=-1)
+        self.metrics["error_joint_vel"] = torch.norm(self.joint_vel - self.robot_joint_vel, dim=-1)
+
+        # MPJPE (Mean Per-Joint Position Error): root-relative, in millimeters (mm)
+        self.metrics["mpjpe"] = (
+            torch.norm(self.body_pos_relative_w - self.robot_body_pos_w, dim=-1).mean(dim=-1) * 1000.0
+        )
+
         if (
             self.cfg.motion_metrics_log_interval > 0
             and self._motion_metrics_step % self.cfg.motion_metrics_log_interval == 0
         ):
-            self.metrics["error_anchor_pos"] = torch.norm(self.anchor_pos_w - self.robot_anchor_pos_w, dim=-1)
-            self.metrics["error_anchor_rot"] = quat_error_magnitude(self.anchor_quat_w, self.robot_anchor_quat_w)
-            self.metrics["error_anchor_lin_vel"] = torch.norm(self.anchor_lin_vel_w - self.robot_anchor_lin_vel_w, dim=-1)
-            self.metrics["error_anchor_ang_vel"] = torch.norm(self.anchor_ang_vel_w - self.robot_anchor_ang_vel_w, dim=-1)
-
-            self.metrics["error_body_pos"] = torch.norm(self.body_pos_relative_w - self.robot_body_pos_w, dim=-1).mean(
-                dim=-1
-            )
-            self.metrics["error_body_rot"] = quat_error_magnitude(self.body_quat_relative_w, self.robot_body_quat_w).mean(
-                dim=-1
-            )
-            self.metrics["error_body_pos_global"] = torch.norm(self.body_pos_w - self.robot_body_pos_w, dim=-1).mean(
-                dim=-1
-            )
-            self.metrics["error_body_rot_global"] = quat_error_magnitude(self.body_quat_w, self.robot_body_quat_w).mean(
-                dim=-1
-            )
-            self.metrics["error_body_lin_vel"] = torch.norm(self.body_lin_vel_w - self.robot_body_lin_vel_w, dim=-1).mean(
-                dim=-1
-            )
-            self.metrics["error_body_ang_vel"] = torch.norm(self.body_ang_vel_w - self.robot_body_ang_vel_w, dim=-1).mean(
-                dim=-1
-            )
-
-            self.metrics["error_joint_pos"] = torch.norm(self.joint_pos - self.robot_joint_pos, dim=-1)
-            self.metrics["error_joint_vel"] = torch.norm(self.joint_vel - self.robot_joint_vel, dim=-1)
-
-            # MPJPE (Mean Per-Joint Position Error): root-relative, in millimeters (mm)
-            # This is the standard metric used in motion tracking literature
-            self.metrics["mpjpe"] = (
-                torch.norm(self.body_pos_relative_w - self.robot_body_pos_w, dim=-1).mean(dim=-1) * 1000.0
-            )
-
             self._update_motion_stats()
 
     def _update_motion_stats(self):
@@ -891,8 +892,9 @@ class MotionCommand(CommandTerm):
             current_bin_index = torch.clamp(
                 (time_steps_sel * bin_count) // max(motion_length, 1), 0, bin_count - 1
             )
-            self._current_bin_total[motion_idx].zero_()
-            self._current_bin_total[motion_idx, :bin_count] = torch.bincount(
+            # 累加而不是整行覆盖：同一 step 里 reset() 与 clip wrap 都可能
+            # 再进这里，后一次 zero_() 会把前一批 env 的失败/访问计数清掉。
+            self._current_bin_total[motion_idx, :bin_count] += torch.bincount(
                 current_bin_index, minlength=bin_count
             ).float()
 
@@ -903,8 +905,9 @@ class MotionCommand(CommandTerm):
                 self.motion_fail_counts[motion_idx] += num_failed.float()
 
                 fail_bins = current_bin_index[episode_failed]
-                self._current_bin_failed[motion_idx].zero_()
-                self._current_bin_failed[motion_idx, :bin_count] = torch.bincount(fail_bins, minlength=bin_count).float()
+                self._current_bin_failed[motion_idx, :bin_count] += torch.bincount(
+                    fail_bins, minlength=bin_count
+                ).float()
 
     def _adaptive_sampling(self, env_ids: torch.Tensor):
         """基于已更新的失败统计，为 env_ids 采样新的时间步（在 _assign_motion 之后调用）。"""
@@ -1093,10 +1096,13 @@ class MotionCommand(CommandTerm):
         self.body_quat_relative_w = quat_mul(delta_ori_w, self.body_quat_w)
         self.body_pos_relative_w = self._delta_pos_w + quat_apply(delta_ori_w, self.body_pos_w - anchor_pos_w_repeat)
 
-        # 向量化更新 bin_failed_counts（2D 张量原地操作，无循环、无新分配）
+        # 只对这一步 resample 过的 clip 做 EMA。每步对全库乘 (1-α) 会把未播放
+        # 的 bin 统计以约 1/α 步的半衰期推向 0（α=0.001 时约 14s）。
         alpha = self.cfg.adaptive_alpha
-        self.bin_failed_counts.mul_(1 - alpha).add_(self._current_bin_failed, alpha=alpha)
-        self.bin_total_counts.mul_(1 - alpha).add_(self._current_bin_total, alpha=alpha)
+        updated = (self._current_bin_total.any(dim=1) | self._current_bin_failed.any(dim=1)).unsqueeze(1)
+        decay = torch.where(updated, 1.0 - alpha, 1.0)
+        self.bin_failed_counts.mul_(decay).add_(self._current_bin_failed, alpha=alpha)
+        self.bin_total_counts.mul_(decay).add_(self._current_bin_total, alpha=alpha)
         self._current_bin_failed.zero_()
         self._current_bin_total.zero_()
 
