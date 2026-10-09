@@ -22,7 +22,7 @@ def get_motion_duration(npz_path: Path) -> float | None:
         if "joint_pos" not in data or "fps" not in data:
             return None
         num_frames = data["joint_pos"].shape[0]
-        fps = float(data["fps"])
+        fps = float(np.asarray(data["fps"]).reshape(-1)[0])
         if fps <= 0:
             return None
         return num_frames / fps

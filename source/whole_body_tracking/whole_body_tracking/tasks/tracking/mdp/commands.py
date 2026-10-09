@@ -21,9 +21,8 @@ _MOTION_TENSOR_ATTRS = (
     "body_ang_vel_w",
 )
 
-from isaaclab.assets import Articulation
 from isaaclab.managers import CommandTerm, CommandTermCfg
-from isaaclab.markers import VisualizationMarkers, VisualizationMarkersCfg
+from isaaclab.markers import VisualizationMarkersCfg
 from isaaclab.markers.config import FRAME_MARKER_CFG
 from isaaclab.utils import configclass
 from isaaclab.utils.math import (
@@ -37,7 +36,9 @@ from isaaclab.utils.math import (
 )
 
 if TYPE_CHECKING:
+    from isaaclab.assets import Articulation
     from isaaclab.envs import ManagerBasedRLEnv
+    from isaaclab.markers import VisualizationMarkers
 
 
 class MotionLoader:
@@ -46,15 +47,24 @@ class MotionLoader:
     def __init__(self, motion_file: str, body_indexes: Sequence[int], device: str = "cpu"):
         assert os.path.isfile(motion_file), f"Invalid file path: {motion_file}"
         data = np.load(motion_file)
-        self.fps = float(data["fps"])
+        from whole_body_tracking.utils.helpers import as_xyzw_quats, npz_scalar
+
+        self.fps = npz_scalar(data["fps"])
         if isinstance(body_indexes, torch.Tensor):
             body_idx = body_indexes.detach().cpu().tolist()
         else:
             body_idx = list(body_indexes)
+
         self.joint_pos = torch.tensor(data["joint_pos"], dtype=torch.float32, device=device)
         self.joint_vel = torch.tensor(data["joint_vel"], dtype=torch.float32, device=device)
         self._body_pos_w = torch.tensor(data["body_pos_w"][:, body_idx], dtype=torch.float32, device=device)
-        self._body_quat_w = torch.tensor(data["body_quat_w"][:, body_idx], dtype=torch.float32, device=device)
+        body_quat_w = np.asarray(data["body_quat_w"][:, body_idx], dtype=np.float32)
+        quat_order = None
+        if "quat_order" in data.files:
+            raw = data["quat_order"]
+            quat_order = str(raw.item() if hasattr(raw, "item") else raw)
+        body_quat_w, _ = as_xyzw_quats(body_quat_w, quat_order)
+        self._body_quat_w = torch.tensor(body_quat_w, dtype=torch.float32, device=device)
         self._body_lin_vel_w = torch.tensor(data["body_lin_vel_w"][:, body_idx], dtype=torch.float32, device=device)
         self._body_ang_vel_w = torch.tensor(data["body_ang_vel_w"][:, body_idx], dtype=torch.float32, device=device)
         self._body_indexes = body_idx
@@ -268,7 +278,7 @@ class MotionCommand(CommandTerm):
         self.motion_indices = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         self.body_pos_relative_w = torch.zeros(self.num_envs, len(cfg.body_names), 3, device=self.device)
         self.body_quat_relative_w = torch.zeros(self.num_envs, len(cfg.body_names), 4, device=self.device)
-        self.body_quat_relative_w[:, :, 0] = 1.0
+        self.body_quat_relative_w[:, :, 3] = 1.0  # Isaac Lab 3.0 xyzw identity
 
         # 缓存 motion 数据，避免每次属性访问都重新 gather
         num_joints = self.motion_loaders[0].joint_pos.shape[1]
@@ -706,47 +716,47 @@ class MotionCommand(CommandTerm):
 
     @property
     def robot_joint_pos(self) -> torch.Tensor:
-        return self.robot.data.joint_pos
+        return self.robot.data.joint_pos.torch
 
     @property
     def robot_joint_default_pos(self) -> torch.Tensor:
-        return self.robot.data.default_joint_pos
+        return self.robot.data.default_joint_pos.torch
 
     @property
     def robot_joint_vel(self) -> torch.Tensor:
-        return self.robot.data.joint_vel
+        return self.robot.data.joint_vel.torch
 
     @property
     def robot_body_pos_w(self) -> torch.Tensor:
-        return self.robot.data.body_pos_w[:, self.body_indexes]
+        return self.robot.data.body_pos_w.torch[:, self.body_indexes]
 
     @property
     def robot_body_quat_w(self) -> torch.Tensor:
-        return self.robot.data.body_quat_w[:, self.body_indexes]
+        return self.robot.data.body_quat_w.torch[:, self.body_indexes]
 
     @property
     def robot_body_lin_vel_w(self) -> torch.Tensor:
-        return self.robot.data.body_lin_vel_w[:, self.body_indexes]
+        return self.robot.data.body_lin_vel_w.torch[:, self.body_indexes]
 
     @property
     def robot_body_ang_vel_w(self) -> torch.Tensor:
-        return self.robot.data.body_ang_vel_w[:, self.body_indexes]
+        return self.robot.data.body_ang_vel_w.torch[:, self.body_indexes]
 
     @property
     def robot_anchor_pos_w(self) -> torch.Tensor:
-        return self.robot.data.body_pos_w[:, self.robot_anchor_body_index]
+        return self.robot.data.body_pos_w.torch[:, self.robot_anchor_body_index]
 
     @property
     def robot_anchor_quat_w(self) -> torch.Tensor:
-        return self.robot.data.body_quat_w[:, self.robot_anchor_body_index]
+        return self.robot.data.body_quat_w.torch[:, self.robot_anchor_body_index]
 
     @property
     def robot_anchor_lin_vel_w(self) -> torch.Tensor:
-        return self.robot.data.body_lin_vel_w[:, self.robot_anchor_body_index]
+        return self.robot.data.body_lin_vel_w.torch[:, self.robot_anchor_body_index]
 
     @property
     def robot_anchor_ang_vel_w(self) -> torch.Tensor:
-        return self.robot.data.body_ang_vel_w[:, self.robot_anchor_body_index]
+        return self.robot.data.body_ang_vel_w.torch[:, self.robot_anchor_body_index]
 
     def _update_metrics(self):
         """按序列汇总失败率（终止标记），做滑动平均并可选打印。"""
@@ -1034,7 +1044,7 @@ class MotionCommand(CommandTerm):
         joint_vel = self.joint_vel.clone()
 
         joint_pos += sample_uniform(*self.cfg.joint_position_range, joint_pos.shape, joint_pos.device)
-        soft_joint_pos_limits = self.robot.data.soft_joint_pos_limits[env_ids]
+        soft_joint_pos_limits = self.robot.data.soft_joint_pos_limits.torch[env_ids]
         joint_pos[env_ids] = torch.clip(
             joint_pos[env_ids], soft_joint_pos_limits[:, :, 0], soft_joint_pos_limits[:, :, 1]
         )
@@ -1093,6 +1103,8 @@ class MotionCommand(CommandTerm):
     def _set_debug_vis_impl(self, debug_vis: bool):
         if debug_vis:
             if not hasattr(self, "current_anchor_visualizer"):
+                from isaaclab.markers import VisualizationMarkers
+
                 self.current_anchor_visualizer = VisualizationMarkers(
                     self.cfg.anchor_visualizer_cfg.replace(prim_path="/Visuals/Command/current/anchor")
                 )

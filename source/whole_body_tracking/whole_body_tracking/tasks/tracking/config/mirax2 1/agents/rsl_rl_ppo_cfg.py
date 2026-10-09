@@ -1,34 +1,49 @@
 from isaaclab.utils import configclass
-from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlPpoActorCriticCfg, RslRlPpoAlgorithmCfg
 
 from whole_body_tracking.rsl_rl.rl_cfg import (
     RslRlAmpCfg,
-    RslRlPpoAlgorithmCfg as WbtRslRlPpoAlgorithmCfg,
+    RslRlOnPolicyRunnerCfg,
+    RslRlPpoActorCriticCfg,
+    RslRlPpoAlgorithmCfg,
     RslRlPpoSonicRobotMotionActorCriticCfg,
     RslRlPpoTransformerActorCriticCfg,
 )
 
-# SONIC 论文 Table 4 训练超参（与 Isaac Lab 中 PPO 字段对应）
-_SONIC_TABLE4_ALGORITHM = dict(
-    value_loss_coef=1.0,
-    use_clipped_value_loss=True,
-    clip_param=0.2,
-    entropy_coef=0.003,
-    num_learning_epochs=5,
-    num_mini_batches=4,
-    learning_rate=2.0e-5,
-    critic_learning_rate=3.0e-4,
-    schedule="adaptive",
-    gamma=0.99,
-    lam=0.95,
-    desired_kl=0.01,
-    max_grad_norm=0.1,
-    max_grad_norm_critic=0.5,
-    adaptive_lr_min=1.0e-5,
-    adaptive_lr_max=2.0e-4,
-    actor_std_clamp_min=0.001,
-    actor_std_clamp_max=0.5,
-)
+
+def _sonic_table4_algorithm(
+    *,
+    class_name: str = "PPO",
+    motion_reconstruction_coef: float = 0.0,
+    cycle_consistency_coef: float = 0.0,
+    codebook_entropy_coef: float = 0.0,
+    amp_cfg: RslRlAmpCfg | None = None,
+) -> RslRlPpoAlgorithmCfg:
+    """SONIC Table 4 超参。显式传字段，避免 ``**dict`` 让 Pylance 对不上 Isaac Lab 的官方 PPO cfg。"""
+    return RslRlPpoAlgorithmCfg(
+        class_name=class_name,
+        value_loss_coef=1.0,
+        use_clipped_value_loss=True,
+        clip_param=0.2,
+        entropy_coef=0.003,
+        num_learning_epochs=5,
+        num_mini_batches=4,
+        learning_rate=2.0e-5,
+        critic_learning_rate=3.0e-4,
+        schedule="adaptive",
+        gamma=0.99,
+        lam=0.95,
+        desired_kl=0.01,
+        max_grad_norm=0.1,
+        max_grad_norm_critic=0.5,
+        adaptive_lr_min=1.0e-5,
+        adaptive_lr_max=2.0e-4,
+        actor_std_clamp_min=0.001,
+        actor_std_clamp_max=0.5,
+        motion_reconstruction_coef=motion_reconstruction_coef,
+        cycle_consistency_coef=cycle_consistency_coef,
+        codebook_entropy_coef=codebook_entropy_coef,
+        amp_cfg=amp_cfg,
+    )
 
 
 @configclass
@@ -104,7 +119,7 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
 
         enable_motion_reconstruction=False,
         # 第二阶段：可选从 stage-1 .pt 加载 E_r（仅新训练生效，--resume 时忽略）
-        command_encoder_checkpoint_path=None, #"/home/midea/locomotion/gmt/logs/rsl_rl/MIRAX2.1_flat_sonic_multi_critic/2026-06-22_18-18-23_gmt/model_65500.pt",
+        command_encoder_checkpoint_path="", #"/home/midea/locomotion/gmt/logs/rsl_rl/MIRAX2.1_flat_sonic_multi_critic/2026-06-22_18-18-23_gmt/model_65500.pt",
         # 是否冻结 encoder 与是否加载外部权重解耦
         freeze_command_encoder=False,
 
@@ -114,11 +129,10 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         history_cnn_filter_size=[64, 128],
         history_cnn_stride_size=[1, 2],
     )
-    algorithm = WbtRslRlPpoAlgorithmCfg(
+    algorithm = _sonic_table4_algorithm(
         motion_reconstruction_coef=0.0,
         cycle_consistency_coef=0.0,
         codebook_entropy_coef=0.0,
-        **_SONIC_TABLE4_ALGORITHM,
     )
 
 
@@ -132,9 +146,8 @@ class MIRAX2_1_FlatSonicAMPPPORunnerCfg(MIRAX2_1_FlatSonicPPORunnerCfg):
     """
 
     experiment_name = "MIRAX2.1_flat_sonic_amp"
-    algorithm = WbtRslRlPpoAlgorithmCfg(
+    algorithm = _sonic_table4_algorithm(
         class_name="AMPPPO",
-
         amp_cfg=RslRlAmpCfg(
             command_name="motion",
             amp_reward_coef=0.5,
@@ -150,9 +163,7 @@ class MIRAX2_1_FlatSonicAMPPPORunnerCfg(MIRAX2_1_FlatSonicPPORunnerCfg):
             batch_size=4096,
             use_normalizer=False,
             amp_root_body_name="base_link",
-
         ),
-        **_SONIC_TABLE4_ALGORITHM,
     )
 
 @configclass

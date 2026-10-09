@@ -7,12 +7,18 @@
     --output_file ./motions/dance1_subject2.npz --output_fps 50
 """
 
-"""Launch Isaac Sim Simulator first."""
+"""Resolve cfg first, then launch Isaac Sim via launch_simulation."""
 
 import argparse
+import sys
+
+import _bootstrap
+
+_bootstrap.setup()
+
 import numpy as np
 
-from isaaclab.app import AppLauncher
+from isaaclab.app import add_launcher_args, launch_simulation
 
 # add argparse arguments
 parser = argparse.ArgumentParser(description="Replay motion from csv file and output to npz file.")
@@ -31,64 +37,25 @@ parser.add_argument(
 # parser.add_argument("--output_name", type=str, required=True, help="The name of the motion npz file.")
 parser.add_argument("--output_fps", type=int, default=50, help="The fps of the output motion.")
 parser.add_argument("--output_file", type=str, required=True, help="The path to the output motion npz file.")
-parser.add_argument("--robot", type=str, default="g1", help="The robot to use.")
+parser.add_argument(
+    "--robot",
+    type=_bootstrap.parse_robot,
+    default="g1",
+    help="Robot to use (g1, mirax3, mirox1, mirax2_1 / mirax2.1).",
+)
 
-# append AppLauncher cli args
-AppLauncher.add_app_launcher_args(parser)
-# parse the arguments
-args_cli = parser.parse_args()
+_bootstrap.add_physics_arg(parser)
+add_launcher_args(parser)
+_bootstrap.add_legacy_headless_arg(parser)
+args_cli, hydra_args = parser.parse_known_args()
+sys.argv = [sys.argv[0]] + hydra_args
+args_cli.require_kit = True
 
-# launch omniverse app
-app_launcher = AppLauncher(args_cli)
-simulation_app = app_launcher.app
-
-"""Rest everything follows."""
+"""Rest everything follows. Kit/pxr imports stay inside launch_simulation."""
 
 import torch
 
-import isaaclab.sim as sim_utils
-from isaaclab.assets import ArticulationCfg, AssetBaseCfg
-from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
-from isaaclab.sim import SimulationContext
-from isaaclab.utils import configclass
-from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR
-from isaaclab.utils.math import axis_angle_from_quat, quat_conjugate, quat_mul, quat_slerp
-
-##
-# Pre-defined configs
-##
-from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
-from whole_body_tracking.robots.mirax3 import MIRAX3_CYLINDER_CFG
-from whole_body_tracking.robots.mirox1 import MIROX1_CYLINDER_CFG
-from whole_body_tracking.robots.mirax2_1 import MIRAX2_1_CYLINDER_CFG
-
-@configclass
-class ReplayMotionsSceneCfg(InteractiveSceneCfg):
-    """Configuration for a replay motions scene."""
-
-    # ground plane
-    ground = AssetBaseCfg(prim_path="/World/defaultGroundPlane", spawn=sim_utils.GroundPlaneCfg())
-
-    # lights
-    sky_light = AssetBaseCfg(
-        prim_path="/World/skyLight",
-        spawn=sim_utils.DomeLightCfg(
-            intensity=750.0,
-            texture_file=f"{ISAAC_NUCLEUS_DIR}/Materials/Textures/Skies/PolyHaven/kloofendal_43d_clear_puresky_4k.hdr",
-        ),
-    )
-    if args_cli.robot == "mirax2_1":
-        # articulation
-        robot: ArticulationCfg = MIRAX2_1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
-    elif args_cli.robot == "mirax3":
-        # articulation
-        robot: ArticulationCfg = MIRAX3_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
-    elif args_cli.robot == "mirox1":
-        # articulation
-        robot: ArticulationCfg = MIROX1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
-    elif args_cli.robot == "g1":
-    # articulation
-        robot: ArticulationCfg = G1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+from isaaclab.utils.math import axis_angle_from_quat, quat_apply, quat_conjugate, quat_mul, quat_slerp
 
 
 class MotionLoader:
@@ -128,10 +95,11 @@ class MotionLoader:
                     max_rows=self.frame_range[1] - self.frame_range[0] + 1,
                 )
             )
+        from whole_body_tracking.utils.helpers import as_xyzw_quats
+
         motion = motion.to(torch.float32).to(self.device)
         self.motion_base_poss_input = motion[:, :3] - motion[0, :3]
-        self.motion_base_rots_input = motion[:, 3:7]
-        self.motion_base_rots_input = self.motion_base_rots_input[:, [3, 0, 1, 2]]  # convert to wxyz
+        self.motion_base_rots_input, _ = as_xyzw_quats(motion[:, 3:7])
         self.motion_dof_poss_input = motion[:, 7:]
 
         self.input_frames = motion.shape[0]
@@ -155,68 +123,36 @@ class MotionLoader:
     #     return rotations
     
     def _align_rotations(self, rotations: np.ndarray, poss: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        # 将numpy转为torch tensor
-        rotations = torch.from_numpy(rotations).to(torch.float32).to(self.device)  # type: ignore
-        poss = torch.from_numpy(poss).to(torch.float32).to(self.device)  # type: ignore
+        """Align clip so frame-0 is at origin with yaw stripped. Quats are xyzw."""
+        rotations = torch.from_numpy(rotations).to(torch.float32).to(self.device)
+        poss = torch.from_numpy(poss).to(torch.float32).to(self.device)
         first_rot = rotations[0]
         first_pos = poss[0].clone()
 
-        # 检查第一帧z轴朝向
-        z_axis = torch.tensor([0, 0, 1], dtype=torch.float32, device=self.device)
-        
-        # 用四元数旋转向量 (支持批量)
-        def quat_apply(q, v):
-            # q: (..., 4), v: (..., 3)
-            qvec = q[..., 1:]
-            uv = torch.cross(qvec, v, dim=-1)
-            uuv = torch.cross(qvec, uv, dim=-1)
-            return v + 2 * (q[..., 0:1] * uv + uuv)
-        
-        # 从四元数提取yaw角 (q: [w, x, y, z])
-        def quat_to_yaw(q):
-            w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
-            yaw = torch.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
-            return yaw
-        
-        # 从yaw角创建四元数 (仅绕z轴旋转)
-        def yaw_to_quat(yaw):
-            half_yaw = yaw / 2
-            w = torch.cos(half_yaw)
-            z = torch.sin(half_yaw)
-            zeros = torch.zeros_like(w)
-            return torch.stack([w, zeros, zeros, z], dim=-1)
-        
+        z_axis = torch.tensor([0.0, 0.0, 1.0], dtype=torch.float32, device=self.device)
         z_rot = quat_apply(first_rot, z_axis)
-        if z_rot[2] < 0:  # z分量为负，头朝下
-            # 生成绕x轴180度的四元数 [w, x, y, z]
-            flip_quat = torch.tensor([0.0, 1.0, 0.0, 0.0], dtype=torch.float32, device=self.device)
+        if z_rot[2] < 0:
+            # 180 deg about X in xyzw: (x, y, z, w) = (1, 0, 0, 0)
+            flip_quat = torch.tensor([1.0, 0.0, 0.0, 0.0], dtype=torch.float32, device=self.device)
             first_rot = quat_mul(flip_quat, first_rot)
-            # 对所有帧补偿
             rotations = quat_mul(flip_quat[None, :], rotations)
-            # 对位置也应用翻转 (绕原点旋转)
             poss = quat_apply(flip_quat[None, :].expand(poss.shape[0], -1), poss)
             first_pos = poss[0].clone()
 
-        # 只提取第一帧的yaw角，创建仅yaw的四元数
-        first_yaw = quat_to_yaw(first_rot)
-        first_yaw_quat = yaw_to_quat(first_yaw)
+        x, y, z, w = first_rot.unbind(-1)
+        yaw = torch.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+        half_yaw = yaw * 0.5
+        zeros = torch.zeros((), dtype=torch.float32, device=self.device)
+        first_yaw_quat = torch.stack([zeros, zeros, torch.sin(half_yaw), torch.cos(half_yaw)], dim=-1)
         first_yaw_conj = quat_conjugate(first_yaw_quat)
 
-        # 将位置平移到第一帧为原点，只平移xy，保留z
         poss = poss - first_pos
         poss[..., 2] = poss[..., 2] + first_pos[2]
-        
-        # 对位置只应用yaw旋转的逆 (绕z轴旋转)
         first_yaw_conj_expanded = first_yaw_conj[None, :].expand(poss.shape[0], -1)
         poss = quat_apply(first_yaw_conj_expanded, poss)
-
-        # 对旋转只应用yaw旋转的逆，保留roll和pitch
-        first_yaw_conj_expanded = first_yaw_conj[None, :].expand(rotations.shape[0], -1)
         rotations = quat_mul(first_yaw_conj_expanded, rotations)
-        
-        rotations = rotations.cpu().numpy()  # type: ignore
-        poss = poss.cpu().numpy()  # type: ignore
-        return rotations, poss
+
+        return rotations.cpu().numpy(), poss.cpu().numpy()
         
     def _load_motion_pkl(self):
         """Loads the motion from the pkl file."""
@@ -224,7 +160,8 @@ class MotionLoader:
         curr_motion = np.load(self.motion_file, allow_pickle=True)
 
         poss = curr_motion["root_pos"][skip_frames:-skip_frames].copy()
-        rots = curr_motion["root_rot"][skip_frames:-skip_frames, [3, 0, 1, 2]].copy()
+        # Source retarget dumps store root_rot as xyzw.
+        rots = curr_motion["root_rot"][skip_frames:-skip_frames].copy()
         dof_pos = curr_motion["dof_pos"][skip_frames:-skip_frames].copy()
         rots, poss = self._align_rotations(rots, poss)
         
@@ -236,7 +173,9 @@ class MotionLoader:
 
         self.joint_names = curr_motion["joint_list"]
         self.input_frames = self.motion_base_poss_input.shape[0]
-        self.input_fps = curr_motion["fps"]
+        from whole_body_tracking.utils.helpers import npz_scalar
+
+        self.input_fps = npz_scalar(curr_motion["fps"])
         self.input_dt = 1.0 / self.input_fps
         self.duration = (self.input_frames - 1) * self.input_dt
         print(f"Motion loaded ({self.motion_file}), duration: {self.duration} sec, frames: {self.input_frames} fps: {self.input_fps}")
@@ -334,7 +273,7 @@ class MotionLoader:
         return state, reset_flag
 
 
-def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
+def run_simulator(sim, scene):
     """Runs the simulation loop."""
     # Load motion
     motion = MotionLoader(
@@ -351,7 +290,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
 
     # ------- data logger -------------------------------------------------------
     log = {
-        "fps": [args_cli.output_fps],
+        "fps": args_cli.output_fps,
         "joint_pos": [],
         "joint_vel": [],
         "body_pos_w": [],
@@ -363,7 +302,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
     # --------------------------------------------------------------------------
 
     # Simulation loop
-    while simulation_app.is_running():
+    while sim.is_headless_or_exist_active_visualizer():
         (
             (
                 motion_base_pos,
@@ -377,7 +316,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
         ) = motion.get_next_state()
 
         # set root state
-        root_states = robot.data.default_root_state.clone()
+        root_states = robot.data.default_root_state.torch.clone()
         root_states[:, :3] = motion_base_pos
         root_states[:, :2] += scene.env_origins[:, :2]
         root_states[:, 3:7] = motion_base_rot
@@ -386,8 +325,8 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
         robot.write_root_state_to_sim(root_states)
 
         # set joint state
-        joint_pos = robot.data.default_joint_pos.clone()
-        joint_vel = robot.data.default_joint_vel.clone()
+        joint_pos = robot.data.default_joint_pos.torch.clone()
+        joint_vel = robot.data.default_joint_vel.torch.clone()
         joint_pos[:, robot_joint_indexes] = motion_dof_pos
         joint_vel[:, robot_joint_indexes] = motion_dof_vel
         robot.write_joint_state_to_sim(joint_pos, joint_vel)
@@ -398,12 +337,12 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
         sim.set_camera_view(pos_lookat + np.array([2.0, 2.0, 0.5]), pos_lookat)
 
         if not file_saved:
-            log["joint_pos"].append(robot.data.joint_pos[0, :].cpu().numpy().copy())
-            log["joint_vel"].append(robot.data.joint_vel[0, :].cpu().numpy().copy())
-            log["body_pos_w"].append(robot.data.body_pos_w[0, :].cpu().numpy().copy())
-            log["body_quat_w"].append(robot.data.body_quat_w[0, :].cpu().numpy().copy())
-            log["body_lin_vel_w"].append(robot.data.body_lin_vel_w[0, :].cpu().numpy().copy())
-            log["body_ang_vel_w"].append(robot.data.body_ang_vel_w[0, :].cpu().numpy().copy())
+            log["joint_pos"].append(robot.data.joint_pos.torch[0, :].cpu().numpy().copy())
+            log["joint_vel"].append(robot.data.joint_vel.torch[0, :].cpu().numpy().copy())
+            log["body_pos_w"].append(robot.data.body_pos_w.torch[0, :].cpu().numpy().copy())
+            log["body_quat_w"].append(robot.data.body_quat_w.torch[0, :].cpu().numpy().copy())
+            log["body_lin_vel_w"].append(robot.data.body_lin_vel_w.torch[0, :].cpu().numpy().copy())
+            log["body_ang_vel_w"].append(robot.data.body_ang_vel_w.torch[0, :].cpu().numpy().copy())
 
         if reset_flag and not file_saved:
             file_saved = True
@@ -421,6 +360,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
                 if k in ["fps"]:
                     continue
                 print(f"{k}: {v.shape}")
+            log["quat_order"] = "xyzw"
             out_file = args_cli.output_file
             print(f"[INFO]: Saving motion to {out_file}")
             np.savez(out_file, **log)
@@ -440,26 +380,20 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene):
 
 def main():
     """Main function."""
-    # Load kit helper
-    sim_cfg = sim_utils.SimulationCfg(device=args_cli.device)
-    sim_cfg.dt = 1.0 / args_cli.output_fps
-    sim = SimulationContext(sim_cfg)
-    # Design scene
-    scene_cfg = ReplayMotionsSceneCfg(num_envs=1, env_spacing=2.0)
-    scene = InteractiveScene(scene_cfg)
-    # Play the simulator
-    sim.reset()
-    # Now we are ready!
-    print("[INFO]: Setup complete...")
-    # Run the simulator
-    run_simulator(
-        sim,
-        scene
-    )
+    with launch_simulation(_bootstrap.make_cli_physics_cfg(args_cli), args_cli) as physics_cfg:
+        import isaaclab.sim as sim_utils
+        from isaaclab.scene import InteractiveScene
+        from isaaclab.sim import SimulationContext
+
+        sim_cfg = _bootstrap.make_kit_sim_cfg(
+            dt=1.0 / args_cli.output_fps, device=args_cli.device, physics_cfg=physics_cfg
+        )
+        sim = SimulationContext(sim_cfg)
+        scene = InteractiveScene(_bootstrap.make_replay_scene_cfg(args_cli.robot))
+        sim.reset()
+        print("[INFO]: Setup complete...")
+        run_simulator(sim, scene)
 
 
 if __name__ == "__main__":
-    # run the main function
     main()
-    # close sim app
-    simulation_app.close()

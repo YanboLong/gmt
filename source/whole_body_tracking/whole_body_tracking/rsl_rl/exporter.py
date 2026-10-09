@@ -8,6 +8,20 @@ import os
 import torch
 
 
+def export_onnx(model, args, f, **kwargs):
+    """Export ONNX with Torch 2.11-compatible settings.
+
+    The dynamo exporter only implements opset >= 18, then fails converting
+    down to 11/14 (``No Adapter From Version $16 for Identity``). Force the
+    legacy exporter at opset 18.
+    """
+    kwargs["opset_version"] = 18
+    kwargs["dynamo"] = False
+    if hasattr(model, "eval"):
+        model.eval()
+    torch.onnx.export(model, args, f, **kwargs)
+
+
 def sonic_gated_mlp_in_features(module: object) -> int:
     """``SonicGatedMLP`` 或包装它的 encoder/decoder 的第一层输入维。"""
     body = getattr(module, "body", module)
@@ -290,7 +304,7 @@ class _OnnxPolicyExporter(torch.nn.Module):
             h_in = torch.zeros(self.rnn.num_layers, 1, self.rnn.hidden_size)
             c_in = torch.zeros(self.rnn.num_layers, 1, self.rnn.hidden_size)
             actions, h_out, c_out = self(obs, h_in, c_in)
-            torch.onnx.export(
+            export_onnx(
                 self,
                 (obs, h_in, c_in),
                 os.path.join(path, filename),
@@ -319,7 +333,7 @@ class _OnnxPolicyExporter(torch.nn.Module):
                     raise ValueError("无法推断actor网络的输入维度。请确保网络有Linear层或实现了input_dim和sequence_length属性。")
             
             obs = torch.zeros(1, input_features)
-            torch.onnx.export(
+            export_onnx(
                 self,
                 obs,
                 os.path.join(path, filename),
@@ -504,7 +518,7 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
                 f"(proprio_hist={self.proprio_history_dim}, cmd_flat={cmd_in})"
             )
         obs = torch.zeros(1, input_features)
-        torch.onnx.export(
+        export_onnx(
             self,
             obs,
             os.path.join(path, filename),
@@ -532,7 +546,7 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
         dummy = torch.zeros(1, cmd_dim)
         if self.verbose:
             print(f"[Sonic ONNX segment] cmd_encoder: in={cmd_dim}, out={self.token_out_dim} -> {filename}")
-        torch.onnx.export(
+        export_onnx(
             m,
             dummy,
             os.path.join(path, filename),
@@ -564,7 +578,7 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
                 f"[Sonic ONNX segment] proprio+decoder: proprio_in={self.proprio_history_dim}, "
                 f"token_in={self.token_out_dim}, actor_in={sonic_gated_mlp_in_features(self.actor)} -> {filename}"
             )
-        torch.onnx.export(
+        export_onnx(
             m,
             (dummy_p, dummy_z),
             os.path.join(path, filename),
@@ -594,7 +608,7 @@ class _OnnxPolicyExporterSonic(torch.nn.Module):
                 f"[Sonic ONNX segment] motion_ref_decoder: token_in={self.token_out_dim}, "
                 f"cmd_out={cmd_out_dim} -> {filename}"
             )
-        torch.onnx.export(
+        export_onnx(
             m,
             dummy_z,
             os.path.join(path, filename),
@@ -698,7 +712,7 @@ class _OnnxPolicyExporterDWAQ(torch.nn.Module):
         self.to("cpu")
         input_features = self.num_obs
         obs = torch.zeros(1, input_features)
-        torch.onnx.export(
+        export_onnx(
             self,
             obs,
             os.path.join(path, filename),
@@ -751,7 +765,7 @@ class _OnnxPolicyExporterDh(torch.nn.Module):
         self.to("cpu")
         input_features = self.num_proprio_obs * self.time_steps
         obs = torch.zeros(1, input_features)
-        torch.onnx.export(
+        export_onnx(
             self,
             obs,
             os.path.join(path, filename),
@@ -837,7 +851,7 @@ class _OnnxPolicyExporterTransformer(torch.nn.Module):
         input_features = self.proprio_history_dim + self.cmd_window_flat_dim + self.other_obs_dim
         obs = torch.zeros(1, input_features)
         
-        torch.onnx.export(
+        export_onnx(
             self,
             obs,
             os.path.join(path, filename),
@@ -967,7 +981,7 @@ class _OnnxPolicyExporterTransformer1(torch.nn.Module):
         self.to("cpu")
         input_features = self.proprio_history_dim + self.cmd_window_flat_dim + self.other_obs_dim
         obs = torch.zeros(1, input_features)
-        torch.onnx.export(
+        export_onnx(
             self,
             obs,
             os.path.join(path, filename),

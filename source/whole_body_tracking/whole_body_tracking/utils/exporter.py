@@ -3,18 +3,24 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
+from __future__ import annotations
+
 import os
-import torch
+from typing import TYPE_CHECKING
 
 import onnx
+import torch
 
-from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab_rl.rsl_rl.exporter import _OnnxPolicyExporter
+
+if TYPE_CHECKING:
+    from isaaclab.envs import ManagerBasedRLEnv
 
 from whole_body_tracking.rsl_rl.exporter import (
     _OnnxPolicyExporterSonic,
     _OnnxPolicyExporterTransformer,
     _OnnxPolicyExporterTransformer1,
+    export_onnx,
     sonic_gated_mlp_in_features,
 )
 from whole_body_tracking.tasks.tracking.mdp import MotionCommand
@@ -31,8 +37,8 @@ def attach_onnx_metadata(env: ManagerBasedRLEnv, run_path: str, path: str, filen
     metadata = {
         "run_path": run_path,
         "joint_names": env.scene["robot"].data.joint_names,
-        "joint_stiffness": env.scene["robot"].data.default_joint_stiffness[0].cpu().tolist(),
-        "joint_damping": env.scene["robot"].data.default_joint_damping[0].cpu().tolist(),
+        "joint_stiffness": env.scene["robot"].data.default_joint_stiffness.torch[0].cpu().tolist(),
+        "joint_damping": env.scene["robot"].data.default_joint_damping.torch[0].cpu().tolist(),
         "default_joint_pos": env.scene["robot"].data.default_joint_pos_nominal.cpu().tolist(),
         "command_names": env.command_manager.active_terms,
         "observation_names": env.observation_manager.active_terms["policy"],
@@ -127,7 +133,7 @@ class _OnnxMotionPolicyExporter(_OnnxPolicyExporter):
         
         obs = torch.zeros(1, input_features)
         time_step = torch.zeros(1, 1)
-        torch.onnx.export(
+        export_onnx(
             self,
             (obs, time_step),
             os.path.join(path, filename),
@@ -189,7 +195,7 @@ class _OnnxMotionPolicyExporterSonic(_OnnxPolicyExporterSonic):
             )
         obs = torch.zeros(1, input_features)
         time_step = torch.zeros(1, 1)
-        torch.onnx.export(
+        export_onnx(
             self,
             (obs, time_step),
             os.path.join(path, filename),
@@ -248,7 +254,7 @@ class _OnnxMotionPolicyExporterTransformer(_OnnxPolicyExporterTransformer):
         input_features = self.proprio_history_dim + self.cmd_window_flat_dim + self.other_obs_dim
         obs = torch.zeros(1, input_features)
         time_step = torch.zeros(1, 1)
-        torch.onnx.export(
+        export_onnx(
             self,
             (obs, time_step),
             os.path.join(path, filename),
@@ -303,7 +309,7 @@ class _OnnxMotionPolicyExporterTransformer1(_OnnxPolicyExporterTransformer1):
         input_features = self.proprio_history_dim + self.cmd_window_flat_dim + self.other_obs_dim
         obs = torch.zeros(1, input_features)
         time_step = torch.zeros(1, 1)
-        torch.onnx.export(
+        export_onnx(
             self,
             (obs, time_step),
             os.path.join(path, filename),

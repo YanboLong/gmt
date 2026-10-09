@@ -1,3 +1,6 @@
+# Legacy package metadata kept for `pip install -e source/whole_body_tracking`.
+# Prefer installing from the repository root pyproject.toml (Isaac Lab 3.0).
+
 [build-system]
 requires = ["setuptools", "wheel", "toml"]
 build-backend = "setuptools.build_meta"

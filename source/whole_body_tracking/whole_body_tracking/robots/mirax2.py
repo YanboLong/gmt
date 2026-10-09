@@ -12,7 +12,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
         replace_cylinders_with_capsules=True,
         asset_path=f"{ASSET_DIR}/mirax_description/mirax2/urdf/mirax2.urdf",
         activate_contact_sensors=True,
-        rigid_props=sim_utils.RigidBodyPropertiesCfg(
+        rigid_props=sim_utils.PhysxRigidBodyPropertiesCfg(
             disable_gravity=False,
             retain_accelerations=False,
             linear_damping=0.0,
@@ -21,7 +21,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
             max_angular_velocity=1000.0,
             max_depenetration_velocity=1.0,
         ),
-        articulation_props=sim_utils.ArticulationRootPropertiesCfg(
+        articulation_props=sim_utils.PhysxArticulationRootPropertiesCfg(
             enabled_self_collisions=True, solver_position_iteration_count=8, solver_velocity_iteration_count=4
         ),
         joint_drive=sim_utils.UrdfConverterCfg.JointDriveCfg(
@@ -50,6 +50,9 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
         joint_vel={".*": 0.0},
     ),
     soft_joint_pos_limit_factor=0.9,
+    # Existing motion npz files were authored in Isaac Lab 2.x PhysX order.
+    joint_ordering="physx",
+    body_ordering="physx",
     actuators={
         "legs": SmoothIdealPDActuatorCfg(
             joint_names_expr=[
@@ -58,13 +61,13 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 ".*_hip_yaw_joint",
                 ".*_knee_joint",
             ],
-            effort_limit_sim={
+            joint_effort_limit={
                 ".*_hip_pitch_joint": 140.0,
                 ".*_hip_roll_joint": 140.0,
                 ".*_hip_yaw_joint": 80.0,
                 ".*_knee_joint": 140.0,
             },
-            velocity_limit_sim={
+            joint_velocity_limit={
                 ".*_hip_pitch_joint": 12.0,
                 ".*_hip_roll_joint": 12.0,
                 ".*_hip_yaw_joint": 12.0,
@@ -90,8 +93,8 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
         ),
         "feet": SmoothIdealPDActuatorCfg(
             joint_names_expr=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
-            effort_limit_sim=40.0,
-            velocity_limit_sim=8.0,
+            joint_effort_limit=40.0,
+            joint_velocity_limit=8.0,
             stiffness=28.5,
             damping=1.8144,
             armature=0.03,   
@@ -106,12 +109,12 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 "waist_roll_joint",
                 "torso_pitch_joint"
             ],
-            effort_limit_sim={
+            joint_effort_limit={
                 "waist_yaw_joint": 80.0,
                 "waist_roll_joint": 40.0,
                 "torso_pitch_joint": 40.0,
             },
-            velocity_limit_sim={
+            joint_velocity_limit={
                 "waist_yaw_joint": 12.0,
                 "waist_roll_joint": 12.0,
                 "torso_pitch_joint": 12.0,
@@ -140,8 +143,8 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 ".*_elbow_pitch_joint",
                 ".*_elbow_yaw_joint",
             ],
-            effort_limit_sim=25.0,
-            velocity_limit_sim=12,
+            joint_effort_limit=25.0,
+            joint_velocity_limit=12,
             stiffness=14.25,
             damping=0.9072,
             armature=0.03,
@@ -155,8 +158,8 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
                 "head_yaw_joint",
                 "head_pitch_joint",
             ],
-            effort_limit_sim=25,
-            velocity_limit_sim=12.0,
+            joint_effort_limit=25,
+            joint_velocity_limit=12.0,
             stiffness=14.25,
             damping=0.9072,
             armature=0.03,
@@ -170,7 +173,7 @@ MIRAX2_CYLINDER_CFG = ArticulationCfg(
 
 MIRAX2_ACTION_SCALE = {}
 for a in MIRAX2_CYLINDER_CFG.actuators.values():
-    e = a.effort_limit_sim
+    e = a.joint_effort_limit
     s = a.stiffness
     names = a.joint_names_expr
     if not isinstance(e, dict):

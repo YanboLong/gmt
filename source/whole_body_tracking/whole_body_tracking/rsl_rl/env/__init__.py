@@ -5,6 +5,6 @@
 
 """Submodule defining the environment definitions."""
 
-from .vec_env import VecEnv
+from .vec_env import VecEnv, split_rsl_rl_obs
 
-__all__ = ["VecEnv"]
+__all__ = ["VecEnv", "split_rsl_rl_obs"]

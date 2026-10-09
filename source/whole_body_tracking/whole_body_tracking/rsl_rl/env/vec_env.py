@@ -9,6 +9,25 @@ import torch
 from abc import ABC, abstractmethod
 
 
+def split_rsl_rl_obs(obs, extras: dict | None = None) -> tuple[torch.Tensor, dict]:
+    """Normalize Isaac Lab 3.0 TensorDict observations to the custom rsl_rl layout.
+
+    Lab 3.0 ``RslRlVecEnvWrapper.get_observations()`` returns a TensorDict of
+    observation groups. ``step()`` returns ``(TensorDict, rew, dones, extras)``
+    without putting groups under ``extras["observations"]``. This repo's
+    ``OnPolicyRunner`` still expects ``(policy, extras)`` with
+    ``extras["observations"]["critic"]`` / ``clean_command``.
+    """
+    if isinstance(obs, tuple) and len(obs) == 2:
+        return obs[0], obs[1]
+    extras = {} if extras is None else dict(extras)
+    if torch.is_tensor(obs) and "observations" in extras:
+        return obs, extras
+    obs_dict = {str(key): obs[key] for key in obs.keys()}
+    extras["observations"] = obs_dict
+    return obs_dict["policy"], extras
+
+
 class VecEnv(ABC):
     """Abstract class for vectorized environment.
 
@@ -46,7 +65,7 @@ class VecEnv(ABC):
     num_actions: int
     """Number of actions."""
 
-    num_activate_actions: int 
+    num_activate_actions: int
     """Number of activate actions."""
 
     max_episode_length: int | torch.Tensor

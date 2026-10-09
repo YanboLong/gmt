@@ -7,12 +7,18 @@
     --output_file ./motions/dance1_subject2.npz --output_fps 50
 """
 
-"""Launch Isaac Sim Simulator first."""
+"""Resolve cfg first, then launch Isaac Sim via launch_simulation."""
 
 import argparse
+import sys
+
+import _bootstrap
+
+_bootstrap.setup()
+
 import numpy as np
 
-from isaaclab.app import AppLauncher
+from isaaclab.app import add_launcher_args, launch_simulation
 
 # add argparse arguments
 parser = argparse.ArgumentParser(description="Replay motion from csv file and output to npz file.")
@@ -30,52 +36,18 @@ parser.add_argument(
 )
 # parser.add_argument("--output_name", type=str, required=True, help="The name of the motion npz file.")
 parser.add_argument("--output_fps", type=int, default=50, help="The fps of the output motion.")
+_bootstrap.add_physics_arg(parser)
+add_launcher_args(parser)
+_bootstrap.add_legacy_headless_arg(parser)
+args_cli, hydra_args = parser.parse_known_args()
+sys.argv = [sys.argv[0]] + hydra_args
+args_cli.require_kit = True
 
-# append AppLauncher cli args
-AppLauncher.add_app_launcher_args(parser)
-# parse the arguments
-args_cli = parser.parse_args()
-
-# launch omniverse app
-app_launcher = AppLauncher(args_cli)
-simulation_app = app_launcher.app
-
-"""Rest everything follows."""
+"""Rest everything follows. Kit/pxr imports stay inside launch_simulation."""
 
 import torch
 
-import isaaclab.sim as sim_utils
-from isaaclab.assets import ArticulationCfg, AssetBaseCfg
-from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
-from isaaclab.sim import SimulationContext
-from isaaclab.utils import configclass
-from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR
 from isaaclab.utils.math import axis_angle_from_quat, quat_conjugate, quat_mul, quat_slerp
-
-##
-# Pre-defined configs
-##
-from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
-
-
-@configclass
-class ReplayMotionsSceneCfg(InteractiveSceneCfg):
-    """Configuration for a replay motions scene."""
-
-    # ground plane
-    ground = AssetBaseCfg(prim_path="/World/defaultGroundPlane", spawn=sim_utils.GroundPlaneCfg())
-
-    # lights
-    sky_light = AssetBaseCfg(
-        prim_path="/World/skyLight",
-        spawn=sim_utils.DomeLightCfg(
-            intensity=750.0,
-            texture_file=f"{ISAAC_NUCLEUS_DIR}/Materials/Textures/Skies/PolyHaven/kloofendal_43d_clear_puresky_4k.hdr",
-        ),
-    )
-
-    # articulation
-    robot: ArticulationCfg = G1_CYLINDER_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
 
 
 class MotionLoader:
@@ -119,9 +91,11 @@ class MotionLoader:
                 )
             )
         motion = motion.to(torch.float32).to(self.device)
+        from whole_body_tracking.utils.helpers import as_xyzw_quats
+
         self.motion_base_poss_input = motion[:, :3]
-        self.motion_base_rots_input = motion[:, 3:7]
-        # self.motion_base_rots_input = self.motion_base_rots_input[:, [3, 0, 1, 2]]  # convert to wxyz
+        # Legacy CSV dumps are typically wxyz; convert to Isaac Lab 3.0 xyzw.
+        self.motion_base_rots_input, _ = as_xyzw_quats(motion[:, 3:7], "wxyz")
         self.motion_dof_poss_input = motion[:, 7:]
 
         self.input_frames = motion.shape[0]
@@ -140,9 +114,13 @@ class MotionLoader:
         motion_data_keys = list(motion_data.keys())
         curr_motion_key = motion_data_keys[motion_id]
         curr_motion = motion_data[curr_motion_key]
+        from whole_body_tracking.utils.helpers import as_xyzw_quats
+
         self.motion_base_poss_input = torch.from_numpy(curr_motion["root_trans_offset"]).to(torch.float32).to(self.device)
-        self.motion_base_rots_input = torch.from_numpy(curr_motion["root_rot"]).to(torch.float32).to(self.device)
-        self.motion_base_rots_input = self.motion_base_rots_input[:, [3, 0, 1, 2]]  # convert to wxyz
+        # PKL root_rot is xyzw; keep Isaac Lab 3.0 order.
+        self.motion_base_rots_input, _ = as_xyzw_quats(
+            torch.from_numpy(curr_motion["root_rot"]).to(torch.float32).to(self.device), "xyzw"
+        )
         self.motion_dof_poss_input = torch.from_numpy(curr_motion["dof"]).to(torch.float32).to(self.device)
 
         self.input_frames = self.motion_base_poss_input.shape[0]
@@ -242,7 +220,7 @@ class MotionLoader:
         return state, reset_flag
 
 
-def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joint_names: list[str]):
+def run_simulator(sim, scene, joint_names: list[str]):
     """Runs the simulation loop."""
     # Load motion
     motion = MotionLoader(
@@ -259,7 +237,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
 
     # ------- data logger -------------------------------------------------------
     log = {
-        "fps": [args_cli.output_fps],
+        "fps": args_cli.output_fps,
         "joint_pos": [],
         "joint_vel": [],
         "body_pos_w": [],
@@ -271,7 +249,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
     # --------------------------------------------------------------------------
 
     # Simulation loop
-    while simulation_app.is_running():
+    while sim.is_headless_or_exist_active_visualizer():
         (
             (
                 motion_base_pos,
@@ -285,7 +263,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
         ) = motion.get_next_state()
 
         # set root state
-        root_states = robot.data.default_root_state.clone()
+        root_states = robot.data.default_root_state.torch.clone()
         root_states[:, :3] = motion_base_pos
         root_states[:, :2] += scene.env_origins[:, :2]
         root_states[:, 3:7] = motion_base_rot
@@ -294,8 +272,8 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
         robot.write_root_state_to_sim(root_states)
 
         # set joint state
-        joint_pos = robot.data.default_joint_pos.clone()
-        joint_vel = robot.data.default_joint_vel.clone()
+        joint_pos = robot.data.default_joint_pos.torch.clone()
+        joint_vel = robot.data.default_joint_vel.torch.clone()
         joint_pos[:, robot_joint_indexes] = motion_dof_pos
         joint_vel[:, robot_joint_indexes] = motion_dof_vel
         robot.write_joint_state_to_sim(joint_pos, joint_vel)
@@ -306,12 +284,12 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
         sim.set_camera_view(pos_lookat + np.array([2.0, 2.0, 0.5]), pos_lookat)
 
         if not file_saved:
-            log["joint_pos"].append(robot.data.joint_pos[0, :].cpu().numpy().copy())
-            log["joint_vel"].append(robot.data.joint_vel[0, :].cpu().numpy().copy())
-            log["body_pos_w"].append(robot.data.body_pos_w[0, :].cpu().numpy().copy())
-            log["body_quat_w"].append(robot.data.body_quat_w[0, :].cpu().numpy().copy())
-            log["body_lin_vel_w"].append(robot.data.body_lin_vel_w[0, :].cpu().numpy().copy())
-            log["body_ang_vel_w"].append(robot.data.body_ang_vel_w[0, :].cpu().numpy().copy())
+            log["joint_pos"].append(robot.data.joint_pos.torch[0, :].cpu().numpy().copy())
+            log["joint_vel"].append(robot.data.joint_vel.torch[0, :].cpu().numpy().copy())
+            log["body_pos_w"].append(robot.data.body_pos_w.torch[0, :].cpu().numpy().copy())
+            log["body_quat_w"].append(robot.data.body_quat_w.torch[0, :].cpu().numpy().copy())
+            log["body_lin_vel_w"].append(robot.data.body_lin_vel_w.torch[0, :].cpu().numpy().copy())
+            log["body_ang_vel_w"].append(robot.data.body_ang_vel_w.torch[0, :].cpu().numpy().copy())
 
         if reset_flag and not file_saved:
             file_saved = True
@@ -329,6 +307,7 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
                 if k in ["fps"]:
                     continue
                 print(f"{k}: {v.shape}")
+            log["quat_order"] = "xyzw"
             out_file = args_cli.input_file.split(".csv")[0] + ".npz"
             print(f"[INFO]: Saving motion to {out_file}")
             np.savez(out_file, **log)
@@ -348,57 +327,54 @@ def run_simulator(sim: sim_utils.SimulationContext, scene: InteractiveScene, joi
 
 def main():
     """Main function."""
-    # Load kit helper
-    sim_cfg = sim_utils.SimulationCfg(device=args_cli.device)
-    sim_cfg.dt = 1.0 / args_cli.output_fps
-    sim = SimulationContext(sim_cfg)
-    # Design scene
-    scene_cfg = ReplayMotionsSceneCfg(num_envs=1, env_spacing=2.0)
-    scene = InteractiveScene(scene_cfg)
-    # Play the simulator
-    sim.reset()
-    # Now we are ready!
-    print("[INFO]: Setup complete...")
-    # Run the simulator
-    run_simulator(
-        sim,
-        scene,
-        joint_names=[
-            "left_hip_pitch_joint",
-            "left_hip_roll_joint",
-            "left_hip_yaw_joint",
-            "left_knee_joint",
-            "left_ankle_pitch_joint",
-            "left_ankle_roll_joint",
-            "right_hip_pitch_joint",
-            "right_hip_roll_joint",
-            "right_hip_yaw_joint",
-            "right_knee_joint",
-            "right_ankle_pitch_joint",
-            "right_ankle_roll_joint",
-            "waist_yaw_joint",
-            "waist_roll_joint",
-            "waist_pitch_joint",
-            "left_shoulder_pitch_joint",
-            "left_shoulder_roll_joint",
-            "left_shoulder_yaw_joint",
-            "left_elbow_joint",
-            "left_wrist_roll_joint",
-            "left_wrist_pitch_joint",
-            "left_wrist_yaw_joint",
-            "right_shoulder_pitch_joint",
-            "right_shoulder_roll_joint",
-            "right_shoulder_yaw_joint",
-            "right_elbow_joint",
-            "right_wrist_roll_joint",
-            "right_wrist_pitch_joint",
-            "right_wrist_yaw_joint",
-        ],
-    )
+    with launch_simulation(_bootstrap.make_cli_physics_cfg(args_cli), args_cli) as physics_cfg:
+        import isaaclab.sim as sim_utils
+        from isaaclab.scene import InteractiveScene
+        from isaaclab.sim import SimulationContext
+
+        sim_cfg = _bootstrap.make_kit_sim_cfg(
+            dt=1.0 / args_cli.output_fps, device=args_cli.device, physics_cfg=physics_cfg
+        )
+        sim = SimulationContext(sim_cfg)
+        scene = InteractiveScene(_bootstrap.make_replay_scene_cfg("g1"))
+        sim.reset()
+        print("[INFO]: Setup complete...")
+        run_simulator(
+            sim,
+            scene,
+            joint_names=[
+                "left_hip_pitch_joint",
+                "left_hip_roll_joint",
+                "left_hip_yaw_joint",
+                "left_knee_joint",
+                "left_ankle_pitch_joint",
+                "left_ankle_roll_joint",
+                "right_hip_pitch_joint",
+                "right_hip_roll_joint",
+                "right_hip_yaw_joint",
+                "right_knee_joint",
+                "right_ankle_pitch_joint",
+                "right_ankle_roll_joint",
+                "waist_yaw_joint",
+                "waist_roll_joint",
+                "waist_pitch_joint",
+                "left_shoulder_pitch_joint",
+                "left_shoulder_roll_joint",
+                "left_shoulder_yaw_joint",
+                "left_elbow_joint",
+                "left_wrist_roll_joint",
+                "left_wrist_pitch_joint",
+                "left_wrist_yaw_joint",
+                "right_shoulder_pitch_joint",
+                "right_shoulder_roll_joint",
+                "right_shoulder_yaw_joint",
+                "right_elbow_joint",
+                "right_wrist_roll_joint",
+                "right_wrist_pitch_joint",
+                "right_wrist_yaw_joint",
+            ],
+        )
 
 
 if __name__ == "__main__":
-    # run the main function
     main()
-    # close sim app
-    simulation_app.close()

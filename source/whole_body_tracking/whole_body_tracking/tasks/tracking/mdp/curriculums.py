@@ -178,7 +178,11 @@ def push_velocity_curriculum(
     """Curriculum on push velocity range: from weak to configured strength."""
     del env_ids
     step = int(env.common_step_counter)
-    term_cfg = env.event_manager.get_term_cfg(term_name)
+    try:
+        term_cfg = env.event_manager.get_term_cfg(term_name)
+    except ValueError:
+        # play_mode() 会关掉 push_robot，课程项可以仍在配置里。
+        return torch.tensor(0.0, device=env.device)
 
     cache_key = (id(env), term_name)
     if cache_key not in _PUSH_VELOCITY_STATE:

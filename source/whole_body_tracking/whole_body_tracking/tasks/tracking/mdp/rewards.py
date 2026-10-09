@@ -153,8 +153,8 @@ def tracking_local_vr_5point_error(
         device=command.device,
     )
     robot_pos_w = _body_pos_w_with_offsets(
-        command.robot.data.body_pos_w[:, robot_idx],
-        command.robot.data.body_quat_w[:, robot_idx],
+        command.robot.data.body_pos_w.torch[:, robot_idx],
+        command.robot.data.body_quat_w.torch[:, robot_idx],
         offsets,
     )
     num_pts = len(body_names)
@@ -210,8 +210,8 @@ def motion_joint_position_error_exp(
 
 def feet_contact_time(env: ManagerBasedRLEnv, sensor_cfg: SceneEntityCfg, threshold: float) -> torch.Tensor:
     contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
-    first_air = contact_sensor.compute_first_air(env.step_dt, env.physics_dt)[:, sensor_cfg.body_ids]
-    last_contact_time = contact_sensor.data.last_contact_time[:, sensor_cfg.body_ids]
+    first_air = contact_sensor.compute_first_air(env.step_dt).torch[:, sensor_cfg.body_ids]
+    last_contact_time = contact_sensor.data.last_contact_time.torch[:, sensor_cfg.body_ids]
     reward = torch.sum((last_contact_time < threshold) * first_air, dim=-1)
     return reward
 
@@ -247,10 +247,10 @@ def foot_sliding_penalty(
     asset: Articulation = env.scene[asset_cfg.name]
     contact_sensor: ContactSensor = env.scene.sensors[sensor_cfg.name]
     # 脚掌世界系线速度 (num_envs, num_feet, 3)
-    foot_vel_w = asset.data.body_lin_vel_w[:, asset_cfg.body_ids, :]
+    foot_vel_w = asset.data.body_lin_vel_w.torch[:, asset_cfg.body_ids, :]
     vel_xy_sq = torch.sum(torch.square(foot_vel_w[:, :, :2]), dim=-1)  # (num_envs, num_feet)
     # 接触判断：接触力 > threshold 为着地
-    net_forces = contact_sensor.data.net_forces_w_history[:, 0, sensor_cfg.body_ids, :]  # (num_envs, num_feet, 3)
+    net_forces = contact_sensor.data.net_normal_forces_w_history.torch[:, 0, sensor_cfg.body_ids, :]
     in_contact = torch.norm(net_forces, dim=-1) > contact_threshold  # (num_envs, num_feet)
     penalty_per_foot = in_contact.float() * vel_xy_sq
     if motion_ref_link_lin_vel_xy_threshold is not None:
@@ -282,8 +282,8 @@ def knee_negative_power_penalty(
     from isaaclab.assets import Articulation
 
     asset: Articulation = env.scene[asset_cfg.name]
-    tau = asset.data.applied_torque[:, asset_cfg.joint_ids]  # (num_envs, num_knees)
-    vel = asset.data.joint_vel[:, asset_cfg.joint_ids]  # (num_envs, num_knees)
+    tau = asset.actuators.applied_effort.torch[:, asset_cfg.joint_ids]  # (num_envs, num_knees)
+    vel = asset.data.joint_vel.torch[:, asset_cfg.joint_ids]  # (num_envs, num_knees)
     P = tau * vel  # 瞬时机械功率 (W)
     P_tilde = torch.clamp(-P - deadband, min=0.0)  # 超出死区的负功率
     c_knee = torch.sum(torch.square(P_tilde / power_norm), dim=-1)  # (num_envs,)

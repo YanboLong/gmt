@@ -13,15 +13,14 @@ from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import TerminationTermCfg as DoneTerm
 from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.sensors import ContactSensorCfg
+from isaaclab.sim import SimulationCfg
 from isaaclab.terrains import TerrainImporterCfg
-
-##
-# Pre-defined configs
-##
 from isaaclab.utils import configclass
-from isaaclab.utils.noise import AdditiveUniformNoiseCfg as Unoise
+from isaaclab.utils.noise import UniformNoiseCfg as Unoise
+from isaaclab.visualizers import VisualizerCfg
 
 import whole_body_tracking.tasks.tracking.mdp as mdp
+from whole_body_tracking.tasks.tracking.presets import TrackingPhysicsCfg, TrackingRendererCfg
 
 ##
 # Scene definition
@@ -475,6 +474,9 @@ class CurriculumCfg:
 class TrackingEnvCfg(ManagerBasedRLEnvCfg):
     """Configuration for the locomotion velocity-tracking environment."""
 
+    # SmoothIdealPD / delayed actuators run on the Lab path, not Newton-native actuators.
+    sim: SimulationCfg = SimulationCfg(physics=TrackingPhysicsCfg(), use_newton_actuators=False)
+    renderer: TrackingRendererCfg = TrackingRendererCfg()
     # Scene settings
     # scene: MySceneCfg = MySceneCfg(num_envs=4096, env_spacing=2.5)
     scene: MySceneCfg = MySceneCfg(num_envs=12288, env_spacing=2.5)
@@ -497,8 +499,9 @@ class TrackingEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
         self.sim.physics_material = self.scene.terrain.physics_material
-        self.sim.physx.gpu_max_rigid_patch_count = 10 * 2**15
-        # viewer settings
-        self.viewer.eye = (1.5, 1.5, 1.5)
-        # self.viewer.origin_type = "asset_root"
-        # self.viewer.asset_name = "robot"
+        self.sim.default_visualizer_cfg = VisualizerCfg(eye=(1.5, 1.5, 1.5))
+
+    def play_mode(self):
+        """Disable training-time interval pushes for interactive play."""
+        super().play_mode()
+        self.events.push_robot = None

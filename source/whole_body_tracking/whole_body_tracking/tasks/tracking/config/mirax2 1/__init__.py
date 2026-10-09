@@ -11,6 +11,7 @@ gym.register(
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
+        "default_agent": "rsl_rl",
         "env_cfg_entry_point": flat_env_cfg.MIRAX2_1_FlatEnvCfg,
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:MIRAX2_1_FlatPPORunnerCfg",
     },
@@ -21,6 +22,7 @@ gym.register(
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
+        "default_agent": "rsl_rl",
         "env_cfg_entry_point": flat_env_cfg.MIRAX2_1_FlatWoStateEstimationEnvCfg,
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:MIRAX2_1_FlatPPORunnerCfg",
     },
@@ -33,6 +35,7 @@ gym.register(
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
+        "default_agent": "rsl_rl",
         "env_cfg_entry_point": flat_env_cfg.MIRAX2_1_FlatEnvCfg,
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:MIRAX2_1_FlatSonicPPORunnerCfg",
     },
@@ -44,6 +47,7 @@ gym.register(
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
+        "default_agent": "rsl_rl",
         "env_cfg_entry_point": flat_env_cfg.MIRAX2_1_FlatEnvCfg,
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:MIRAX2_1_FlatSonicAMPPPORunnerCfg",
     },
@@ -55,6 +59,7 @@ gym.register(
     entry_point="isaaclab.envs:ManagerBasedRLEnv",
     disable_env_checker=True,
     kwargs={
+        "default_agent": "rsl_rl",
         "env_cfg_entry_point": flat_env_cfg.MIRAX2_1_FlatDancingEnvCfg,
         "rsl_rl_cfg_entry_point": f"{agents.__name__}.rsl_rl_ppo_cfg:MIRAX2_1_FlatDancingPPORunnerCfg",
     },

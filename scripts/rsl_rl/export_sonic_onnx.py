@@ -36,12 +36,13 @@ from typing import Any
 
 import torch
 
-# 将源码包加入 path（无需 pip install / 无需 AppLauncher）
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _bootstrap
+
+_bootstrap.setup()
+_REPO_ROOT = _bootstrap._REPO_ROOT
 _PKG_ROOT = _REPO_ROOT / "source" / "whole_body_tracking"
 _PKG_INNER = _PKG_ROOT / "whole_body_tracking"
-if str(_PKG_ROOT) not in sys.path:
-    sys.path.insert(0, str(_PKG_ROOT))
 
 
 def _install_minimal_package_stubs() -> None:

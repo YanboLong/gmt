@@ -305,7 +305,7 @@ class AMPManager:
         except AttributeError:
             self.step_dt = float(env.cfg.sim.dt * env.cfg.decimation)
         # 维度：单帧 + 双帧拼接
-        num_joints = int(self.robot.data.joint_pos.shape[1])
+        num_joints = int(self.robot.data.joint_pos.torch.shape[1])
         self.single_dim = 10 + 2 * num_joints
         assert history_length >= 2, "history_length 必须 >= 2"
         self.history_length = int(history_length)
@@ -388,22 +388,22 @@ class AMPManager:
         """当前时刻策略侧单帧 AMP 观测；与专家 ``_compute_expert_obs_single`` 同一 body 坐标系。"""
         robot = self.robot
         bid = self._policy_amp_body_id
-        root_quat_w = robot.data.body_quat_w[:, bid]
+        root_quat_w = robot.data.body_quat_w.torch[:, bid]
         root_lin_vel_b = quat_apply_inverse(
-            root_quat_w, robot.data.body_lin_vel_w[:, bid]
+            root_quat_w, robot.data.body_lin_vel_w.torch[:, bid]
         )
         root_ang_vel_b = quat_apply_inverse(
-            root_quat_w, robot.data.body_ang_vel_w[:, bid]
+            root_quat_w, robot.data.body_ang_vel_w.torch[:, bid]
         )
         gravity_w = torch.zeros(
-            robot.data.body_pos_w.shape[0], 3, device=self.device, dtype=root_quat_w.dtype
+            robot.data.body_pos_w.torch.shape[0], 3, device=self.device, dtype=root_quat_w.dtype
         )
         gravity_w[..., 2] = -1.0
         gravity_b = quat_apply_inverse(root_quat_w, gravity_w)
         env_origin_z = self.env_unwrapped.scene.env_origins[:, 2:3]
-        root_h = robot.data.body_pos_w[:, bid, 2:3] - env_origin_z
-        joint_pos = robot.data.joint_pos
-        joint_vel = robot.data.joint_vel
+        root_h = robot.data.body_pos_w.torch[:, bid, 2:3] - env_origin_z
+        joint_pos = robot.data.joint_pos.torch
+        joint_vel = robot.data.joint_vel.torch
         return torch.cat(
             [root_lin_vel_b, root_ang_vel_b, root_h, gravity_b, joint_pos, joint_vel],
             dim=-1,

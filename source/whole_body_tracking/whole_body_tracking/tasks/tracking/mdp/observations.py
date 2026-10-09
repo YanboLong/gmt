@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 from isaaclab.utils.buffers import CircularBuffer, DelayBuffer
 from isaaclab.managers import SceneEntityCfg
-from isaaclab.assets.articulation.articulation import math_utils
 from isaaclab.utils.math import (
     matrix_from_quat,
     quat_apply,

@@ -13,7 +13,7 @@ from collections import deque
 
 import whole_body_tracking.rsl_rl
 from whole_body_tracking.rsl_rl.algorithms import PPO, AMPPPO, Distillation
-from whole_body_tracking.rsl_rl.env import VecEnv
+from whole_body_tracking.rsl_rl.env import VecEnv, split_rsl_rl_obs
 from whole_body_tracking.rsl_rl.modules import (
     ActorCritic,
     ActorCriticRecurrent,
@@ -49,7 +49,7 @@ class OnPolicyRunner:
             raise ValueError(f"Training type not found for algorithm {self.alg_cfg['class_name']}.")
 
         # resolve dimensions of observations
-        obs, extras = self.env.get_observations()
+        obs, extras = split_rsl_rl_obs(self.env.get_observations())
         num_obs = obs.shape[1]
 
         # resolve type of privileged observations
@@ -281,7 +281,7 @@ class OnPolicyRunner:
             )
 
         # start learning
-        obs, extras = self.env.get_observations()
+        obs, extras = split_rsl_rl_obs(self.env.get_observations())
         privileged_obs = extras["observations"].get(self.privileged_obs_type, obs)
         obs, privileged_obs = obs.to(self.device), privileged_obs.to(self.device)
         clean_cmd = None
@@ -327,6 +327,7 @@ class OnPolicyRunner:
                     actions = self.alg.act(obs, privileged_obs, clean_cmd)
                     # Step the environment
                     obs, rewards, dones, infos = self.env.step(actions.to(self.env.device))
+                    obs, infos = split_rsl_rl_obs(obs, infos)
                     # Move to device
                     obs, rewards, dones = (obs.to(self.device), rewards.to(self.device), dones.to(self.device))
                     # perform normalization

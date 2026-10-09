@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 import isaaclab.utils.math as math_utils
 
 if TYPE_CHECKING:
+    from isaaclab.assets import Articulation, RigidObject
     from isaaclab.envs import ManagerBasedRLEnv
 
-from isaaclab.assets import Articulation, RigidObject
 from isaaclab.managers import SceneEntityCfg
 
 from whole_body_tracking.tasks.tracking.mdp.commands import MotionCommand
@@ -227,9 +227,10 @@ def bad_anchor_ori(
     asset: RigidObject | Articulation = env.scene[asset_cfg.name]
 
     command: MotionCommand = env.command_manager.get_term(command_name)
-    motion_projected_gravity_b = math_utils.quat_apply_inverse(command.anchor_quat_w, asset.data.GRAVITY_VEC_W)
+    gravity_w = asset.data.GRAVITY_VEC_W.torch
+    motion_projected_gravity_b = math_utils.quat_apply_inverse(command.anchor_quat_w, gravity_w)
 
-    robot_projected_gravity_b = math_utils.quat_apply_inverse(command.robot_anchor_quat_w, asset.data.GRAVITY_VEC_W)
+    robot_projected_gravity_b = math_utils.quat_apply_inverse(command.robot_anchor_quat_w, gravity_w)
 
     # 课程学习：动态调整阈值
     if curriculum_initial_threshold is not None:

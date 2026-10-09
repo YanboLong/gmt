@@ -5,11 +5,17 @@
 
 """Script to train RL agent with RSL-RL."""
 
-"""Launch Isaac Sim Simulator first."""
+"""Resolve env cfg first, then launch Isaac Sim via launch_simulation."""
 
 import argparse
 import os
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _bootstrap
+
+_bootstrap.setup()
 
 
 def _gmt_apply_dist_physical_gpus() -> None:
@@ -40,11 +46,11 @@ def _gmt_apply_dist_physical_gpus() -> None:
 
 
 def _gmt_torch_local_rank() -> int:
-    """与 torchrun 一致；单卡可见时 AppLauncher 可能未设置 local_rank。"""
+    """与 torchrun 一致；单卡可见时 launcher 可能未设置 local_rank。"""
     return int(os.environ.get("LOCAL_RANK", "0"))
 
 
-from isaaclab.app import AppLauncher
+from isaaclab.app import add_launcher_args
 
 # local imports
 import cli_args  # isort: skip
@@ -61,12 +67,12 @@ parser.add_argument("--max_iterations", type=int, default=None, help="RL Policy 
 parser.add_argument(
     "--distributed", action="store_true", default=False, help="Run training with multiple GPUs or nodes."
 )
-# parser.add_argument("--registry_name", type=str, required=True, help="The name of the wand registry.")
 
 # append RSL-RL cli arguments
 cli_args.add_rsl_rl_args(parser)
-# append AppLauncher cli args
-AppLauncher.add_app_launcher_args(parser)
+# append Isaac Lab 3.0 launcher args
+add_launcher_args(parser)
+_bootstrap.add_legacy_headless_arg(parser)
 args_cli, hydra_args = parser.parse_known_args()
 
 # always enable cameras to record video
@@ -78,7 +84,7 @@ sys.argv = [sys.argv[0]] + hydra_args
 
 _gmt_apply_dist_physical_gpus()
 
-# AppLauncher 在 distributed=True 时会把 active_gpu / physics_gpu 设为 LOCAL_RANK。
+# launch_simulation / AppLauncher 在 distributed=True 时会把 active_gpu / physics_gpu 设为 LOCAL_RANK。
 # 每进程仅 1 张可见 GPU（GMT_DIST_ONE_VISIBLE_GPU）时 CUDA 只有 ordinal 0，必须用 0 否则会
 # cudaErrorInvalidDevice → “CUDA in bad state” / PhysX 无法创建 context。
 _gmt_single_visible = os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1" and getattr(
@@ -95,43 +101,33 @@ if _gmt_single_visible:
         os.environ["PXR_WORK_THREAD_LIMIT"] = str(_n)
         os.environ["OPENBLAS_NUM_THREADS"] = str(_n)
         sys.argv.append(f"--/plugins/carb.tasking.plugin/threadCount={_n}")
-    print("[GMT] AppLauncher: 单卡可见模式 → device=cuda:0，active_gpu/physics_gpu=0（非 LOCAL_RANK）")
-
-# launch omniverse app
-app_launcher = AppLauncher(args_cli)
-if _gmt_single_visible:
-    args_cli.distributed = _gmt_saved_app_distributed
-simulation_app = app_launcher.app
+    print("[GMT] launcher: 单卡可见模式 → device=cuda:0，active_gpu/physics_gpu=0（非 LOCAL_RANK）")
 
 """Rest everything follows."""
+
+_bootstrap.ensure_urdf_physx_schemas_if_kitless(args_cli)
 
 import gymnasium as gym
 import torch
 from datetime import datetime
 
-
-
-from isaaclab.envs import (
-    DirectMARLEnv,
-    DirectMARLEnvCfg,
-    DirectRLEnvCfg,
-    ManagerBasedRLEnvCfg,
-    multi_agent_to_single_agent,
-)
-from isaaclab.utils.dict import print_dict
-from isaaclab.utils.io import dump_pickle, dump_yaml
+from isaaclab.app import launch_simulation
+from isaaclab.envs import DirectMARLEnvCfg, DirectRLEnvCfg, ManagerBasedRLEnvCfg
+from isaaclab_rl.entrypoints.common import apply_video_recording, dump_train_configs, pre_launch_video_config
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
 from isaaclab_tasks.utils import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
-# Import extensions to set up environment tasks
+# Import extensions to set up environment tasks.
+# Do not import DirectMARLEnv / ManagerBasedRLEnv / exporters here: they load pxr
+# before SimulationApp and break --viz kit.
 import whole_body_tracking.tasks  # noqa: F401
-from whole_body_tracking.utils.my_on_policy_runner import MotionOnPolicyRunner as OnPolicyRunner
 
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
 torch.backends.cudnn.deterministic = False
 torch.backends.cudnn.benchmark = False
+
 
 def setup_sdpa_backend():
     # 全局禁用 Flash SDP 和内存优化 SDP，强制使用 math 实现
@@ -214,6 +210,7 @@ def _gmt_make_synced_log_dir(log_root_path: str, run_name: str) -> str:
     print(f"[GMT][rank={rank}] log dir ready: {log_dir}", flush=True)
     return log_dir
 
+
 @hydra_task_config(args_cli.task, "rsl_rl_cfg_entry_point")
 def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agent_cfg: RslRlOnPolicyRunnerCfg):
     setup_sdpa_backend()
@@ -229,6 +226,17 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     # note: certain randomizations occur in the environment initialization so we set the seed here
     env_cfg.seed = agent_cfg.seed
     env_cfg.sim.device = args_cli.device if args_cli.device is not None else env_cfg.sim.device
+    args_cli.device = env_cfg.sim.device
+
+    try:
+        from isaaclab_rl.rsl_rl import handle_deprecated_rsl_rl_cfg
+
+        agent_cfg = handle_deprecated_rsl_rl_cfg(agent_cfg, "5.0.1")
+    except Exception:
+        pass
+
+    print(f"[INFO]: Physics backend cfg: {type(env_cfg.sim.physics).__name__}")
+    print(f"[INFO]: Renderer cfg: {type(getattr(env_cfg, 'renderer', None)).__name__}")
 
     # Multi-process + CUDA_VISIBLE_DEVICES causes Isaac Sim "CUDA in bad state" and unresolved USD (no rigid bodies).
     # See: https://github.com/isaac-sim/IsaacLab/issues/2756
@@ -246,34 +254,26 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         )
 
     # multi-gpu training: each process uses its local rank as device; process-specific usd_dir for URDF conversion
-    if getattr(args_cli, "distributed", False) and args_cli.distributed:
+    if getattr(args_cli, "distributed", False) or _gmt_saved_app_distributed:
         lr = _gmt_torch_local_rank()
         if os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1":
             env_cfg.sim.device = "cuda:0"
             agent_cfg.device = "cuda:0"
+            args_cli.device = "cuda:0"
         else:
             env_cfg.sim.device = f"cuda:{lr}"
             agent_cfg.device = f"cuda:{lr}"
+            args_cli.device = env_cfg.sim.device
         env_cfg.seed = agent_cfg.seed + lr
         agent_cfg.seed = env_cfg.seed
         if hasattr(env_cfg.scene, "robot") and hasattr(env_cfg.scene.robot, "spawn"):
             spawn = env_cfg.scene.robot.spawn
             if hasattr(spawn, "usd_dir") and spawn.usd_dir is None:
                 spawn.usd_dir = f"/tmp/IsaacLab/gmt_rank{lr}"
-            
-    # # load the motion file from the wandb registry
-    # registry_name = args_cli.registry_name
-    # if ":" not in registry_name:  # Check if the registry name includes alias, if not, append ":latest"
-    #     registry_name += ":latest"
-    # import pathlib
 
-    # import wandb
-
-    # api = wandb.Api()
-    # artifact = api.artifact(registry_name)
-    # env_cfg.commands.motion.motion_file = str(pathlib.Path(artifact.download()) / "motion.npz")
     registry_name = None
-    env_cfg.commands.motion.motion_file = args_cli.motion_file
+    if args_cli.motion_file is not None:
+        env_cfg.commands.motion.motion_file = args_cli.motion_file
 
     # specify directory for logging experiments
     log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name)
@@ -290,59 +290,56 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     log_dir = _gmt_make_synced_log_dir(log_root_path, agent_cfg.run_name or "")
     print(f"[INFO] Run log directory: {log_dir}", flush=True)
 
-    # create isaac environment
-    print(f"[GMT][rank={_gmt_torch_rank()}] creating Isaac env (num_envs={env_cfg.scene.num_envs})...", flush=True)
-    env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
-    # wrap for video recording
-    if args_cli.video:
-        video_kwargs = {
-            "video_folder": os.path.join(log_dir, "videos", "train"),
-            "step_trigger": lambda step: step % args_cli.video_interval == 0,
-            "video_length": args_cli.video_length,
-            "disable_logger": True,
-        }
-        print("[INFO] Recording videos during training.")
-        print_dict(video_kwargs, nesting=4)
-        env = gym.wrappers.RecordVideo(env, **video_kwargs)
+    pre_launch_video_config(env_cfg, args_cli=args_cli)
+    env_cfg.log_dir = log_dir
+    apply_video_recording(env_cfg, log_dir, args_cli)
 
-    # convert to single-agent instance if required by the RL algorithm
-    if isinstance(env.unwrapped, DirectMARLEnv):
-        env = multi_agent_to_single_agent(env)
+    with launch_simulation(env_cfg, args_cli):
+        if _gmt_single_visible:
+            args_cli.distributed = _gmt_saved_app_distributed
 
-    # wrap around environment for rsl-rl（与 IsaacLab 一致：runner 的 clip_actions 在此生效）
-    clip_actions = getattr(agent_cfg, "clip_actions", None)
-    env = RslRlVecEnvWrapper(env, clip_actions=clip_actions)
+        # create isaac environment
+        print(
+            f"[GMT][rank={_gmt_torch_rank()}] creating Isaac env (num_envs={env_cfg.scene.num_envs})...",
+            flush=True,
+        )
+        _bootstrap.ensure_urdf_physx_schemas()
+        env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
 
-    # create runner from rsl-rl
-    runner = OnPolicyRunner(
-        env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device, registry_name=registry_name
-    )
-    # write git state to logs
-    if _gmt_torch_rank() == 0:
-        runner.add_git_repo_to_log(__file__)
-    if resume_path is not None:
-        print(f"[INFO]: Loading model checkpoint from: {resume_path}")
-        runner.load(resume_path)
-    else:
-        runner.maybe_load_external_command_encoder()
+        from isaaclab.envs import DirectMARLEnv, multi_agent_to_single_agent
+        from whole_body_tracking.utils.my_on_policy_runner import MotionOnPolicyRunner as OnPolicyRunner
 
-    # dump the configuration into log-directory（仅 rank 0 写盘，避免多进程重复建目录/写文件）
-    if _gmt_torch_rank() == 0:
-        os.makedirs(os.path.join(log_dir, "params"), exist_ok=True)
-        dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
-        dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
-        dump_pickle(os.path.join(log_dir, "params", "env.pkl"), env_cfg)
-        dump_pickle(os.path.join(log_dir, "params", "agent.pkl"), agent_cfg)
+        # convert to single-agent instance if required by the RL algorithm
+        if isinstance(env.unwrapped, DirectMARLEnv):
+            env = multi_agent_to_single_agent(env)
 
-    # run training
-    runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
+        # wrap around environment for rsl-rl（与 IsaacLab 一致：runner 的 clip_actions 在此生效）
+        clip_actions = getattr(agent_cfg, "clip_actions", None)
+        env = RslRlVecEnvWrapper(env, clip_actions=clip_actions)
 
-    # close the simulator
-    env.close()
+        # create runner from rsl-rl
+        runner = OnPolicyRunner(
+            env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device, registry_name=registry_name
+        )
+        # write git state to logs
+        if _gmt_torch_rank() == 0:
+            runner.add_git_repo_to_log(__file__)
+        if resume_path is not None:
+            print(f"[INFO]: Loading model checkpoint from: {resume_path}")
+            runner.load(resume_path)
+        else:
+            runner.maybe_load_external_command_encoder()
+
+        # dump the configuration into log-directory（仅 rank 0 写盘，避免多进程重复建目录/写文件）
+        if _gmt_torch_rank() == 0:
+            dump_train_configs(log_dir, env_cfg, agent_cfg)
+
+        # run training
+        runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
+
+        # close the simulator
+        env.close()
 
 
 if __name__ == "__main__":
-    # run the main function
     main()
-    # close sim app
-    simulation_app.close()

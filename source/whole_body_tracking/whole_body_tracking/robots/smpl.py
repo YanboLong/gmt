@@ -13,12 +13,12 @@ SMPL_HUMANOID = ArticulationCfg(
     spawn=sim_utils.UsdFileCfg(
         usd_path=f"{ASSET_DIR}/smpl/smpl_humanoid.usda",
         activate_contact_sensors=True,
-        rigid_props=sim_utils.RigidBodyPropertiesCfg(
+        rigid_props=sim_utils.PhysxRigidBodyPropertiesCfg(
             disable_gravity=None,
             max_depenetration_velocity=10.0,
             enable_gyroscopic_forces=True,
         ),
-        articulation_props=sim_utils.ArticulationRootPropertiesCfg(
+        articulation_props=sim_utils.PhysxArticulationRootPropertiesCfg(
             enabled_self_collisions=True,
             solver_position_iteration_count=4,
             solver_velocity_iteration_count=0,
@@ -31,6 +31,8 @@ SMPL_HUMANOID = ArticulationCfg(
         pos=(0.0, 0.0, 0.95),
         joint_pos={".*": 0.0},
     ),
+    joint_ordering="physx",
+    body_ordering="physx",
     actuators={
         "body": ImplicitActuatorCfg(
             joint_names_expr=[".*"],
