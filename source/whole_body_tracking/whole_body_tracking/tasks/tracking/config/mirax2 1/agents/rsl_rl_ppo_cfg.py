@@ -115,7 +115,7 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
 
         enable_motion_reconstruction=False,
         # 第二阶段：可选从 stage-1 .pt 加载 E_r（仅新训练生效，--resume 时忽略）
-        command_encoder_checkpoint_path="", #"/home/midea/locomotion/gmt/logs/rsl_rl/MIRAX2.1_flat_sonic_multi_critic/2026-06-22_18-18-23_gmt/model_65500.pt",
+        command_encoder_checkpoint_path="",
         # 是否冻结 encoder 与是否加载外部权重解耦
         freeze_command_encoder=False,
 
