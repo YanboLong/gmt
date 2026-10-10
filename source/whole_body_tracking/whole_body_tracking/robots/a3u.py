@@ -1,4 +1,4 @@
-"""A3U 29-DOF training articulation. PD gains are simulation smoke-test defaults."""
+"""A3U 29-DOF training articulation. Kp/Kd match sonic_for_a3 a3_024."""
 from copy import deepcopy
 from isaaclab.actuators import IdealPDActuatorCfg
 from whole_body_tracking.assets import ASSET_DIR
@@ -109,22 +109,25 @@ A3U_CFG.init_state.pos = (0.0, 0.0, 0.95)
 A3U_CFG.init_state.joint_pos = {".*": 0.0}
 A3U_CFG.actuators = {}
 A3U_ACTION_SCALE = {}
+# Kp/Kd follow sonic_for_a3 A3_024_CYLINDER_CFG. Armature and the action-scale
+# factor stay on the previous per-group values.
 for name, (effort, velocity) in JOINT_LIMITS.items():
-    if any(part in name for part in ("hip_pitch", "hip_roll", "knee")):
-        kp, kd, armature, factor = 120.0, 8.0, 0.0638, 0.35
-    elif "hip_yaw" in name:
-        kp, kd, armature, factor = 60.0, 4.0, 0.0638, 0.35
+    if "hip_roll" in name:
+        kp, kd, armature, factor = 120.0, 4.0, 0.0638, 0.35
+    elif "hip_pitch" in name or "hip_yaw" in name:
+        kp, kd, armature, factor = 80.0, 3.0, 0.0638, 0.35
+    elif "knee" in name:
+        kp, kd, armature, factor = 250.0, 8.0, 0.0638, 0.35
     elif "ankle" in name:
-        kp, kd, armature, factor = 30.0, 3.0, 0.1434, 0.25
+        kp, kd, armature, factor = 60.0, 1.2, 0.1434, 0.25
+    elif "waist_yaw" in name:
+        kp, kd, armature, factor = 85.0, 3.0, 0.0577, 0.25
     elif "waist" in name:
-        if "roll" in name:
-            kp, kd, armature, factor = 30.0, 4.0, 0.113, 0.25
-        elif "pitch" in name:
-            kp, kd, armature, factor = 60.0, 6.0, 0.113, 0.25
-        else:
-            kp, kd, armature, factor = 60.0, 4.0, 0.0577, 0.25
-    elif "wrist" in name or "shoulder_yaw" in name:
-        kp, kd, armature, factor = 10.0, 1.0, 0.0233, 0.25
+        kp, kd, armature, factor = 50.0, 2.0, 0.113, 0.25
+    elif "shoulder_pitch" in name or "shoulder_roll" in name:
+        kp, kd, armature, factor = 40.0, 3.0, 0.0233, 0.25
+    elif "shoulder_yaw" in name or "elbow" in name or "wrist_roll" in name:
+        kp, kd, armature, factor = 30.0, 2.0, 0.0233, 0.25
     else:
         kp, kd, armature, factor = 20.0, 2.0, 0.0233, 0.25
     A3U_CFG.actuators[name] = IdealPDActuatorCfg(

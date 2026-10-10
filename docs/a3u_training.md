@@ -36,7 +36,7 @@ python -m unittest discover -s tests -v
 
 输出文件为 `source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/usd/a3u_29dof.usd`。
 它具有浮动基座、零 USD 驱动增益和 29 个活动关节，且不依赖外部资源。转换过程展开嵌套实例、
-合并固定关节，并将碰撞圆柱体转换为胶囊体。执行器增益以 MIRAX 对应身体部位的参数为基线；
+合并固定关节，并将碰撞圆柱体转换为胶囊体。Kp、Kd 与 sonic_for_a3 的 a3_024 执行器一致；
 力矩和速度限制取自 A3U URDF。
 
 提供的动作数据包含 634 帧，采样频率为 50 Hz。加载器分别依据 `joint_names` 和
