@@ -5,7 +5,6 @@ import math
 import torch
 from typing import TYPE_CHECKING
 
-from isaaclab.utils.buffers import CircularBuffer, DelayBuffer
 from isaaclab.managers import SceneEntityCfg
 from isaaclab.utils.math import (
     matrix_from_quat,
@@ -34,8 +33,9 @@ if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv
 
 
-# 全局buffer字典，key为env的唯一标识
-_proprioception_buffers: dict[int, CircularBuffer] = {}
+# 本体历史，key=(id(env), history_key)。policy（带噪）与 critic（无噪）必须各用一份，
+# 否则同一步会被 append 两次，历史变成带噪/无噪交替、只覆盖一半时长。
+_proprioception_buffers: dict[tuple[int, str], torch.Tensor] = {}
 
 _WAIST_PARALLEL_JOINT_NAMES = ("waist_roll_joint", "torso_pitch_joint")
 # key=id(env) -> {joint_ids, x_prev, y_prev}
@@ -95,30 +95,23 @@ def _add_waist_parallel_joint_vel_hf_noise(
     return out
 
 
-def _get_or_create_buffer(env: ManagerBasedEnv, history_length: int = 10) -> CircularBuffer:
-    """获取或创建环境对应的历史buffer。
-    
-    Args:
-        env: 环境管理器
-        feature_dim: 拼接后的特征维度
-        history_length: 历史长度
-        
-    Returns:
-        CircularBuffer对象
+def _push_history(env: ManagerBasedEnv, history_key: str, frame: torch.Tensor, history_length: int) -> torch.Tensor:
+    """把当前帧压入历史并返回 (num_envs, history_length, feature_dim)，最新帧在最后。
+
+    刚 reset（``episode_length_buf == 0``）或首次调用的 env 用当前帧填满整段历史，
+    与 ``CircularBuffer`` 首帧回填一致；全程只用掩码，不触发 GPU 同步。
     """
-    # 使用环境的id作为key
-    env_id = id(env)
-    
-    if env_id not in _proprioception_buffers:
-        # CircularBuffer 的构造函数参数可能不同，根据实际API调整
-        # 常见形式: CircularBuffer(buffer_size, num_envs, feature_dim, device)
-        _proprioception_buffers[env_id] = CircularBuffer(
-            max_len=history_length,
-            batch_size=env.num_envs,
-            device=env.device,
-        )
-    
-    return _proprioception_buffers[env_id]
+    key = (id(env), history_key)
+    filled = frame.unsqueeze(1).expand(-1, history_length, -1)
+    history = _proprioception_buffers.get(key)
+    if history is None or history.shape != filled.shape:
+        history = filled.clone()
+    else:
+        shifted = torch.cat([history[:, 1:], frame.unsqueeze(1)], dim=1)
+        reset = (env.episode_length_buf == 0).view(-1, 1, 1)
+        history = torch.where(reset, filled, shifted)
+    _proprioception_buffers[key] = history
+    return history
 
 
 def robot_anchor_ori_w(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:
@@ -359,11 +352,13 @@ def proprioception_observations(
     apply_noise: bool = True,
     waist_hf_noise_cutoff_hz: float = 6.0,
     waist_hf_noise_amplitude: float = 0.8,
+    history_key: str | None = None,
 ) -> torch.Tensor:
     """获取本体感受观测信息。
     
     Args:
         env: 环境管理器
+        history_key: 历史缓存的名字。默认按 ``apply_noise`` 区分；两个观测组噪声设置相同时需显式区分。
         
     Returns:
         本体感受观测信息，形状为 (num_envs, feature_dim)
@@ -396,19 +391,10 @@ def proprioception_observations(
     # proprioception_features = torch.cat([motion_anchor_ori_b_noise, base_projected_gravity, base_ang, joint_pos, joint_vel, last_act], dim=-1)
     proprioception_features = torch.cat([joint_pos, joint_vel * 0.05, base_projected_gravity, base_ang, last_act], dim=-1)
     
-    # 获取或创建历史buffer
-    proprioception_buffer = _get_or_create_buffer(env, history_length=history_length)
-    
-    # 检测刚重置的环境（episode_length_buf == 0 表示刚重置）
-    reset_env_ids = (env.episode_length_buf == 0).nonzero(as_tuple=False).squeeze(-1)
-    if reset_env_ids.numel() > 0:
-        proprioception_buffer.reset(reset_env_ids)
-    
-    # 更新buffer：添加当前帧的特征
-    proprioception_buffer.append(proprioception_features)
-        
-    proprioception_history = proprioception_buffer.buffer.reshape(env.num_envs, -1)  # 展平: (num_envs, history_length * feature_dim)
-    return proprioception_history
+    if history_key is None:
+        history_key = f"proprio_noise={apply_noise}_len={history_length}"
+    history = _push_history(env, history_key, proprioception_features, history_length)
+    return history.reshape(env.num_envs, -1)  # 展平: (num_envs, history_length * feature_dim)
 
 
 def _joint_indices_from_asset_cfg(command: MotionCommand, asset_cfg: SceneEntityCfg) -> torch.Tensor | slice:

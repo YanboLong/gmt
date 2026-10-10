@@ -125,6 +125,9 @@ class CommandsCfg:
         },
         velocity_range=VELOCITY_RANGE,
         joint_position_range=(-0.1, 0.1),
+        weight_fail=0.35,
+        weight_tracking=0.25,
+        bin_tracking_coef=1.0,
     )
 
 
