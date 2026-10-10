@@ -52,6 +52,17 @@ GMT_VALIDATE_FINITE=1 python scripts/rsl_rl/train.py \
   --motion_file example/a3/CGC_Sideways_Posture_00122.npz \
   --num_envs 4096 --max_iterations 50 \
   --logger tensorboard --run_name a3u_4096x50 --viz none
+
+# 20261010
+conda activate gmt_next
+export OMNI_KIT_ACCEPT_EULA=YES
+cd /home/yanbo/work/code/crc/gmt
+
+GMT_VALIDATE_FINITE=1 python scripts/rsl_rl/train.py \
+  --task Tracking-Flat-A3U-Sonic-v0 \
+  --motion_file /home/yanbo/work/code/crc/gmt/data/bones-seed \
+  --num_envs 4096 --max_iterations 50 \
+  --logger tensorboard --run_name a3u_bones_seed_4096x50 --viz none
 ```
 
 默认使用 Newton MJWarp，物理仿真步长为 0.005 秒，求解器每步运行两个子步，策略降采样
