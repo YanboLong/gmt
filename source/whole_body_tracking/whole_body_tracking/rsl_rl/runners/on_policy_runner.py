@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import os
+import csv
+import math
 import statistics
 import time
 import torch
@@ -30,11 +32,22 @@ from whole_body_tracking.rsl_rl.utils import store_code_state
 class OnPolicyRunner:
     """On-policy runner for training and evaluation."""
 
+    def _check_finite(self, **values):
+        if self.validate_finite:
+            for name, value in values.items():
+                if value is not None and not torch.isfinite(value).all():
+                    raise FloatingPointError(f"Non-finite {name}")
+
+    def _sync_timing(self):
+        if str(self.device).startswith("cuda"):
+            torch.cuda.synchronize(self.device)
+
     def __init__(self, env: VecEnv, train_cfg: dict, log_dir: str | None = None, device="cpu"):
         self.cfg = train_cfg
         self.alg_cfg = train_cfg["algorithm"]
         self.policy_cfg = train_cfg["policy"]
         self.device = device
+        self.validate_finite = os.environ.get("GMT_VALIDATE_FINITE") == "1"
         self.env = env
 
         # check if multi-gpu is enabled
@@ -287,6 +300,7 @@ class OnPolicyRunner:
         clean_cmd = None
         if self.clean_command_obs_type is not None:
             clean_cmd = extras["observations"][self.clean_command_obs_type].to(self.device)
+        self._check_finite(initial_observations=obs, initial_critic=privileged_obs, initial_command=clean_cmd)
         obs = torch.nan_to_num(obs, nan=0.0, posinf=50.0, neginf=-50.0).clamp(-50.0, 50.0)
         privileged_obs = torch.nan_to_num(
             privileged_obs, nan=0.0, posinf=50.0, neginf=-50.0
@@ -319,7 +333,9 @@ class OnPolicyRunner:
         start_iter = self.current_learning_iteration
         tot_iter = start_iter + num_learning_iterations
         for it in range(start_iter, tot_iter):
-            start = time.time()
+            self._sync_timing()
+            start = time.perf_counter()
+            iteration_start = start
             # Rollout
             with torch.inference_mode():
                 for _ in range(self.num_steps_per_env):
@@ -328,6 +344,7 @@ class OnPolicyRunner:
                     # Step the environment
                     obs, rewards, dones, infos = self.env.step(actions.to(self.env.device))
                     obs, infos = split_rsl_rl_obs(obs, infos)
+                    self._check_finite(actions=actions, observations=obs, rewards=rewards, **infos.get("observations", {}))
                     # Move to device
                     obs, rewards, dones = (obs.to(self.device), rewards.to(self.device), dones.to(self.device))
                     # perform normalization
@@ -395,7 +412,8 @@ class OnPolicyRunner:
                             cur_ereward_sum[new_ids] = 0
                             cur_ireward_sum[new_ids] = 0
 
-                stop = time.time()
+                self._sync_timing()
+                stop = time.perf_counter()
                 collection_time = stop - start
                 start = stop
 
@@ -410,8 +428,13 @@ class OnPolicyRunner:
             if amp_log:
                 loss_dict.update(amp_log)
 
-            stop = time.time()
+            self._sync_timing()
+            stop = time.perf_counter()
             learn_time = stop - start
+            if self.validate_finite:
+                if not all(math.isfinite(float(v)) for v in loss_dict.values()):
+                    raise FloatingPointError(f"Non-finite losses: {loss_dict}")
+                self._check_finite(**dict(self.alg.policy.named_parameters()))
             self.current_learning_iteration = it
             # log info
             if self.log_dir is not None and not self.disable_logs:
@@ -431,6 +454,16 @@ class OnPolicyRunner:
                 if self.logger_type in ["wandb", "neptune"] and git_file_paths:
                     for path in git_file_paths:
                         self.writer.save_file(path)
+
+            if self.log_dir is not None and not self.disable_logs:
+                timing_path = os.path.join(self.log_dir, "iteration_timings.csv")
+                header = not os.path.exists(timing_path)
+                with open(timing_path, "a", newline="") as stream:
+                    writer = csv.writer(stream)
+                    if header:
+                        writer.writerow(["iteration", "num_envs", "steps_per_env", "collection_s", "learning_s", "compute_s", "wall_s"])
+                    writer.writerow([it, self.env.num_envs, self.num_steps_per_env, collection_time, learn_time,
+                                     collection_time + learn_time, time.perf_counter() - iteration_start])
 
         # Save the final model after training
         if self.log_dir is not None and not self.disable_logs:

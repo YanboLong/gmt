@@ -20,12 +20,17 @@ from __future__ import annotations
 import argparse
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET = ROOT / "source/whole_body_tracking/whole_body_tracking/assets"
 
 ROBOTS: dict[str, dict[str, Path]] = {
+    "a3u": {
+        "urdf": ASSET / "a3_ultra_description/urdf/a3u_t3d0_collision_opt.urdf",
+        "usd": ASSET / "a3_ultra_description/usd/a3u_29dof.usd",
+    },
     "g1": {
         "urdf": ASSET / "unitree_description/urdf/g1/main.urdf",
         "usd": ASSET / "unitree_description/usd/g1.usd",
@@ -57,6 +62,13 @@ def _postprocess_stage(stage) -> int:
     """Zero joint drives, uninstance collisions, replace cylinders with capsules."""
     from pxr import Usd, UsdGeom, UsdPhysics
 
+    # Disabling an outer instance reveals nested instances; repeat until all are expanded.
+    while True:
+        instances = [prim for prim in stage.Traverse() if prim.IsInstanceable()]
+        if not instances:
+            break
+        for prim in instances:
+            prim.SetInstanceable(False)
     root = stage.GetDefaultPrim()
     prims = list(Usd.PrimRange(root)) if root is not None else list(stage.Traverse())
     for prim in prims:
@@ -108,8 +120,30 @@ def convert_one(urdf: Path, out_usd: Path) -> None:
     out_usd.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="urdf2usd_") as scratch:
+        source_urdf = urdf
+        if urdf == ROBOTS["a3u"]["urdf"]:
+            tree = ET.parse(urdf)
+            active = []
+            for joint in tree.getroot().findall("joint"):
+                name = joint.get("name", "")
+                if name.startswith(("L_", "R_")) or name in {"head_yaw_joint", "ultra_head_pitch_joint"}:
+                    joint.set("type", "fixed")
+                    for child in list(joint):
+                        if child.tag in {"mimic", "limit", "dynamics", "axis"}:
+                            joint.remove(child)
+                elif joint.get("type") != "fixed":
+                    active.append(name)
+            if len(active) != 29:
+                raise ValueError(f"Expected 29 A3U joints, got {active}")
+            for mesh in tree.getroot().iter("mesh"):
+                path = (urdf.parent / mesh.attrib["filename"]).resolve()
+                if not path.is_file():
+                    raise FileNotFoundError(path)
+                mesh.set("filename", str(path))
+            source_urdf = Path(scratch) / urdf.name
+            tree.write(source_urdf, encoding="utf-8", xml_declaration=True)
         cfg = UrdfConverterCfg(
-            asset_path=str(urdf),
+            asset_path=str(source_urdf),
             usd_dir=scratch,
             force_usd_conversion=True,
             fix_base=False,
@@ -128,7 +162,7 @@ def convert_one(urdf: Path, out_usd: Path) -> None:
             raise FileNotFoundError(f"URDF converter did not write {src}")
         stage = Usd.Stage.Open(str(src))
         n_capsules = _postprocess_stage(stage)
-        stage.Export(str(out_usd))
+        stage.Flatten().Export(str(out_usd))
 
     size = out_usd.stat().st_size
     print(f"[OK] Wrote USD: {out_usd}", flush=True)
@@ -142,7 +176,7 @@ def main() -> None:
         "--robot",
         type=_parse_robot,
         default="mirax2_1",
-        help="Robot to convert (g1, mirax2.1, all).",
+        help="Robot to convert (a3u, g1, mirax2.1, all).",
     )
     args = parser.parse_args()
 

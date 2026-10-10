@@ -8,6 +8,10 @@
 """Resolve env cfg first, then launch Isaac Sim via launch_simulation."""
 
 import argparse
+import json
+import time
+
+_PROCESS_START = time.perf_counter()
 import os
 import sys
 from pathlib import Path
@@ -305,6 +309,9 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         )
         _bootstrap.ensure_urdf_physx_schemas()
         env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
+        from whole_body_tracking.utils.robot_layout import record_robot_layout
+        if _gmt_torch_rank() == 0:
+            record_robot_layout(env.unwrapped, log_dir, playback=False)
 
         from isaaclab.envs import DirectMARLEnv, multi_agent_to_single_agent
         from whole_body_tracking.utils.my_on_policy_runner import MotionOnPolicyRunner as OnPolicyRunner
@@ -334,9 +341,26 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         if _gmt_torch_rank() == 0:
             dump_train_configs(log_dir, env_cfg, agent_cfg)
 
+        # Keep initialization/JIT startup separate from synchronized iteration timing.
+        training_start = time.perf_counter()
+        if _gmt_torch_rank() == 0:
+            Path(log_dir, "startup_timing.json").write_text(json.dumps({
+                "startup_s": training_start - _PROCESS_START,
+                "physics": type(env_cfg.sim.physics).__name__,
+                "num_envs": env_cfg.scene.num_envs,
+                "steps_per_env": agent_cfg.num_steps_per_env,
+            }, indent=2))
         # run training
         runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
 
+        if _gmt_torch_rank() == 0:
+            Path(log_dir, "training_completion.json").write_text(json.dumps({
+                "completed_iterations": agent_cfg.max_iterations,
+                "learn_wall_s": time.perf_counter() - training_start,
+                "process_wall_s_before_close": time.perf_counter() - _PROCESS_START,
+                "cuda_max_memory_allocated_bytes": torch.cuda.max_memory_allocated() if torch.cuda.is_available() else 0,
+                "cuda_max_memory_reserved_bytes": torch.cuda.max_memory_reserved() if torch.cuda.is_available() else 0,
+            }, indent=2))
         # close the simulator
         env.close()
 

@@ -1,7 +1,7 @@
 # Omniverse
 **/*.dmp
 **/.thumbs
-
+data/
 # Python
 .venv
 .DS_Store

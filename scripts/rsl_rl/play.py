@@ -3,6 +3,7 @@
 """Resolve env cfg first, then launch Isaac Sim via launch_simulation."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -18,6 +19,8 @@ import cli_args  # isort: skip
 
 # add argparse arguments
 parser = argparse.ArgumentParser(description="Play an RL agent with RSL-RL.")
+parser.add_argument("--max_steps", type=int, default=0, help="Stop after this many control steps; 0 runs continuously.")
+parser.add_argument("--skip_export", action="store_true", help="Skip optional ONNX export during playback.")
 parser.add_argument("--video", action="store_true", default=False, help="Record videos during play.")
 parser.add_argument("--video_length", type=int, default=200, help="Length of the recorded video (in steps).")
 parser.add_argument(
@@ -134,6 +137,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         # create isaac environment
         _bootstrap.ensure_urdf_physx_schemas()
         env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
+        from whole_body_tracking.utils.robot_layout import record_robot_layout
+        record_robot_layout(env.unwrapped, log_dir, playback=True)
 
         from isaaclab.envs import DirectMARLEnv, multi_agent_to_single_agent
         from whole_body_tracking.utils.exporter import attach_onnx_metadata, export_motion_policy_as_onnx
@@ -155,15 +160,16 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         policy = ppo_runner.get_inference_policy(device=env.unwrapped.device)
 
         # export policy to onnx/jit
-        export_model_dir = os.path.join(os.path.dirname(resume_path), "exported")
-        export_motion_policy_as_onnx(
-            env.unwrapped,
-            ppo_runner.alg.policy,
-            normalizer=ppo_runner.obs_normalizer,
-            path=export_model_dir,
-            filename="policy.onnx",
-        )
-        attach_onnx_metadata(env.unwrapped, args_cli.wandb_path if args_cli.wandb_path else "none", export_model_dir)
+        if not args_cli.skip_export:
+            export_model_dir = os.path.join(os.path.dirname(resume_path), "exported")
+            export_motion_policy_as_onnx(
+                env.unwrapped,
+                ppo_runner.alg.policy,
+                normalizer=ppo_runner.obs_normalizer,
+                path=export_model_dir,
+                filename="policy.onnx",
+            )
+            attach_onnx_metadata(env.unwrapped, args_cli.wandb_path if args_cli.wandb_path else "none", export_model_dir)
 
         # reset environment
         from whole_body_tracking.rsl_rl.env import split_rsl_rl_obs
@@ -177,15 +183,29 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             with torch.inference_mode():
                 # agent stepping
                 actions = policy(obs)
+                if not torch.isfinite(actions).all():
+                    raise FloatingPointError("Non-finite playback actions")
                 # env stepping
-                obs, _, _, extras = env.step(actions)
+                obs, reward, _, extras = env.step(actions)
                 obs, _ = split_rsl_rl_obs(obs, extras)
+                if not torch.isfinite(obs).all() or not torch.isfinite(reward).all():
+                    raise FloatingPointError("Non-finite playback observations or rewards")
+            timestep += 1
+            if args_cli.max_steps and timestep >= args_cli.max_steps:
+                break
             if args_cli.video:
-                timestep += 1
                 # Exit the play loop after recording one video
                 if timestep == args_cli.video_length:
                     break
 
+        Path(log_dir, "playback_completion.json").write_text(json.dumps({
+            "completed_steps": timestep,
+            "physics": type(env_cfg.sim.physics).__name__,
+            "num_envs": env_cfg.scene.num_envs,
+            "checkpoint": resume_path,
+            "layout_verified": Path(log_dir, "robot_layout.json").exists(),
+        }, indent=2))
+        print(f"[PLAY] Completed {timestep} control steps")
         # close the simulator
         env.close()
 
