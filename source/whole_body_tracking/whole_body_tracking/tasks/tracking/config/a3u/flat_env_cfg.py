@@ -1,13 +1,8 @@
 """A3U adaptation of MIRAX Sonic with a named 14-body reference motion."""
-import importlib
 import isaaclab.sim as sim_utils
 from isaaclab.utils import configclass
 from whole_body_tracking.robots.a3u import A3U_CFG, A3U_ACTION_SCALE, JOINT_LIMITS
 from whole_body_tracking.tasks.tracking.mirax2_1_tracking_env_cfg import TrackingEnvCfg
-
-SonicBase = importlib.import_module(
-    "whole_body_tracking.tasks.tracking.config.mirax2 1.agents.rsl_rl_ppo_cfg"
-).MIRAX2_1_FlatSonicPPORunnerCfg
 
 BODY_NAMES = [
     "pelvis_link", "left_hip_roll_Link", "left_knee_Link", "left_ankle_roll_Link",
@@ -56,7 +51,3 @@ class A3UFlatEnvCfg(TrackingEnvCfg):
             origin_type="asset", origin_track_path="robot",
             eye=(2.5, 2.5, 1.3), lookat=(0.0, 0.0, -0.2),
         )
-
-@configclass
-class A3USonicPPORunnerCfg(SonicBase):
-    experiment_name = "A3U_flat_sonic"
