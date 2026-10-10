@@ -431,6 +431,8 @@ class OnPolicyRunner:
                     self.alg.compute_returns(privileged_obs)
 
             # update policy
+            if hasattr(self.alg, "set_learning_iteration"):
+                self.alg.set_learning_iteration(it)
             loss_dict = self.alg.update()
             # AMP 判别器更新（基类返回空 dict 不影响日志）
             amp_log = self.alg.update_amp()
@@ -516,6 +518,8 @@ class OnPolicyRunner:
         for key, value in locs["loss_dict"].items():
             self.writer.add_scalar(f"Loss/{key}", value, locs["it"])
         self.writer.add_scalar("Loss/learning_rate", self.alg.learning_rate, locs["it"])
+        if hasattr(self.alg, "entropy_coef"):
+            self.writer.add_scalar("Loss/entropy_coef", self.alg.entropy_coef, locs["it"])
 
         # -- Policy
         self.writer.add_scalar("Policy/mean_noise_std", mean_std.item(), locs["it"])

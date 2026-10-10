@@ -295,6 +295,15 @@ class RslRlPpoAlgorithmCfg:
     entropy_coef: float = MISSING
     """The coefficient for the entropy loss."""
 
+    entropy_coef_final: float | None = None
+    """熵系数线性衰减的终值；``None`` 表示全程使用 ``entropy_coef``。"""
+
+    entropy_decay_start_iter: int = 0
+    """从第几个 PPO 迭代开始衰减（按全局迭代数，续训时接着算）。"""
+
+    entropy_decay_iters: int = 0
+    """从 ``entropy_coef`` 线性降到 ``entropy_coef_final`` 所用的迭代数；0 表示到起点立即切换。"""
+
     desired_kl: float = MISSING
     """The desired KL divergence."""
 

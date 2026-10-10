@@ -233,6 +233,9 @@ class PPO:
         cycle_consistency_coef: float = 0.0,
         codebook_entropy_coef: float = 0.0,
         codebook_entropy_temperature: float | None = None,
+        entropy_coef_final: float | None = None,
+        entropy_decay_start_iter: int = 0,
+        entropy_decay_iters: int = 0,
     ):
         # device-related parameters
         print("======ppo device ",device)
@@ -307,6 +310,10 @@ class PPO:
         self.num_mini_batches = num_mini_batches
         self.value_loss_coef = value_loss_coef
         self.entropy_coef = entropy_coef
+        self.entropy_coef_init = entropy_coef
+        self.entropy_coef_final = entropy_coef_final
+        self.entropy_decay_start_iter = int(entropy_decay_start_iter)
+        self.entropy_decay_iters = int(entropy_decay_iters)
         self.gamma = gamma
         self.lam = lam
         self.max_grad_norm = max_grad_norm
@@ -1035,6 +1042,19 @@ class PPO:
             loss_dict["symmetry"] = mean_symmetry_loss
         self.counter += 1
         return loss_dict
+
+    def set_learning_iteration(self, it: int) -> None:
+        """按全局迭代数更新熵系数（续训时 ``it`` 来自 checkpoint，调度不会从头开始）。"""
+        if self.entropy_coef_final is None:
+            return
+        progress = it - self.entropy_decay_start_iter
+        if progress < 0:
+            self.entropy_coef = self.entropy_coef_init
+        elif progress >= self.entropy_decay_iters:
+            self.entropy_coef = self.entropy_coef_final
+        else:
+            frac = progress / self.entropy_decay_iters
+            self.entropy_coef = self.entropy_coef_init + frac * (self.entropy_coef_final - self.entropy_coef_init)
 
     """
     Helper functions

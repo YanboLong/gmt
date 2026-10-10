@@ -34,6 +34,12 @@ parser.add_argument(
     default=False,
     help="Play with the training environment configuration as-is, skipping play-mode overrides.",
 )
+parser.add_argument(
+    "--eval_steps",
+    type=int,
+    default=0,
+    help="If > 0, run the deterministic policy for this many steps, print episode-averaged metrics and exit.",
+)
 
 # append RSL-RL cli arguments
 cli_args.add_rsl_rl_args(parser)
@@ -177,6 +183,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         obs, _ = split_rsl_rl_obs(env.get_observations())
         timestep = 0
         sim = env.unwrapped.sim
+        # extras["log"] is only refreshed on steps with resets; weight by the number of finished episodes.
+        eval_metric_sums: dict[str, float] = {}
+        eval_termination_fracs: dict[str, float] = {}
+        eval_episodes = 0
         # simulate environment
         while sim.is_headless_or_exist_active_visualizer():
             # run everything in inference mode
@@ -186,17 +196,37 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                 if not torch.isfinite(actions).all():
                     raise FloatingPointError("Non-finite playback actions")
                 # env stepping
-                obs, reward, _, extras = env.step(actions)
+                obs, reward, dones, extras = env.step(actions)
                 obs, _ = split_rsl_rl_obs(obs, extras)
                 if not torch.isfinite(obs).all() or not torch.isfinite(reward).all():
                     raise FloatingPointError("Non-finite playback observations or rewards")
             timestep += 1
+            if args_cli.eval_steps > 0:
+                num_done = int(dones.sum().item())
+                if num_done > 0:
+                    eval_episodes += num_done
+                    for key, value in extras.get("log", {}).items():
+                        value = float(value.item() if isinstance(value, torch.Tensor) else value)
+                        if key.startswith("Metrics/"):
+                            eval_metric_sums[key] = eval_metric_sums.get(key, 0.0) + value * num_done
+                        elif key.startswith("Episode_Termination/"):
+                            # already a fraction over all envs of how their latest episode ended
+                            eval_termination_fracs[key] = value
+                if timestep >= args_cli.eval_steps:
+                    break
             if args_cli.max_steps and timestep >= args_cli.max_steps:
                 break
-            if args_cli.video:
-                # Exit the play loop after recording one video
-                if timestep == args_cli.video_length:
-                    break
+            # Exit the play loop after recording one video
+            if args_cli.video and timestep == args_cli.video_length:
+                break
+
+        if args_cli.eval_steps > 0:
+            print(f"[eval] deterministic policy, {timestep} steps, {eval_episodes} finished episodes")
+            if eval_episodes > 0:
+                for key in sorted(eval_termination_fracs):
+                    print(f"[eval] {key}: {eval_termination_fracs[key]:.4f}")
+                for key in sorted(eval_metric_sums):
+                    print(f"[eval] {key}: {eval_metric_sums[key] / eval_episodes:.4f}")
 
         Path(log_dir, "playback_completion.json").write_text(json.dumps({
             "completed_steps": timestep,
