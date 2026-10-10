@@ -69,6 +69,11 @@ GMT_VALIDATE_FINITE=1 python scripts/rsl_rl/train.py \
 系数为 4（50 Hz）。每次 PPO 迭代从每个环境采集 24 步，共 98,304 个环境步，随后进行
 5 个学习 epoch，每个 epoch 分为 4 个 minibatch。除非明确指定恢复训练，否则从零开始。
 
+A3U Sonic 的 `desired_kl` 为 `0.015`。熵系数前 20,000 轮保持 `0.01`，随后在
+10,000 轮内线性降至 `0.003`。若采样时出现非有限动作、观察或奖励，训练会记录异常、
+丢弃该轮尚未更新的完整 rollout、重置全部环境，并重试同一 PPO 迭代。连续 5 次失败则停止，
+以免在持续异常下无限重试；记录写入运行目录的 `discarded_rollouts.log`。
+
 `GMT_VALIDATE_FINITE=1` 检查原始观察、奖励、动作、损失和策略参数，避免观察值清理掩盖
 无效数值。运行结果将解析后的配置、关节与刚体布局、TensorBoard 数据、checkpoint、
 `iteration_timings.csv`、`startup_timing.json` 和 `training_completion.json` 写入

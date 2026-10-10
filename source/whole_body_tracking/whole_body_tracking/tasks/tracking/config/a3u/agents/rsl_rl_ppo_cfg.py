@@ -18,6 +18,7 @@ class A3USonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
     save_interval = 500
     experiment_name = "a3u_flat_sonic"
     empirical_normalization = True
+    discard_nonfinite_rollouts = True
     clip_actions = 20.0
     policy = RslRlPpoSonicRobotMotionActorCriticCfg(
         init_noise_std=0.05,
@@ -47,6 +48,9 @@ class A3USonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         use_clipped_value_loss=True,
         clip_param=0.2,
         entropy_coef=0.01,
+        entropy_coef_final=0.003,
+        entropy_decay_start_iter=20000,
+        entropy_decay_iters=10000,
         num_learning_epochs=5,
         num_mini_batches=4,
         learning_rate=2.0e-5,
@@ -54,7 +58,7 @@ class A3USonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         schedule="adaptive",
         gamma=0.99,
         lam=0.95,
-        desired_kl=0.01,
+        desired_kl=0.015,
         max_grad_norm=0.1,
         max_grad_norm_critic=0.5,
         adaptive_lr_min=1.0e-5,

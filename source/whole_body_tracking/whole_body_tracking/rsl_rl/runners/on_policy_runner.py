@@ -44,8 +44,33 @@ class OnPolicyRunner:
     def _check_finite(self, **values):
         if self.validate_finite:
             for name, value in values.items():
-                if value is not None and not torch.isfinite(value).all():
-                    raise FloatingPointError(f"Non-finite {name}")
+                if value is None:
+                    continue
+                invalid = ~torch.isfinite(value)
+                if not invalid.any():
+                    continue
+                first = invalid.nonzero(as_tuple=False)[0].tolist()
+                details = [f"first_index={first}", f"count={int(invalid.sum().item())}"]
+                if len(first) >= 2 and name in {"observations", "initial_observations", "critic", "clean_command"}:
+                    group = "policy" if name in {"observations", "initial_observations"} else name
+                    env = getattr(self.env, "unwrapped", self.env)
+                    manager = getattr(env, "observation_manager", None)
+                    if manager is not None and manager.group_obs_concatenate.get(group, False):
+                        offset = 0
+                        for term, shape in zip(manager.active_terms[group], manager.group_obs_term_dim[group]):
+                            width = math.prod(shape)
+                            if offset <= first[1] < offset + width:
+                                details.append(f"term={group}/{term}")
+                                details.append(f"term_index={first[1] - offset}")
+                                break
+                            offset += width
+                    command_manager = getattr(env, "command_manager", None)
+                    if command_manager is not None and "motion" in command_manager.active_terms:
+                        motion = command_manager.get_term("motion")
+                        motion_idx = int(motion.motion_indices[first[0]].item())
+                        details.append(f"motion_file={motion.motion_files[motion_idx]}")
+                        details.append(f"motion_frame={int(motion.time_steps[first[0]].item())}")
+                raise FloatingPointError(f"Non-finite {name}: {', '.join(details)}")
 
     def _sync_timing(self):
         if str(self.device).startswith("cuda"):
@@ -56,7 +81,11 @@ class OnPolicyRunner:
         self.alg_cfg = train_cfg["algorithm"]
         self.policy_cfg = train_cfg["policy"]
         self.device = device
-        self.validate_finite = os.environ.get("GMT_VALIDATE_FINITE") == "1"
+        self.discard_nonfinite_rollouts = bool(train_cfg.get("discard_nonfinite_rollouts", False))
+        self.max_consecutive_discarded_rollouts = int(train_cfg.get("max_consecutive_discarded_rollouts", 5))
+        if self.discard_nonfinite_rollouts and self.max_consecutive_discarded_rollouts < 1:
+            raise ValueError("max_consecutive_discarded_rollouts must be positive")
+        self.validate_finite = os.environ.get("GMT_VALIDATE_FINITE") == "1" or self.discard_nonfinite_rollouts
         self.env = env
 
         # check if multi-gpu is enabled
@@ -341,19 +370,42 @@ class OnPolicyRunner:
         # Start training
         start_iter = self.current_learning_iteration
         tot_iter = start_iter + num_learning_iterations
-        for it in range(start_iter, tot_iter):
+        it = start_iter
+        consecutive_discarded_rollouts = 0
+        while it < tot_iter:
             self._sync_timing()
             start = time.perf_counter()
             iteration_start = start
+            rollout_error = None
+            if self.discard_nonfinite_rollouts:
+                # A rejected rollout must not change running observation statistics.
+                normalizer_state = {
+                    key: value.clone() for key, value in self.obs_normalizer.state_dict().items()
+                }
+                privileged_normalizer_state = {
+                    key: value.clone() for key, value in self.privileged_obs_normalizer.state_dict().items()
+                }
             # Rollout
             with torch.inference_mode():
                 for _ in range(self.num_steps_per_env):
                     # Sample actions
                     actions = self.alg.act(obs, privileged_obs, clean_cmd)
+                    if self.discard_nonfinite_rollouts:
+                        try:
+                            self._check_finite(actions=actions)
+                        except FloatingPointError as error:
+                            rollout_error = error
+                            break
                     # Step the environment
                     obs, rewards, dones, infos = self.env.step(actions.to(self.env.device))
                     obs, infos = split_rsl_rl_obs(obs, infos)
-                    self._check_finite(actions=actions, observations=obs, rewards=rewards, **infos.get("observations", {}))
+                    try:
+                        self._check_finite(observations=obs, rewards=rewards, **infos.get("observations", {}))
+                    except FloatingPointError as error:
+                        if not self.discard_nonfinite_rollouts:
+                            raise
+                        rollout_error = error
+                        break
                     # Move to device
                     obs, rewards, dones = (obs.to(self.device), rewards.to(self.device), dones.to(self.device))
                     # perform normalization
@@ -421,14 +473,53 @@ class OnPolicyRunner:
                             cur_ereward_sum[new_ids] = 0
                             cur_ireward_sum[new_ids] = 0
 
-                self._sync_timing()
-                stop = time.perf_counter()
-                collection_time = stop - start
-                start = stop
+                if rollout_error is None:
+                    self._sync_timing()
+                    stop = time.perf_counter()
+                    collection_time = stop - start
+                    start = stop
 
-                # compute returns
-                if self.training_type == "rl":
-                    self.alg.compute_returns(privileged_obs)
+                    # compute returns
+                    if self.training_type == "rl":
+                        self.alg.compute_returns(privileged_obs)
+
+            if rollout_error is not None:
+                consecutive_discarded_rollouts += 1
+                message = (
+                    f"[rollout] Discarded iteration {it}, attempt {consecutive_discarded_rollouts}: "
+                    f"{rollout_error}"
+                )
+                print(message)
+                if self.log_dir is not None:
+                    with open(os.path.join(self.log_dir, "discarded_rollouts.log"), "a", encoding="utf-8") as stream:
+                        stream.write(message + "\n")
+                if consecutive_discarded_rollouts >= self.max_consecutive_discarded_rollouts:
+                    raise FloatingPointError(
+                        f"Stopped after {consecutive_discarded_rollouts} consecutive discarded rollouts: {rollout_error}"
+                    ) from rollout_error
+                self.alg.transition.clear()
+                self.alg.storage.clear()
+                self.obs_normalizer.load_state_dict(normalizer_state)
+                self.privileged_obs_normalizer.load_state_dict(privileged_normalizer_state)
+                reset_raw_obs, reset_info = self.env.reset()
+                reset_obs, reset_extras = split_rsl_rl_obs(reset_raw_obs, reset_info)
+                obs = reset_obs.to(self.device)
+                privileged_obs = reset_extras["observations"].get(self.privileged_obs_type, obs).to(self.device)
+                clean_cmd = None
+                if self.clean_command_obs_type is not None:
+                    clean_cmd = reset_extras["observations"][self.clean_command_obs_type].to(self.device)
+                self._check_finite(reset_observations=obs, reset_critic=privileged_obs, reset_command=clean_cmd)
+                obs = obs.clamp(-50.0, 50.0)
+                privileged_obs = privileged_obs.clamp(-50.0, 50.0)
+                self.alg.policy.reset(torch.ones(self.env.num_envs, dtype=torch.bool, device=self.device))
+                ep_infos.clear()
+                cur_reward_sum.zero_()
+                cur_episode_length.zero_()
+                if self.alg.rnd:
+                    cur_ereward_sum.zero_()
+                    cur_ireward_sum.zero_()
+                continue
+            consecutive_discarded_rollouts = 0
 
             # update policy
             if hasattr(self.alg, "set_learning_iteration"):
@@ -475,6 +566,8 @@ class OnPolicyRunner:
                         writer.writerow(["iteration", "num_envs", "steps_per_env", "collection_s", "learning_s", "compute_s", "wall_s"])
                     writer.writerow([it, self.env.num_envs, self.num_steps_per_env, collection_time, learn_time,
                                      collection_time + learn_time, time.perf_counter() - iteration_start])
+
+            it += 1
 
         # Save the final model after training
         if self.log_dir is not None and not self.disable_logs:
