@@ -29,6 +29,15 @@ from whole_body_tracking.rsl_rl.modules import (
 from whole_body_tracking.rsl_rl.utils import store_code_state
 
 
+def _format_duration(seconds: float) -> str:
+    """Format elapsed time without wrapping durations longer than one day."""
+    days, remainder = divmod(max(0, int(seconds)), 86400)
+    hours, remainder = divmod(remainder, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    clock = f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+    return f"{days}d {clock}" if days else clock
+
+
 class OnPolicyRunner:
     """On-policy runner for training and evaluation."""
 
@@ -570,13 +579,10 @@ class OnPolicyRunner:
             f"""{'-' * width}\n"""
             f"""{'Total timesteps:':>{pad}} {self.tot_timesteps}\n"""
             f"""{'Iteration time:':>{pad}} {iteration_time:.2f}s\n"""
-            f"""{'Time elapsed:':>{pad}} {time.strftime("%H:%M:%S", time.gmtime(self.tot_time))}\n"""
-            f"""{'ETA:':>{pad}} {time.strftime(
-                "%H:%M:%S",
-                time.gmtime(
-                    self.tot_time / (locs['it'] - locs['start_iter'] + 1)
-                    * (locs['start_iter'] + locs['num_learning_iterations'] - locs['it'])
-                )
+            f"""{'Time elapsed:':>{pad}} {_format_duration(self.tot_time)}\n"""
+            f"""{'ETA:':>{pad}} {_format_duration(
+                self.tot_time / (locs['it'] - locs['start_iter'] + 1)
+                * (locs['start_iter'] + locs['num_learning_iterations'] - locs['it'])
             )}\n"""
         )
         print(log_string)

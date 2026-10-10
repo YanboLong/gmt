@@ -1002,7 +1002,8 @@ class MotionCommand(CommandTerm):
                 self.time_steps[selected_envs] = 0
 
             H = -(sampling_probabilities * (sampling_probabilities + 1e-12).log()).sum()
-            H_norm = H / math.log(bin_count)
+            # A single bin has no sampling uncertainty; log(1) would produce 0/0.
+            H_norm = H / math.log(bin_count) if bin_count > 1 else H.new_zeros(())
             pmax, imax = sampling_probabilities.max(dim=0)
             self.metrics["sampling_entropy"][selected_envs] = H_norm
             self.metrics["sampling_top1_prob"][selected_envs] = pmax
