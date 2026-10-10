@@ -1,34 +1,30 @@
-# A3U Sonic training
+# A3U Sonic 训练
 
-`Tracking-Flat-A3U-Sonic-v0` uses the MIRAX Sonic network/PPO settings with the A3U
-robot and Newton MJWarp physics. The policy controls 29 body joints. The 2 head
-and 32 finger joints are fixed at zero during conversion; the original URDF and
-reference NPZ are retained unchanged. This configuration is a simulation training
-baseline, not an actuator calibration for hardware deployment.
+`Tracking-Flat-A3U-Sonic-v0` 沿用 MIRAX Sonic 的网络和 PPO 配置，使用 A3U
+机器人与 Newton MJWarp 物理仿真。策略控制 29 个身体关节。转换时将 2 个头部关节和
+32 个手指关节固定在零位；原始 URDF 和参考 NPZ 保持不变。此配置是仿真训练基线，
+并非用于实机部署的执行器标定。
 
-## Tested environment
+## 已验证的环境
 
-Use the existing `gmt_next` conda environment, Python 3.12, and CUDA GPU access.
-The original `IsaacLab3` checkout predates GMT's launcher and articulation ordering
-APIs. The environment therefore uses a separate editable Isaac Lab checkout at
-`$CONDA_PREFIX/src/IsaacLab-gmt`, fixed to official commit
-`8fbdc3852b3f452f84852b1c4f0035a471d4baa6`.
+使用现有的 `gmt_next` conda 环境、Python 3.12 和可用的 CUDA GPU。
+原有的 `IsaacLab3` 检出版本早于 GMT 所需的启动器与关节排序 API。因此，该环境使用
+位于 `$CONDA_PREFIX/src/IsaacLab-gmt` 的独立可编辑 Isaac Lab 检出版本，固定在官方提交
+`8fbdc3852b3f452f84852b1c4f0035a471d4baa6`。
 
-The tested physics stack is Isaac Sim `6.0.0.1`, Newton `1.5.2`, MuJoCo and
-MuJoCo Warp `3.11.0`, Warp `1.16.0`, Newton USD schemas `0.4.1`, USD Exchange
-`2.3.0`, PyTorch `2.11.0+cu128`, and RSL-RL `5.4.1`. The framework checkout
-supports overriding Isaac Sim's older Newton/MuJoCo package pins. `pip check`
-therefore reports those metadata conflicts; actual Newton training and PhysX
-playback must be tested, rather than interpreting a successful install as proof
-of runtime compatibility. The complete installed package snapshot is saved with
-the acceptance logs.
+已验证的物理仿真依赖版本为：Isaac Sim `6.0.0.1`、Newton `1.5.2`、MuJoCo 和
+MuJoCo Warp `3.11.0`、Warp `1.16.0`、Newton USD schemas `0.4.1`、USD Exchange
+`2.3.0`、PyTorch `2.11.0+cu128` 以及 RSL-RL `5.4.1`。该框架检出版本允许覆盖 Isaac Sim
+对旧版 Newton/MuJoCo 软件包的版本锁定，因此 `pip check` 会报告这些元数据冲突。
+应通过实际运行 Newton 训练和 PhysX 播放来验证兼容性，不能仅以安装成功作为运行兼容的依据。
+完整的已安装软件包快照随验收日志保存。
 
-Do not run `uv sync` against the repository's default external source paths to
-reproduce this conda setup: they refer to a different local Isaac Lab location.
+不要对仓库默认的外部源码路径运行 `uv sync` 来复现此 conda 环境：这些路径指向另一处
+本地 Isaac Lab。
 
-## Convert and validate
+## 转换与验证
 
-After accepting NVIDIA's Omniverse EULA:
+接受 NVIDIA Omniverse EULA 后执行：
 
 ```bash
 conda activate gmt_next
@@ -38,19 +34,17 @@ python scripts/validate_a3u_asset.py
 python -m unittest discover -s tests -v
 ```
 
-The output is `source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/usd/a3u_29dof.usd`.
-It has a floating base, zero USD drive gains, 29 active joints, and no external
-asset dependencies. Nested instances are expanded, fixed joints merged, and
-collision cylinders converted to capsules. Actuator gains come from the MIRAX
-body-part baseline; effort and velocity limits come from the A3U URDF.
+输出文件为 `source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/usd/a3u_29dof.usd`。
+它具有浮动基座、零 USD 驱动增益和 29 个活动关节，且不依赖外部资源。转换过程展开嵌套实例、
+合并固定关节，并将碰撞圆柱体转换为胶囊体。执行器增益以 MIRAX 对应身体部位的参数为基线；
+力矩和速度限制取自 A3U URDF。
 
-The supplied motion has 634 frames at 50 Hz. The loader uses its `joint_names`
-and `body_names` to map arrays independently, and honors `quaternion_order=wxyz`.
-The simulator uses xyzw internally. Both `quat_order` and `quaternion_order` are
-supported, with conflicting values rejected. Unnamed legacy files retain their
-index-based mapping and quaternion heuristic.
+提供的动作数据包含 634 帧，采样频率为 50 Hz。加载器分别依据 `joint_names` 和
+`body_names` 映射数组，并识别 `quaternion_order=wxyz`。仿真器内部使用 xyzw 顺序。
+同时支持 `quat_order` 和 `quaternion_order` 字段，若两者冲突则报错。没有名称字段的旧版
+文件继续使用按索引映射和四元数顺序推断的方式。
 
-## Train
+## 训练
 
 ```bash
 GMT_VALIDATE_FINITE=1 python scripts/rsl_rl/train.py \
@@ -60,30 +54,26 @@ GMT_VALIDATE_FINITE=1 python scripts/rsl_rl/train.py \
   --logger tensorboard --run_name a3u_4096x50 --viz none
 ```
 
-The default is Newton MJWarp, with a 0.005 s physics step, two solver substeps,
-and policy decimation 4 (50 Hz). Each PPO iteration collects 24 steps per
-environment, or 98,304 environment steps, then performs 5 learning epochs with
-4 minibatches. The run starts from scratch unless explicitly resumed.
+默认使用 Newton MJWarp，物理仿真步长为 0.005 秒，求解器每步运行两个子步，策略降采样
+系数为 4（50 Hz）。每次 PPO 迭代从每个环境采集 24 步，共 98,304 个环境步，随后进行
+5 个学习 epoch，每个 epoch 分为 4 个 minibatch。除非明确指定恢复训练，否则从零开始。
 
-`GMT_VALIDATE_FINITE=1` checks raw observations, rewards, actions, losses and
-policy parameters, before observation sanitization can conceal invalid values.
-The run writes the resolved configuration, joint/body layout, TensorBoard data,
-checkpoint, `iteration_timings.csv`, `startup_timing.json`, and
-`training_completion.json` under `logs/rsl_rl/A3U_flat_sonic/`.
+`GMT_VALIDATE_FINITE=1` 检查原始观察、奖励、动作、损失和策略参数，避免观察值清理掩盖
+无效数值。运行结果将解析后的配置、关节与刚体布局、TensorBoard 数据、checkpoint、
+`iteration_timings.csv`、`startup_timing.json` 和 `training_completion.json` 写入
+`logs/rsl_rl/A3U_flat_sonic/`。
 
 ```bash
 python scripts/summarize_training_timing.py logs/rsl_rl/A3U_flat_sonic/RUN_DIRECTORY
 ```
 
-Timings synchronize CUDA at phase boundaries. `compute_s` includes rollout and
-PPO update; `wall_s` additionally includes iteration logging, validation and
-in-loop checkpoint work. Initialization is reported separately. The summary
-includes all iterations and a steady-state summary excluding the first 5.
-Final checkpoint/export work is included in `learn_wall_s`, outside the per-round
-CSV. First-use kernel compilation may make a fresh cache slower than subsequent
-runs. Report whether kernels were already cached.
+计时在各阶段边界同步 CUDA。`compute_s` 包含采样和 PPO 更新；`wall_s` 还包含每轮的
+日志记录、验证和循环内保存 checkpoint 的时间。初始化时间单独报告。汇总结果包含全部
+迭代，以及排除前 5 轮后的稳定阶段统计。最终 checkpoint 保存和导出时间计入
+`learn_wall_s`，不计入逐轮 CSV。首次编译内核会使全新缓存下的运行慢于后续运行。
+报告耗时时应说明内核是否已缓存。
 
-## Play with Isaac Sim PhysX
+## 使用 Isaac Sim PhysX 播放
 
 ```bash
 python scripts/rsl_rl/play.py \
@@ -95,21 +85,19 @@ python scripts/rsl_rl/play.py \
   physics=isaacsim_physx renderer=isaacsim_rtx
 ```
 
-`RUN_DIRECTORY` is the timestamped directory name, not its full path. The final
-checkpoint is `model_49.pt` because iterations are zero-indexed. Omit `--max_steps`
-and the video flags for continuous interactive playback. `--skip_export` skips
-optional ONNX export, not policy loading or inference. Playback compares the
-explicit joint/body ordering and action dimension against `robot_layout.json`, failing
-explicitly on mismatch. Training-time pushes are disabled by play mode. The Kit camera follows the robot,
-so motion resampling along this 17 m trajectory does not move it out of view.
+`RUN_DIRECTORY` 是带时间戳的目录名，而非完整路径。由于迭代编号从零开始，最终
+checkpoint 为 `model_49.pt`。若需持续交互播放，省略 `--max_steps` 和视频相关参数。
+`--skip_export` 仅跳过可选的 ONNX 导出，不会跳过策略加载或推理。播放时会将明确的关节、
+刚体顺序及动作维度与 `robot_layout.json` 比较，不匹配则直接报错。播放模式会禁用训练时的
+推力扰动。Kit 相机会跟随机器人，因此在这条 17 米轨迹上重新采样动作时，机器人不会移出画面。
 
-A 50-iteration checkpoint may fall and reset frequently. Acceptance checks the
-runtime pipeline and numerical validity; it does not claim motion convergence.
+经过 50 次迭代的 checkpoint 可能频繁跌倒和重置。验收检查运行流程和数值有效性，
+不代表动作已经收敛。
 
-## Cold compilation profiling
+## 冷启动编译耗时分析
 
-To measure first-use Warp module compilation separately without clearing the
-normal cache, choose an empty directory and wrap the same training command:
+如需在不清除常用缓存的情况下单独测量首次编译 Warp 模块的时间，请选择一个空目录，
+并用分析脚本包装同一条训练命令：
 
 ```bash
 WARP_CACHE_PATH="$PWD/logs/a3u_cold_cache_new" GMT_VALIDATE_FINITE=1 \
@@ -120,7 +108,6 @@ WARP_CACHE_PATH="$PWD/logs/a3u_cold_cache_new" GMT_VALIDATE_FINITE=1 \
   --run_name a3u_cold --viz none
 ```
 
-The profiler is specific to the tested Warp 1.16 API. It records code generation
-and module build wall time only when a new module is compiled; cache lookups are
-excluded. This time is part of startup and possibly initial iterations, not an
-extra duration to add to the overall process wall time.
+此分析脚本针对已验证的 Warp 1.16 API。只有在编译新模块时才记录代码生成和模块构建
+耗时，不计缓存查询时间。该时间已包含在启动阶段及可能的前几轮迭代中，不能再额外加到
+整个进程的总耗时上。
