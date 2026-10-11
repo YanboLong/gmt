@@ -148,7 +148,7 @@ class ObservationsCfg:
 
         proprioception_obs = ObsTerm(
             func=mdp.proprioception_observations, 
-            params={"command_name": "motion","history_length": 10, "apply_noise": True},
+            params={"history_length": 10, "apply_noise": True, "history_key": "actor_obs_noise"},
             clip=(-50, 50)
         )
 
@@ -172,7 +172,7 @@ class ObservationsCfg:
         )
         proprioception_obs = ObsTerm(
             func=mdp.proprioception_observations, 
-            params={"command_name": "motion","history_length": 10, "apply_noise": False},
+            params={"history_length": 10, "apply_noise": False, "history_key": "critic_obs"},
             clip=(-50, 50)
         )
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel, history_length=10, clip=(-50, 50))
@@ -385,13 +385,13 @@ class RewardsCfg:
     motion_body_lin_vel = RewTerm(
         func=mdp.motion_global_body_linear_velocity_error_exp,
         weight=1.0,
-        params={"command_name": "motion", "std": 0.5, "penalty_factor": 0.0},
+        params={"command_name": "motion", "std": 1.0, "penalty_factor": 0.0},
     )
     
     motion_body_ang_vel = RewTerm(
         func=mdp.motion_global_body_angular_velocity_error_exp,
         weight=1.0,
-        params={"command_name": "motion", "std": 1.57, "penalty_factor": 0.0},
+        params={"command_name": "motion", "std": 3.14, "penalty_factor": 0.0},
     )
 
     tracking_vr_5point_local = RewTerm(

@@ -113,8 +113,8 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         history_length=10,
         cmd_per_frame_dim=64,
         cmd_window_len=10,
-        token_dim=40,
-        fsq_num_levels=9,
+        token_dim=64,
+        fsq_num_levels=32,
 
         enable_motion_reconstruction=False,
         # 第二阶段：可选从 stage-1 .pt 加载 E_r（仅新训练生效，--resume 时忽略）
