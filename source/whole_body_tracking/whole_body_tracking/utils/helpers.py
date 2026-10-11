@@ -74,11 +74,25 @@ def as_torch(value):
     return torch_attr if torch_attr is not None and not callable(torch_attr) else value
 
 
+def infer_quat_order(root_quat: np.ndarray) -> str:
+    """Infer ``wxyz`` or ``xyzw`` for an upright root quaternion.
+
+    Yaw lives in ``(w, z)``. Comparing ``mean |w|`` with ``mean |z|`` labels a legacy
+    wxyz clip as xyzw once the heading turns past 90 degrees. Those frames then spawn
+    on their side or upside down. Compare yaw-pair energy instead: wxyz stores it in
+    components 0 and 3, xyzw in components 2 and 3.
+    """
+    q = np.asarray(root_quat, dtype=np.float64)
+    wxyz_yaw = np.mean(q[..., 0] ** 2 + q[..., 3] ** 2)
+    xyzw_yaw = np.mean(q[..., 2] ** 2 + q[..., 3] ** 2)
+    return "xyzw" if xyzw_yaw > wxyz_yaw else "wxyz"
+
+
 def as_xyzw_quats(quat: np.ndarray | torch.Tensor, quat_order: str | None = None) -> tuple[np.ndarray | torch.Tensor, str]:
     """Return body quaternions in Isaac Lab 3.0 xyzw order.
 
     Legacy 2.x motion dumps are wxyz (often without a ``quat_order`` field). When the
-    order is omitted, root-body ``|w|`` vs ``|x/y/z last|`` is used as a heuristic.
+    order is omitted, :func:`infer_quat_order` is applied to the root body.
     """
     is_torch = isinstance(quat, torch.Tensor)
     np_quat = quat.detach().cpu().numpy() if is_torch else np.asarray(quat)
@@ -86,7 +100,7 @@ def as_xyzw_quats(quat: np.ndarray | torch.Tensor, quat_order: str | None = None
         order = quat_order
     else:
         root = np_quat[:, 0] if np_quat.ndim == 3 else np_quat
-        order = "wxyz" if np.abs(root[..., 0]).mean() > np.abs(root[..., 3]).mean() else "xyzw"
+        order = infer_quat_order(root)
     if order == "wxyz":
         np_quat = np_quat[..., [1, 2, 3, 0]]
         if is_torch:

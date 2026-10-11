@@ -64,7 +64,7 @@
         "prestartup"
     ],
     // This enables python language server. Seems to work slightly better than jedi:
-    "python.languageServer": "Pylance",
+    "python.languageServer": "None",
     // We use "black" as a formatter:
     "python.formatting.provider": "black",
     "python.formatting.blackArgs": ["--line-length", "120"],
@@ -80,7 +80,7 @@
     // Python environment path
     // note: the default interpreter is overridden when user selects a workspace interpreter
     //     in the status bar. For example, the virtual environment python interpreter
-    "python.defaultInterpreterPath": "/home/ccy/Code/omni/IsaacLab/.venv/bin/python",
+    "python.defaultInterpreterPath": "/home/yanbo/miniconda3/envs/gmt_next/bin/python",
     // ROS distribution
     "ros.distro": "humble",
     // Language specific settings
@@ -93,17 +93,17 @@
     // Python extra paths
     // Note: this is filled up when "./isaaclab.sh -i" is run
     "python.analysis.extraPaths": [
-        "/home/ccy/Code/ccy/whole_body_tracking/source/whole_body_tracking",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_tasks",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_assets",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_rl",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_mimic",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_newton",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_physx",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_ov"
+        "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_tasks",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_assets",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_rl",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_mimic",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_newton",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_physx",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_ov"
     ],
-    "python.analysis.venvPath": "/home/ccy/Code/omni/IsaacLab",
+    "python.analysis.venvPath": "/home/yanbo/miniconda3/envs",
     "python.analysis.diagnosticMode": "workspace",
     "python.analysis.autoSearchPaths": true,
     "python.analysis.typeCheckingMode": "off",
@@ -113,17 +113,17 @@
         "reportGeneralTypeIssues": "none"
     },
     "cursorpyright.analysis.extraPaths": [
-        "/home/ccy/Code/ccy/whole_body_tracking/source/whole_body_tracking",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_tasks",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_assets",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_rl",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_mimic",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_newton",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_physx",
-        "/home/ccy/Code/omni/IsaacLab/source/isaaclab_ov"
+        "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_tasks",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_assets",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_rl",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_mimic",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_newton",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_physx",
+        "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_ov"
     ],
-    "cursorpyright.analysis.venvPath": "/home/ccy/Code/omni/IsaacLab",
+    "cursorpyright.analysis.venvPath": "/home/yanbo/miniconda3/envs",
     "cursorpyright.analysis.typeCheckingMode": "off",
     "python-envs.defaultEnvManager": "ms-python.python:venv",
     "python-envs.pythonProjects": [
@@ -132,5 +132,12 @@
             "envManager": "ms-python.python:venv",
             "packageManager": "ms-python.python:pip"
         }
-    ]
+    ],
+    "cursorpyright.analysis.autoSearchPaths": true,
+    "cursorpyright.analysis.diagnosticMode": "workspace",
+    "cursorpyright.analysis.diagnosticSeverityOverrides": {
+        "reportMissingImports": "none",
+        "reportMissingModuleSource": "none",
+        "reportGeneralTypeIssues": "none"
+    }
 }

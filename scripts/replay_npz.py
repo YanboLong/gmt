@@ -2,8 +2,8 @@
 
 .. code-block:: bash
 
-    python scripts/replay_npz.py --robot mirax2.1 --motion_file {motion}.npz
-    uv run --extra isaacsim python scripts/replay_npz.py --robot mirax2.1 --motion_file {motion}.npz
+    python scripts/replay_npz.py --robot a3u --motion_file {motion}.npz
+    uv run --extra isaacsim python scripts/replay_npz.py --robot a3u --motion_file {motion}.npz
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ parser.add_argument(
     "--robot",
     type=_bootstrap.parse_robot,
     default="g1",
-    help="Robot to replay (g1, mirax2_1 / mirax2.1).",
+    help="Robot to replay (a3u / a3, g1, mirax2_1 / mirax2.1).",
 )
 _bootstrap.add_physics_arg(parser)
 add_launcher_args(parser)

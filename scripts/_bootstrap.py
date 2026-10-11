@@ -19,6 +19,8 @@ ROBOT_CANONICAL = {
     "g1": "g1",
     "mirax2_1": "mirax2_1",
     "mirax2.1": "mirax2_1",
+    "a3u": "a3u",
+    "a3": "a3u",
 }
 
 PHYSICS_CHOICES = ("newton_mjwarp", "isaacsim_physx", "ovphysx", "physx")
@@ -139,6 +141,20 @@ def parse_robot(value: str) -> str:
     return ROBOT_CANONICAL[key]
 
 
+def _assert_real_usd(path: str) -> None:
+    """Fail before spawn if the USD is missing or still a Git LFS pointer."""
+    usd = Path(path)
+    if not usd.is_file():
+        raise FileNotFoundError(f"Robot USD not found: {usd}")
+    head = usd.read_bytes()[:64]
+    if head.startswith(b"version https://git-lfs.github.com"):
+        raise FileNotFoundError(
+            f"Robot USD is a Git LFS pointer, not a real asset: {usd}\n"
+            "Pull the file with `git lfs pull`, or convert locally:\n"
+            "  python scripts/convert_urdf_to_usd.py --robot a3u"
+        )
+
+
 def cylinder_cfg(robot: str) -> Any:
     """Return the cylinder ``ArticulationCfg`` for a canonical robot name.
 
@@ -148,12 +164,19 @@ def cylinder_cfg(robot: str) -> Any:
     if robot == "mirax2_1":
         from whole_body_tracking.robots.mirax2_1 import MIRAX2_1_CYLINDER_CFG
 
-        return MIRAX2_1_CYLINDER_CFG
-    if robot == "g1":
+        cfg = MIRAX2_1_CYLINDER_CFG
+    elif robot == "g1":
         from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
 
-        return G1_CYLINDER_CFG
-    raise ValueError(f"unsupported robot {robot!r}")
+        cfg = G1_CYLINDER_CFG
+    elif robot == "a3u":
+        from whole_body_tracking.robots.a3u import A3U_CFG
+
+        cfg = A3U_CFG
+    else:
+        raise ValueError(f"unsupported robot {robot!r}")
+    _assert_real_usd(cfg.spawn.usd_path)
+    return cfg
 
 
 def make_replay_scene_cfg(robot: str, num_envs: int = 1, env_spacing: float = 2.0) -> Any:

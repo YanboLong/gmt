@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 class MotionLoader:
     """单条 motion 的 CPU/GPU 张量容器；加载时只保留 ``body_indexes`` 对应的刚体。"""
 
-    def __init__(self, motion_file: str, body_indexes: Sequence[int], device: str = "cpu"):
+    def __init__(self, motion_file: str, body_indexes: Sequence[int], device: str = "cpu", *, joint_names=None, body_names=None):
         assert os.path.isfile(motion_file), f"Invalid file path: {motion_file}"
         data = np.load(motion_file)
         from whole_body_tracking.utils.helpers import as_xyzw_quats, npz_scalar
@@ -55,20 +55,21 @@ class MotionLoader:
         else:
             body_idx = list(body_indexes)
 
-        self.joint_pos = torch.tensor(data["joint_pos"], dtype=torch.float32, device=device)
-        self.joint_vel = torch.tensor(data["joint_vel"], dtype=torch.float32, device=device)
-        self._body_pos_w = torch.tensor(data["body_pos_w"][:, body_idx], dtype=torch.float32, device=device)
-        body_quat_w = np.asarray(data["body_quat_w"][:, body_idx], dtype=np.float32)
-        quat_order = None
-        if "quat_order" in data.files:
-            raw = data["quat_order"]
-            quat_order = str(raw.item() if hasattr(raw, "item") else raw)
+        from whole_body_tracking.utils.motion_data import load_motion_arrays
+        arrays, quat_order = load_motion_arrays(data, body_idx, joint_names, body_names)
+        if not np.isfinite(self.fps) or self.fps <= 0:
+            raise ValueError("Motion fps must be finite and positive")
+        self.joint_pos = torch.tensor(arrays["joint_pos"], dtype=torch.float32, device=device)
+        self.joint_vel = torch.tensor(arrays["joint_vel"], dtype=torch.float32, device=device)
+        self._body_pos_w = torch.tensor(arrays["body_pos_w"], dtype=torch.float32, device=device)
+        body_quat_w = arrays["body_quat_w"]
         body_quat_w, _ = as_xyzw_quats(body_quat_w, quat_order)
         self._body_quat_w = torch.tensor(body_quat_w, dtype=torch.float32, device=device)
-        self._body_lin_vel_w = torch.tensor(data["body_lin_vel_w"][:, body_idx], dtype=torch.float32, device=device)
-        self._body_ang_vel_w = torch.tensor(data["body_ang_vel_w"][:, body_idx], dtype=torch.float32, device=device)
+        self._body_lin_vel_w = torch.tensor(arrays["body_lin_vel_w"], dtype=torch.float32, device=device)
+        self._body_ang_vel_w = torch.tensor(arrays["body_ang_vel_w"], dtype=torch.float32, device=device)
         self._body_indexes = body_idx
         self.time_step_total = self.joint_pos.shape[0]
+        data.close()
 
     @property
     def body_pos_w(self) -> torch.Tensor:
@@ -217,7 +218,8 @@ class MotionCommand(CommandTerm):
         motion_fps_list: list[float] = []
         cpu_parts: dict[str, list[torch.Tensor]] = {attr: [] for attr in _MOTION_TENSOR_ATTRS}
         for mf in motion_files:
-            loader = MotionLoader(motion_file=mf, body_indexes=self.body_indexes, device="cpu")
+            loader = MotionLoader(motion_file=mf, body_indexes=self.body_indexes, device="cpu",
+                                  joint_names=self.robot.joint_names, body_names=self.cfg.body_names)
             motion_lengths_list.append(loader.time_step_total)
             motion_fps_list.append(loader.fps)
             for attr in _MOTION_TENSOR_ATTRS:

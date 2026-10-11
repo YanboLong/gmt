@@ -399,6 +399,12 @@ class RslRlOnPolicyRunnerCfg:
     empirical_normalization: bool = MISSING
     """Whether to use empirical normalization."""
 
+    discard_nonfinite_rollouts: bool = False
+    """Discard and retry a rollout if simulator observations or rewards become non-finite."""
+
+    max_consecutive_discarded_rollouts: int = 5
+    """Stop after this many consecutive invalid rollouts instead of retrying forever."""
+
     policy: RslRlPpoActorCriticCfg | RslRlDistillationStudentTeacherCfg = MISSING
     """The policy configuration."""
 

@@ -85,10 +85,12 @@ def _ensure_numpy2_pickle_compat() -> None:
     import numpy.core as _core
 
     sys.modules["numpy._core"] = _core
-    sys.modules["numpy._core.multiarray"] = _core.multiarray
-    sys.modules["numpy._core.umath"] = _core.umath
-    if hasattr(_core, "_multiarray_umath"):
-        sys.modules["numpy._core._multiarray_umath"] = _core._multiarray_umath
+    # NumPy 1.x stubs do not declare these private extension modules.
+    sys.modules["numpy._core.multiarray"] = getattr(_core, "multiarray")
+    sys.modules["numpy._core.umath"] = getattr(_core, "umath")
+    multiarray_umath = getattr(_core, "_multiarray_umath", None)
+    if multiarray_umath is not None:
+        sys.modules["numpy._core._multiarray_umath"] = multiarray_umath
 
 
 def load_npz_compat(path: str | Path) -> dict[str, np.ndarray]:

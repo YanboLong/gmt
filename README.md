@@ -157,3 +157,9 @@ Below is an overview of the code structure for this repository:
   Includes utility scripts for preprocessing motion data, training policies, and evaluating trained policies.
 
 This structure is designed to ensure modularity and ease of navigation for developers expanding the project.
+
+## A3U Sonic
+
+See [A3U training and PhysX playback](docs/a3u_training.md) for the tested conda environment, 29-DOF USD conversion, training commands, and timing methodology.
+
+The [A3U acceptance report](docs/a3u_acceptance.md) records 4096-environment training timings and Isaac Sim PhysX playback verification.
