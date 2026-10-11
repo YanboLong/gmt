@@ -28,6 +28,22 @@ class MotionDataTest(unittest.TestCase):
         np.testing.assert_array_equal(q, [[[0., 0., 0., 1.]]])
         self.assertEqual(order, "wxyz")
 
+    def test_large_yaw_wxyz_is_not_classified_as_xyzw(self):
+        spec = importlib.util.spec_from_file_location("helpers", Path(__file__).resolve().parents[1] / "source/whole_body_tracking/whole_body_tracking/utils/helpers.py")
+        helpers = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helpers)
+        yaw = np.deg2rad(np.linspace(100.0, 260.0, 40))
+        half = yaw / 2.0
+        # |z| > |w|, so the old |w| vs |z| check would call this xyzw and leave it unconverted.
+        q_wxyz = np.stack([np.cos(half), np.zeros(40), np.zeros(40), np.sin(half)], axis=-1)
+        self.assertGreater(np.abs(q_wxyz[:, 3]).mean(), np.abs(q_wxyz[:, 0]).mean())
+        converted, order = helpers.as_xyzw_quats(q_wxyz)
+        self.assertEqual(order, "wxyz")
+        np.testing.assert_allclose(converted, np.stack([np.zeros(40), np.zeros(40), np.sin(half), np.cos(half)], axis=-1))
+        q_xyzw = np.stack([np.zeros(40), np.zeros(40), np.sin(half), np.cos(half)], axis=-1)
+        _, xyzw_order = helpers.as_xyzw_quats(q_xyzw)
+        self.assertEqual(xyzw_order, "xyzw")
+
     def test_legacy_indexes(self):
         a, order = load_motion_arrays(self.d, [2, 0])
         np.testing.assert_array_equal(a['body_pos_w'], self.d['body_pos_w'][:, [2, 0]])
