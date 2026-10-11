@@ -1164,6 +1164,11 @@ class MotionCommand(CommandTerm):
     def _resample_normal_command(self, env_ids: torch.Tensor):
 
         """Resample command with motion randomization for normal environments."""
+        # A new reference starts a new violation streak, including clip-end resampling
+        # which teleports the robot without resetting episode_length_buf.
+        from whole_body_tracking.utils.termination_counters import reset_termination_counters
+
+        reset_termination_counters(self._env, env_ids)
         # 刷新指定环境的缓存，确保使用新采样的运动数据（reset 路径依赖此刷新）
         self._refresh_motion_cache(env_ids)
         root_pos = self.body_pos_w[:, 0].clone()
