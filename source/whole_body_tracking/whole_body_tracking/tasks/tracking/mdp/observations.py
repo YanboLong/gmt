@@ -347,11 +347,8 @@ def motion_anchor_pose_b_future(env: ManagerBasedEnv, command_name: str, num_fut
 
 def proprioception_observations(
     env: ManagerBasedEnv,
-    command_name: str,
     history_length: int = 10,
     apply_noise: bool = True,
-    waist_hf_noise_cutoff_hz: float = 6.0,
-    waist_hf_noise_amplitude: float = 0.8,
     history_key: str | None = None,
 ) -> torch.Tensor:
     """获取本体感受观测信息。
@@ -383,7 +380,7 @@ def proprioception_observations(
     
     joint_vel = mdp.joint_vel(env)
     if apply_noise:
-        joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-1.0, 1.0)
+        joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
     
     last_act = mdp.last_action(env)
     

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import math
 import numpy as np
 import os
@@ -319,6 +320,8 @@ class MotionCommand(CommandTerm):
         self.bin_total_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
         self._current_bin_failed = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
         self._current_bin_total = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
+        # 每个 clip 的每个 bin 被抽成起始帧的次数。只在写 CSV 时读，热路径只做 index_add。
+        self.bin_start_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
         # 跟踪误差采样：每个 env 在本段 episode 里按 bin 累加身体位置误差，段落结束时再滑进 clip/bin 的均值。
         # 关掉两个权重时不分配、不累计，采样公式退回原来的失败率。
         self._tracking_sampling_enabled = self.cfg.weight_tracking > 0.0 or self.cfg.bin_tracking_coef > 0.0
@@ -721,79 +724,11 @@ class MotionCommand(CommandTerm):
         if num_bins == 0:
             return
 
-        # ---- 1. 失败率分量（P_fail）----
-        # 计算存活比例：avg_survival / min(motion_length, timeout)，比例越低学得越差
-        survival_ratio = self.motion_avg_survival_time / self.motion_effective_lengths.float().clamp(min=1)
-        survival_ratio = survival_ratio.clamp(0, 1)
-        # 失败率 = 1 - 存活比例
-        fail_rates = 1 - survival_ratio
-
-        # 下面的「和/上限为 0」分支都用 torch.where 表达，避免 if 张量触发 GPU 同步。
-        def _normalize(x: torch.Tensor) -> torch.Tensor:
-            s = x.sum()
-            return torch.where(s > 0, x / s.clamp(min=1e-12), torch.zeros_like(x))
-
-        # 失败率封顶：cap_beta × mean_fail，防止极端难度序列独占采样预算
-        beta_cap = self.cfg.cap_beta * fail_rates.mean()
-        capped_rates = torch.where(beta_cap > 0, torch.minimum(fail_rates, beta_cap), torch.zeros_like(fail_rates))
-        prob_fail = _normalize(capped_rates)
-
-        # ---- 2. 新颖性分量（P_novel）----
-        # 1/√(count+1)，偏好少采样的运动序列，确保每个运动都有机会
-        prob_novel = _normalize(1.0 / torch.sqrt(self.motion_assigned_counts + 1.0))
-
-        # ---- 3. 跟踪误差分量（P_track）----
-        # 只用「高于全体已观测 clip 均值」的超出量，所以大家误差接近时这一项自然变回均匀。
-        # 样本不够的 clip 先记 0，不因为还没被统计就被压低或抬高。
+        terms = self._clip_sampling_terms()
+        adaptive_weights = terms["weights"]
         if self._tracking_sampling_enabled:
-            observed = self.motion_tracking_steps >= self.cfg.tracking_min_steps
-            num_observed = observed.sum()
-            error = self.motion_avg_tracking_error
-            observed_mean = (error * observed).sum() / num_observed.clamp(min=1)
-            observed_max = torch.where(observed, error, torch.zeros_like(error)).max()
-            excess = torch.where(observed, (error - observed_mean).clamp(min=0.0), torch.zeros_like(error))
-            excess_cap = self.cfg.cap_beta * excess.mean()
-            excess = torch.where(excess_cap > 0, torch.minimum(excess, excess_cap), excess)
-            prob_track = _normalize(excess)
-            has_observed = num_observed > 0
-            self.metrics["sampling_tracking_error_mean"].copy_(
-                torch.where(has_observed, observed_mean, 0.0).expand(self.num_envs)
-            )
-            self.metrics["sampling_tracking_error_max"].copy_(
-                torch.where(has_observed, observed_max, 0.0).expand(self.num_envs)
-            )
-        else:
-            prob_track = torch.zeros(num_bins, device=self.device)
-
-        # ---- 4. 均匀分量（P_uniform）----
-        # 按时长加权：时长越长的运动序列采样概率越高
-        prob_uniform = self.motion_sample_weights
-
-        # ---- 5. Warmup + Ramp 混合 ----
-        progress = self._motion_sampling_progress()
-        w_fail = progress * float(self.cfg.weight_fail)
-        w_track = progress * float(self.cfg.weight_tracking)
-        w_novel = progress * float(self.cfg.weight_novel)
-
-        # 保持权重总和 ≤ 1
-        w_sum = w_fail + w_track + w_novel
-        if w_sum > 1.0:
-            w_fail = w_fail / w_sum
-            w_track = w_track / w_sum
-            w_novel = w_novel / w_sum
-            w_uniform = 0.0
-        else:
-            w_uniform = max(0.0, 1.0 - w_fail - w_track - w_novel)
-
-        adaptive_weights = (
-            w_fail * prob_fail + w_track * prob_track + w_novel * prob_novel + w_uniform * prob_uniform
-        )
-
-        # 归一化；全为 0 时退回时长权重（新张量，不与 motion_sample_weights 别名）
-        weight_sum = adaptive_weights.sum()
-        adaptive_weights = torch.where(
-            weight_sum > 0, adaptive_weights / weight_sum.clamp(min=1e-12), prob_uniform
-        )
+            self.metrics["sampling_tracking_error_mean"].copy_(terms["observed_mean"].expand(self.num_envs))
+            self.metrics["sampling_tracking_error_max"].copy_(terms["observed_max"].expand(self.num_envs))
 
         self.adaptive_weights = adaptive_weights
         rand_idx = torch.multinomial(self.adaptive_weights, len(env_ids), replacement=True)
@@ -918,6 +853,11 @@ class MotionCommand(CommandTerm):
             and self._motion_metrics_step % self.cfg.motion_metrics_log_interval == 0
         ):
             self._update_motion_stats()
+        if (
+            self.cfg.sampling_stats_csv_interval > 0
+            and self._motion_metrics_step % self.cfg.sampling_stats_csv_interval == 0
+        ):
+            self._save_sampling_stats_csv()
 
     def _update_motion_stats(self):
         
@@ -981,6 +921,231 @@ class MotionCommand(CommandTerm):
                 f"{prob:>6.2%} "
             )
 
+    def _save_sampling_stats_csv(self) -> None:
+        """把每条 clip 以及它每个 bin 的采样、存活和跟踪误差写成一份快照 CSV。"""
+        if self.cfg.play_mode or not self._is_main_process():
+            return
+        log_dir = getattr(self._env.cfg, "log_dir", None) or os.getcwd()
+        out_dir = os.path.join(log_dir, "sampling_stats")
+        os.makedirs(out_dir, exist_ok=True)
+        step = int(self._motion_metrics_step)
+        path = os.path.join(out_dir, f"step_{step:08d}.csv")
+
+        terms = self._clip_sampling_terms()
+        all_idx = torch.arange(self.num_motions, device=self.device)
+        bin_prob, bin_fail_rate, bin_track_score = self._bin_sampling_detail(all_idx)
+
+        def _np(t: torch.Tensor) -> np.ndarray:
+            return t.detach().float().cpu().numpy()
+
+        duration_s = _np(self.motion_lengths.float() * self.sim_dt)
+        n_bins = self.bin_counts.detach().cpu().numpy()
+        success = _np(terms["survival_ratio"])
+        survival_steps = _np(self.motion_avg_survival_time)
+        effective_steps = _np(self.motion_effective_lengths.float())
+        if self._tracking_sampling_enabled:
+            tracking_error = _np(self.motion_avg_tracking_error)
+            tracking_steps = _np(self.motion_tracking_steps)
+            bin_tracking_error = _np(self.bin_tracking_error)
+            bin_tracking_steps = _np(self.bin_tracking_steps)
+        else:
+            tracking_error = np.zeros(self.num_motions, dtype=np.float32)
+            tracking_steps = np.zeros(self.num_motions, dtype=np.float32)
+            bin_tracking_error = np.zeros((self.num_motions, self.max_bin_count), dtype=np.float32)
+            bin_tracking_steps = np.zeros((self.num_motions, self.max_bin_count), dtype=np.float32)
+        assigned = _np(self.motion_assigned_counts)
+        assigned_total = float(assigned.sum())
+        assigned_share = assigned / assigned_total if assigned_total > 0 else np.zeros_like(assigned)
+        target = _np(terms["weights"])
+        p_fail = _np(terms["prob_fail"])
+        p_track = _np(terms["prob_track"])
+        p_novel = _np(terms["prob_novel"])
+        p_uniform = _np(terms["prob_uniform"])
+        starts = _np(self.bin_start_counts)
+        fail_ema = _np(self.bin_failed_counts)
+        visit_ema = _np(self.bin_total_counts)
+        bin_prob_np = _np(bin_prob)
+        bin_fail_np = _np(bin_fail_rate)
+        bin_track_np = _np(bin_track_score)
+        sample_end = _np(self.motion_sample_counts)
+        fail_count = _np(self.motion_fail_counts)
+        ramp = float(terms["progress"])
+        w_fail = float(terms["w_fail"])
+        w_track = float(terms["w_track"])
+        w_novel = float(terms["w_novel"])
+        w_uniform = float(terms["w_uniform"])
+
+        header = [
+            "step",
+            "clip_index",
+            "file",
+            "duration_s",
+            "n_bins",
+            "success_rate",
+            "survival_steps",
+            "effective_steps",
+            "tracking_error_m",
+            "tracking_steps",
+            "assigned_count",
+            "assigned_share",
+            "target_prob",
+            "p_fail",
+            "p_track",
+            "p_novel",
+            "p_uniform",
+            "ramp_progress",
+            "w_fail",
+            "w_track",
+            "w_novel",
+            "w_uniform",
+            "sample_end_count",
+            "fail_count",
+        ]
+        for b in range(self.max_bin_count):
+            header.extend(
+                [
+                    f"bin{b}_start_count",
+                    f"bin{b}_start_share",
+                    f"bin{b}_target_prob",
+                    f"bin{b}_track_score",
+                    f"bin{b}_tracking_error_m",
+                    f"bin{b}_tracking_steps",
+                    f"bin{b}_fail_ema",
+                    f"bin{b}_visit_ema",
+                    f"bin{b}_fail_rate",
+                ]
+            )
+
+        def _num(v: float) -> str:
+            return f"{float(v):.6g}"
+
+        with open(path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(header)
+            for i in range(self.num_motions):
+                n = int(n_bins[i])
+                start_row = starts[i, :n]
+                start_sum = float(start_row.sum())
+                row = [
+                    step,
+                    i,
+                    self.motion_files[i],
+                    _num(duration_s[i]),
+                    n,
+                    _num(success[i]),
+                    _num(survival_steps[i]),
+                    _num(effective_steps[i]),
+                    _num(tracking_error[i]) if tracking_steps[i] > 0 else "",
+                    _num(tracking_steps[i]),
+                    int(assigned[i]),
+                    _num(assigned_share[i]),
+                    _num(target[i]),
+                    _num(p_fail[i]),
+                    _num(p_track[i]),
+                    _num(p_novel[i]),
+                    _num(p_uniform[i]),
+                    _num(ramp),
+                    _num(w_fail),
+                    _num(w_track),
+                    _num(w_novel),
+                    _num(w_uniform),
+                    int(sample_end[i]),
+                    int(fail_count[i]),
+                ]
+                for b in range(self.max_bin_count):
+                    if b >= n:
+                        row.extend([""] * 9)
+                        continue
+                    share = start_row[b] / start_sum if start_sum > 0 else 0.0
+                    visit = float(visit_ema[i, b])
+                    row.extend(
+                        [
+                            int(start_row[b]),
+                            _num(share),
+                            _num(bin_prob_np[i, b]),
+                            _num(bin_track_np[i, b]),
+                            _num(bin_tracking_error[i, b]) if bin_tracking_steps[i, b] > 0 else "",
+                            _num(bin_tracking_steps[i, b]),
+                            _num(fail_ema[i, b]),
+                            _num(visit),
+                            _num(bin_fail_np[i, b]) if visit > 0 else "",
+                        ]
+                    )
+                writer.writerow(row)
+        latest = os.path.join(out_dir, "latest.csv")
+        with open(path, "rb") as src, open(latest, "wb") as dst:
+            dst.write(src.read())
+        print(f"[SamplingCSV] {path}")
+
+    def _is_main_process(self) -> bool:
+        if torch.distributed.is_available() and torch.distributed.is_initialized():
+            return torch.distributed.get_rank() == 0
+        return True
+
+    def _clip_sampling_terms(self) -> dict:
+        """重算当前 clip 采样公式的各项，不抽样、不改计数。和 ``_assign_motion`` 用同一套式子。"""
+        num_bins = self.num_motions
+        survival_ratio = self.motion_avg_survival_time / self.motion_effective_lengths.float().clamp(min=1)
+        survival_ratio = survival_ratio.clamp(0, 1)
+        fail_rates = 1 - survival_ratio
+
+        def _normalize(x: torch.Tensor) -> torch.Tensor:
+            s = x.sum()
+            return torch.where(s > 0, x / s.clamp(min=1e-12), torch.zeros_like(x))
+
+        beta_cap = self.cfg.cap_beta * fail_rates.mean()
+        capped_rates = torch.where(beta_cap > 0, torch.minimum(fail_rates, beta_cap), torch.zeros_like(fail_rates))
+        prob_fail = _normalize(capped_rates)
+        prob_novel = _normalize(1.0 / torch.sqrt(self.motion_assigned_counts + 1.0))
+        if self._tracking_sampling_enabled:
+            observed = self.motion_tracking_steps >= self.cfg.tracking_min_steps
+            num_observed = observed.sum()
+            error = self.motion_avg_tracking_error
+            observed_mean = (error * observed).sum() / num_observed.clamp(min=1)
+            observed_max = torch.where(observed, error, torch.zeros_like(error)).max()
+            has_observed = num_observed > 0
+            observed_mean = torch.where(has_observed, observed_mean, torch.zeros_like(observed_mean))
+            observed_max = torch.where(has_observed, observed_max, torch.zeros_like(observed_max))
+            excess = torch.where(observed, (error - observed_mean).clamp(min=0.0), torch.zeros_like(error))
+            excess_cap = self.cfg.cap_beta * excess.mean()
+            excess = torch.where(excess_cap > 0, torch.minimum(excess, excess_cap), excess)
+            prob_track = _normalize(excess)
+        else:
+            prob_track = torch.zeros(num_bins, device=self.device)
+            observed_mean = torch.zeros((), device=self.device)
+            observed_max = torch.zeros((), device=self.device)
+        prob_uniform = self.motion_sample_weights
+        progress = self._motion_sampling_progress()
+        w_fail = progress * float(self.cfg.weight_fail)
+        w_track = progress * float(self.cfg.weight_tracking)
+        w_novel = progress * float(self.cfg.weight_novel)
+        w_sum = w_fail + w_track + w_novel
+        if w_sum > 1.0:
+            w_fail = w_fail / w_sum
+            w_track = w_track / w_sum
+            w_novel = w_novel / w_sum
+            w_uniform = 0.0
+        else:
+            w_uniform = max(0.0, 1.0 - w_fail - w_track - w_novel)
+        weights = w_fail * prob_fail + w_track * prob_track + w_novel * prob_novel + w_uniform * prob_uniform
+        weight_sum = weights.sum()
+        weights = torch.where(weight_sum > 0, weights / weight_sum.clamp(min=1e-12), prob_uniform)
+        return {
+            "survival_ratio": survival_ratio,
+            "prob_fail": prob_fail,
+            "prob_track": prob_track,
+            "prob_novel": prob_novel,
+            "prob_uniform": prob_uniform,
+            "weights": weights,
+            "progress": progress,
+            "w_fail": w_fail,
+            "w_track": w_track,
+            "w_novel": w_novel,
+            "w_uniform": w_uniform,
+            "observed_mean": observed_mean,
+            "observed_max": observed_max,
+        }
+
     def _update_bin_failed_counts(self, env_ids: torch.Tensor):
         """用终止前的 motion/time_steps 更新失败 bin 统计和存活时间（在 _assign_motion 之前调用）。
 
@@ -1042,6 +1207,66 @@ class MotionCommand(CommandTerm):
         self.motion_fail_counts.index_add_(0, motion_idxs, failed.to(self.motion_fail_counts.dtype))
         self._current_bin_failed.view(-1).index_add_(0, motion_idxs * self.max_bin_count + end_bin, failed)
 
+    def _bin_sampling_detail(
+        self, motion_idxs: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """给出这些 clip 当前的 bin 采样概率、失败率和跟踪加分。抽样和 CSV 共用这一套式子。"""
+        bin_count = self.bin_counts[motion_idxs]
+        bin_count_f = bin_count.float()
+        bin_ids = torch.arange(self.max_bin_count, device=self.device)
+        valid = bin_ids[None, :] < bin_count[:, None]
+        bin_failed_count = self.bin_failed_counts[motion_idxs]
+        bin_total_count = self.bin_total_counts[motion_idxs]
+        bin_fail_rate = bin_failed_count / bin_total_count.clamp(min=1e-6)
+        reliability = (
+            bin_total_count / max(self.cfg.adaptive_bin_min_count_for_full_weight, 1e-12)
+        ).clamp(0.0, 1.0)
+        effective_failed = bin_fail_rate * reliability
+        if self._tracking_sampling_enabled and self.cfg.bin_tracking_coef > 0.0:
+            bin_error = self.bin_tracking_error[motion_idxs]
+            bin_steps = self.bin_tracking_steps[motion_idxs]
+            reliable = (bin_steps / max(self.cfg.tracking_bin_min_steps, 1e-12)).clamp(0.0, 1.0) * valid
+            baseline = (bin_error * reliable).sum(dim=1, keepdim=True) / reliable.sum(dim=1, keepdim=True).clamp(
+                min=1e-12
+            )
+            excess = (bin_error - baseline).clamp(min=0.0) * reliable
+            track_score = (excess / max(self.cfg.tracking_error_scale, 1e-12)).clamp(0.0, 1.0)
+        else:
+            track_score = torch.zeros_like(effective_failed)
+        raw = (
+            effective_failed
+            + self.cfg.bin_tracking_coef * track_score
+            + self.cfg.adaptive_uniform_ratio / bin_count_f[:, None]
+        )
+        last_bin = (bin_count - 1)[:, None]
+        sampling_probabilities = torch.zeros_like(raw)
+        for k in range(self.cfg.adaptive_kernel_size):
+            idx = torch.minimum(bin_ids[None, :] + k, last_bin)
+            sampling_probabilities += self.kernel[k] * raw.gather(1, idx)
+        hard_bin_mask = (
+            (bin_total_count >= self.cfg.adaptive_bin_hard_fail_min_count)
+            & (bin_fail_rate >= self.cfg.adaptive_bin_hard_fail_threshold)
+            & valid
+        )
+        sampling_probabilities = torch.where(
+            hard_bin_mask, sampling_probabilities * self.cfg.adaptive_bin_hard_fail_attenuation, sampling_probabilities
+        )
+        sampling_probabilities = torch.where(valid, sampling_probabilities, torch.zeros_like(sampling_probabilities))
+        uniform_prob = 1.0 / bin_count_f[:, None]
+        max_p = self.cfg.adaptive_bin_max_uniform_mult * uniform_prob
+        min_p = torch.where(
+            hard_bin_mask,
+            self.cfg.adaptive_bin_hard_min_uniform_mult * uniform_prob,
+            self.cfg.adaptive_bin_min_uniform_mult * uniform_prob,
+        )
+        valid_f = valid.float()
+        for _ in range(20):
+            s = sampling_probabilities.sum(dim=1, keepdim=True)
+            sampling_probabilities = torch.where(s > 0, sampling_probabilities / s.clamp(min=1e-12), valid_f)
+            sampling_probabilities = torch.maximum(torch.minimum(sampling_probabilities, max_p), min_p) * valid_f
+        sampling_probabilities = sampling_probabilities / sampling_probabilities.sum(dim=1, keepdim=True)
+        return sampling_probabilities, bin_fail_rate * valid_f, track_score
+
     def _adaptive_sampling(self, env_ids: torch.Tensor):
         """基于已更新的失败统计，为 env_ids 采样新的时间步（在 _assign_motion 之后调用）。
 
@@ -1059,71 +1284,7 @@ class MotionCommand(CommandTerm):
         bin_count = self.bin_counts[motion_idxs]
         bin_count_f = bin_count.float()
         motion_length = self.motion_lengths[motion_idxs]
-        bin_ids = torch.arange(self.max_bin_count, device=self.device)
-        valid = bin_ids[None, :] < bin_count[:, None]
-
-        bin_failed_count = self.bin_failed_counts[motion_idxs]
-        bin_total_count = self.bin_total_counts[motion_idxs]
-
-        # 按失败率（而非绝对失败数）加权，低样本 bin 按访问次数降权，
-        # 避免偶发失败导致过度聚焦。conv1d 再把失败往更早的 bin 摊。
-        bin_fail_rate = bin_failed_count / bin_total_count.clamp(min=1e-6)
-        reliability = (
-            bin_total_count / max(self.cfg.adaptive_bin_min_count_for_full_weight, 1e-12)
-        ).clamp(0.0, 1.0)
-        effective_failed = bin_fail_rate * reliability
-        # 同一条 clip 里，比本条均值更差的 bin 额外加权。大家都一样差时超出量为 0，退回失败率。
-        if self._tracking_sampling_enabled and self.cfg.bin_tracking_coef > 0.0:
-            bin_error = self.bin_tracking_error[motion_idxs]
-            bin_steps = self.bin_tracking_steps[motion_idxs]
-            reliable = (bin_steps / max(self.cfg.tracking_bin_min_steps, 1e-12)).clamp(0.0, 1.0) * valid
-            baseline = (bin_error * reliable).sum(dim=1, keepdim=True) / reliable.sum(dim=1, keepdim=True).clamp(
-                min=1e-12
-            )
-            excess = (bin_error - baseline).clamp(min=0.0) * reliable
-            track_score = (excess / max(self.cfg.tracking_error_scale, 1e-12)).clamp(0.0, 1.0)
-        else:
-            track_score = torch.zeros_like(effective_failed)
-        raw = (
-            effective_failed
-            + self.cfg.bin_tracking_coef * track_score
-            + self.cfg.adaptive_uniform_ratio / bin_count_f[:, None]
-        )
-        # 等价于对每行有效部分做右侧 replicate pad 后的 conv1d：out[i] = Σ_k w[k]·x[min(i+k, bin_count-1)]
-        last_bin = (bin_count - 1)[:, None]
-        sampling_probabilities = torch.zeros_like(raw)
-        for k in range(self.cfg.adaptive_kernel_size):
-            idx = torch.minimum(bin_ids[None, :] + k, last_bin)
-            sampling_probabilities += self.kernel[k] * raw.gather(1, idx)
-
-        # 对“高失败率且样本充分”的极端 bin 做降权，避免其长期山头采样预算。
-        hard_bin_mask = (
-            (bin_total_count >= self.cfg.adaptive_bin_hard_fail_min_count)
-            & (bin_fail_rate >= self.cfg.adaptive_bin_hard_fail_threshold)
-            & valid
-        )
-        sampling_probabilities = torch.where(
-            hard_bin_mask, sampling_probabilities * self.cfg.adaptive_bin_hard_fail_attenuation, sampling_probabilities
-        )
-        sampling_probabilities = torch.where(valid, sampling_probabilities, torch.zeros_like(sampling_probabilities))
-
-        # 用迭代投影将每个 bin 的概率约束在 [min_mult, max_mult] x uniform_prob 之内。
-        # 直接 clamp -> normalize 会放大剩余 bin（分母变小），导致 top1 超出上限；
-        # 迭代做法：normalize -> clamp -> 重复。固定迭代次数（收敛后再迭代结果不变），免去收敛判断的同步。
-        uniform_prob = 1.0 / bin_count_f[:, None]
-        max_p = self.cfg.adaptive_bin_max_uniform_mult * uniform_prob
-        min_p = torch.where(
-            hard_bin_mask,
-            self.cfg.adaptive_bin_hard_min_uniform_mult * uniform_prob,
-            self.cfg.adaptive_bin_min_uniform_mult * uniform_prob,
-        )
-        valid_f = valid.float()
-        for _ in range(20):
-            s = sampling_probabilities.sum(dim=1, keepdim=True)
-            sampling_probabilities = torch.where(s > 0, sampling_probabilities / s.clamp(min=1e-12), valid_f)
-            sampling_probabilities = torch.maximum(torch.minimum(sampling_probabilities, max_p), min_p) * valid_f
-        sampling_probabilities = sampling_probabilities / sampling_probabilities.sum(dim=1, keepdim=True)
-
+        sampling_probabilities, _, _ = self._bin_sampling_detail(motion_idxs)
         sampled_bins = torch.multinomial(sampling_probabilities, 1).squeeze(1)
         # 取 bin 左端点并向上取整，保证 (t * bin_count) // motion_length == bin，
         # 与 _update_bin_failed_counts 的 bin 换算一致；否则左端点会落进前一个 bin。
@@ -1131,6 +1292,12 @@ class MotionCommand(CommandTerm):
         if self.cfg.adaptive_short_motion_from_start:
             new_steps = torch.where(motion_length < self.max_episode_steps, torch.zeros_like(new_steps), new_steps)
         self.time_steps[env_ids] = new_steps
+        start_bin = torch.minimum(
+            (new_steps * bin_count) // motion_length.clamp(min=1), bin_count - 1
+        ).clamp(min=0)
+        self.bin_start_counts.view(-1).index_add_(
+            0, motion_idxs * self.max_bin_count + start_bin, torch.ones(len(env_ids), device=self.device)
+        )
 
         H = -(sampling_probabilities * (sampling_probabilities + 1e-12).log()).sum(dim=1)
         H_norm = torch.where(bin_count > 1, H / bin_count_f.log().clamp(min=1e-12), torch.zeros_like(H))
@@ -1377,6 +1544,9 @@ class MotionCommandCfg(CommandTermCfg):
 
     # 多少次 _update_metrics 打印一次 motion stats（<=0 表示不打印）
     motion_metrics_log_interval: int = 200
+    # 多少次 _update_metrics 把每条 clip 和每个 bin 的采样统计写成一份 CSV（<=0 表示不写）。
+    # 1000 步大约每 2 分钟一份、每份约 6MB；20000 步大约每 40 分钟一份。
+    sampling_stats_csv_interval: int = 20000
 
     # Play / 推理：每条 motion 从第 0 帧开始，不做 adaptive bin 时间采样
     play_mode: bool = False
