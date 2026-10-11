@@ -6,8 +6,9 @@ the USD. Matches the historical PhysX ``UrdfFileCfg`` path:
 
   - floating base
   - joint drive stiffness/damping = 0 (Isaac Lab actuators own PD)
-  - collision cylinders replaced with capsules
+  - collision cylinders kept as cylinders (no capsule conversion)
   - collisions un-instanced so Lab can author properties
+  - A3U enables articulation self-collision for training
 
 Usage::
 
@@ -59,8 +60,8 @@ def _parse_robot(value: str) -> str:
 
 
 def _postprocess_stage(stage) -> int:
-    """Zero joint drives, uninstance collisions, replace cylinders with capsules."""
-    from pxr import Usd, UsdGeom, UsdPhysics
+    """Zero joint drives and uninstance collisions. Keep cylinder collision geoms."""
+    from pxr import Usd, UsdPhysics
 
     # Disabling an outer instance reveals nested instances; repeat until all are expanded.
     while True:
@@ -90,24 +91,11 @@ def _postprocess_stage(stage) -> int:
             if damp_attr is not None and damp_attr.Get() not in (None, 0.0):
                 damp_attr.Set(0.0)
 
-    n_capsules = 0
-    for prim in list(stage.Traverse()):
-        if prim.GetTypeName() != "Cylinder":
-            continue
-        cyl = UsdGeom.Cylinder(prim)
-        radius = cyl.GetRadiusAttr().Get()
-        height = cyl.GetHeightAttr().Get()
-        axis = cyl.GetAxisAttr().Get()
-        prim.SetTypeName("Capsule")
-        cap = UsdGeom.Capsule(prim)
-        if radius is not None:
-            cap.CreateRadiusAttr(radius)
-        if height is not None:
-            cap.CreateHeightAttr(height)
-        if axis is not None:
-            cap.CreateAxisAttr(axis)
-        n_capsules += 1
-    return n_capsules
+    n_cylinders = sum(1 for prim in stage.Traverse() if prim.GetTypeName() == "Cylinder")
+    n_capsules = sum(1 for prim in stage.Traverse() if prim.GetTypeName() == "Capsule")
+    if n_capsules:
+        raise ValueError(f"USD still contains {n_capsules} capsule prims; keep URDF cylinders")
+    return n_cylinders
 
 
 def convert_one(urdf: Path, out_usd: Path) -> None:
@@ -118,10 +106,11 @@ def convert_one(urdf: Path, out_usd: Path) -> None:
     if not urdf.is_file():
         raise FileNotFoundError(urdf)
     out_usd.parent.mkdir(parents=True, exist_ok=True)
+    is_a3u = urdf == ROBOTS["a3u"]["urdf"]
 
     with tempfile.TemporaryDirectory(prefix="urdf2usd_") as scratch:
         source_urdf = urdf
-        if urdf == ROBOTS["a3u"]["urdf"]:
+        if is_a3u:
             tree = ET.parse(urdf)
             active = []
             for joint in tree.getroot().findall("joint"):
@@ -148,7 +137,8 @@ def convert_one(urdf: Path, out_usd: Path) -> None:
             force_usd_conversion=True,
             fix_base=False,
             merge_fixed_joints=True,
-            self_collision=False,
+            # A3U training needs self-collision; other robots keep the importer default off.
+            self_collision=is_a3u,
             make_instanceable=False,
             joint_drive=UrdfConverterCfg.JointDriveCfg(
                 drive_type="force",
@@ -161,13 +151,17 @@ def convert_one(urdf: Path, out_usd: Path) -> None:
         if not src.is_file():
             raise FileNotFoundError(f"URDF converter did not write {src}")
         stage = Usd.Stage.Open(str(src))
-        n_capsules = _postprocess_stage(stage)
+        n_cylinders = _postprocess_stage(stage)
         stage.Flatten().Export(str(out_usd))
 
     size = out_usd.stat().st_size
     print(f"[OK] Wrote USD: {out_usd}", flush=True)
     print(f"[OK] Exists: {out_usd.is_file()} size={size}", flush=True)
-    print(f"[OK] Replaced {n_capsules} collision cylinders with capsules; drives force/0", flush=True)
+    print(
+        f"[OK] Kept {n_cylinders} collision cylinders; drives force/0"
+        f"{'; self-collision enabled' if is_a3u else ''}",
+        flush=True,
+    )
 
 
 def main() -> None:

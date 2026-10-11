@@ -51,3 +51,4 @@ class A3UFlatEnvCfg(TrackingEnvCfg):
             origin_type="asset", origin_track_path="robot",
             eye=(2.5, 2.5, 1.3), lookat=(0.0, 0.0, -0.2),
         )
+        self.commands.motion.debug_vis = True

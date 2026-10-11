@@ -14,7 +14,14 @@ for p in joints:
     assert drive.GetStiffnessAttr().Get() == 0.0, p.GetPath()
     assert drive.GetDampingAttr().Get() == 0.0, p.GetPath()
 assert not any(p.IsInstanceable() for p in stage.Traverse())
+assert not any(p.GetTypeName() == 'Capsule' for p in stage.Traverse()), 'Keep URDF cylinders; no capsules'
+self_cols = [
+    p.GetAttribute('newton:selfCollisionEnabled').Get()
+    for p in stage.Traverse()
+    if p.GetAttribute('newton:selfCollisionEnabled').HasAuthoredValue()
+]
+assert self_cols and all(self_cols), 'A3U training USD must enable self-collision'
 layers, assets, unresolved = UsdUtils.ComputeAllDependencies(Sdf.AssetPath(str(path)))
 assert not unresolved, unresolved
 assert len(layers) == 1 and not assets, 'Training USD must be self-contained'
-print(f'[ASSET] OK: 29 active joints, zero drives, no instances, no external dependencies: {path}')
+print(f'[ASSET] OK: 29 active joints, zero drives, cylinders only, self-collision on: {path}')

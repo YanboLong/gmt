@@ -1,6 +1,8 @@
 """A3U 29-DOF training articulation. Kp/Kd match sonic_for_a3 a3_024."""
 from copy import deepcopy
 from isaaclab.actuators import IdealPDActuatorCfg
+from isaaclab_newton.sim.schemas import NewtonArticulationCfg
+from isaaclab_physx.sim.schemas import PhysxArticulationCfg
 from whole_body_tracking.assets import ASSET_DIR
 from whole_body_tracking.robots.mirax2_1 import MIRAX2_1_CYLINDER_CFG
 
@@ -39,6 +41,15 @@ JOINT_LIMITS = {
 
 A3U_CFG = deepcopy(MIRAX2_1_CYLINDER_CFG)
 A3U_CFG.spawn.usd_path = f"{ASSET_DIR}/a3_ultra_description/usd/a3u_29dof.usd"
+# Training must detect non-adjacent self-hits. Keep URDF cylinders; do not convert to capsules.
+A3U_CFG.spawn.articulation_props = [
+    PhysxArticulationCfg(
+        enabled_self_collisions=True,
+        solver_position_iteration_count=8,
+        solver_velocity_iteration_count=4,
+    ),
+    NewtonArticulationCfg(self_collision_enabled=True),
+]
 # Explicit ordering is shared across Newton and PhysX; native PhysX traversal differs.
 JOINT_ORDER = [
     "left_hip_pitch_joint",
