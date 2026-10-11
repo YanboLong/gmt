@@ -66,10 +66,12 @@ class TerminationCountersTest(unittest.TestCase):
 
     def test_motion_command_resample_resets_streak_before_writing_robot(self):
         from whole_body_tracking.tasks.tracking.mdp.commands import MotionCommand
+        from whole_body_tracking.utils.proprioception_history import push_proprioception_history
 
         env = make_env()
         for _ in range(25):
             self.step(env)
+        push_proprioception_history(env, "policy", torch.ones(2, 1), 3)
         writes = []
 
         def write_root(state, *, env_ids):
@@ -98,6 +100,8 @@ class TerminationCountersTest(unittest.TestCase):
         MotionCommand._resample_normal_command(command, torch.tensor([0]))
         self.assertEqual(writes, [[0]])
         self.assertEqual(self.step(env).tolist(), [False, True])
+        history = push_proprioception_history(env, "policy", torch.full((2, 1), 5.0), 3)
+        self.assertEqual(history[:, :, 0].tolist(), [[5.0, 5.0, 5.0], [1.0, 1.0, 5.0]])
 
     def test_duration_rounds_up_to_a_complete_control_step(self):
         env = make_env(dt=0.03)

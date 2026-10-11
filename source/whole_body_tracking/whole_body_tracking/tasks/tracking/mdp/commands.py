@@ -428,6 +428,73 @@ class MotionCommand(CommandTerm):
         """
         self._global_sim_step = step
 
+    def _sampling_tensor_names(self) -> tuple[str, ...]:
+        names = (
+            "motion_avg_survival_time", "motion_assigned_counts", "motion_fail_counts",
+            "motion_sample_counts", "bin_failed_counts", "bin_total_counts",
+            "_current_bin_failed", "_current_bin_total", "adaptive_weights",
+        )
+        if self._tracking_sampling_enabled:
+            names += (
+                "motion_avg_tracking_error", "motion_tracking_steps",
+                "bin_tracking_error", "bin_tracking_steps",
+            )
+        return names
+
+    def _sampling_signature(self) -> dict:
+        # Statistics are indexed by file and bin. Never apply them to another
+        # ordering or time discretization merely because tensor shapes match.
+        return {
+            "motion_files": [str(Path(p).resolve()) for p in self.motion_files],
+            "motion_lengths": self.motion_lengths.cpu().tolist(),
+            "bin_counts": self.bin_counts.cpu().tolist(),
+            "motion_sample_weights": self.motion_sample_weights.cpu().tolist(),
+            "sim_dt": self.sim_dt,
+            "max_episode_steps": self.max_episode_steps,
+            "tracking_enabled": self._tracking_sampling_enabled,
+        }
+
+    def sampling_state_dict(self) -> dict:
+        """Save aggregate sampling statistics; live episodes/physics are not resumed."""
+        return {
+            "version": 1,
+            "signature": self._sampling_signature(),
+            "global_sim_step": self._global_sim_step,
+            "motion_metrics_step": self._motion_metrics_step,
+            "tensors": {
+                name: getattr(self, name).detach().cpu().clone()
+                for name in self._sampling_tensor_names()
+            },
+        }
+
+    def load_sampling_state_dict(self, state: dict) -> None:
+        """Validate the whole snapshot before changing any sampling statistics."""
+        if state.get("version") != 1 or state.get("signature") != self._sampling_signature():
+            raise ValueError("Motion sampling state has an incompatible dataset or configuration")
+        tensors = state.get("tensors", {})
+        prepared = {}
+        for name in self._sampling_tensor_names():
+            value = tensors.get(name)
+            target = getattr(self, name)
+            if (not isinstance(value, torch.Tensor) or value.shape != target.shape
+                    or not torch.isfinite(value).all() or (value < 0).any()):
+                raise ValueError(f"Invalid motion sampling tensor: {name}")
+            prepared[name] = value.to(device=target.device, dtype=target.dtype)
+        counters = [state.get("global_sim_step"), state.get("motion_metrics_step")]
+        if any(not isinstance(value, int) or value < 0 for value in counters):
+            raise ValueError("Invalid motion sampling step counters")
+        for name, value in prepared.items():
+            getattr(self, name).copy_(value)
+        self._global_sim_step, self._motion_metrics_step = counters
+
+    def resample_after_checkpoint_load(self) -> None:
+        """Start fresh references using restored statistics, without counting a failure."""
+        if self._tracking_sampling_enabled:
+            self._env_bin_error_sum.zero_()
+            self._env_bin_steps.zero_()
+        self._last_jitter_global_step.fill_(self._global_sim_step)
+        self._reset_motion_reference(self._all_env_ids)
+
     @property
     def command(self) -> torch.Tensor:  # TODO Consider again if this is the best observation
         return torch.cat([self.body_lin_vel_w[:, self.motion_anchor_body_index], self.body_ang_vel_w[:, self.motion_anchor_body_index], self.joint_pos, self.joint_vel], dim=1)
@@ -1150,6 +1217,9 @@ class MotionCommand(CommandTerm):
             return
         # 先用终止前的 motion/time_steps 更新失败统计
         self._update_bin_failed_counts(env_ids)
+        self._reset_motion_reference(env_ids)
+
+    def _reset_motion_reference(self, env_ids):
         # 重新分配 motion（会重置 time_steps 为 0）
         self._assign_motion(env_ids)
         # 基于更新后的失败统计采样新时间步
@@ -1167,8 +1237,10 @@ class MotionCommand(CommandTerm):
         # A new reference starts a new violation streak, including clip-end resampling
         # which teleports the robot without resetting episode_length_buf.
         from whole_body_tracking.utils.termination_counters import reset_termination_counters
+        from whole_body_tracking.utils.proprioception_history import reset_proprioception_history
 
         reset_termination_counters(self._env, env_ids)
+        reset_proprioception_history(self._env, env_ids)
         # 刷新指定环境的缓存，确保使用新采样的运动数据（reset 路径依赖此刷新）
         self._refresh_motion_cache(env_ids)
         root_pos = self.body_pos_w[:, 0].clone()

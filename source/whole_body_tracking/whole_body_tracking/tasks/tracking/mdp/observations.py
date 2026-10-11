@@ -33,9 +33,9 @@ if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedEnv
 
 
-# 本体历史，key=(id(env), history_key)。policy（带噪）与 critic（无噪）必须各用一份，
-# 否则同一步会被 append 两次，历史变成带噪/无噪交替、只覆盖一半时长。
-_proprioception_buffers: dict[tuple[int, str], torch.Tensor] = {}
+from whole_body_tracking.utils.proprioception_history import (
+    push_proprioception_history as _push_history,
+)
 
 _WAIST_PARALLEL_JOINT_NAMES = ("waist_roll_joint", "torso_pitch_joint")
 # key=id(env) -> {joint_ids, x_prev, y_prev}
@@ -94,24 +94,6 @@ def _add_waist_parallel_joint_vel_hf_noise(
     out[:, st["joint_ids"]] += y
     return out
 
-
-def _push_history(env: ManagerBasedEnv, history_key: str, frame: torch.Tensor, history_length: int) -> torch.Tensor:
-    """把当前帧压入历史并返回 (num_envs, history_length, feature_dim)，最新帧在最后。
-
-    刚 reset（``episode_length_buf == 0``）或首次调用的 env 用当前帧填满整段历史，
-    与 ``CircularBuffer`` 首帧回填一致；全程只用掩码，不触发 GPU 同步。
-    """
-    key = (id(env), history_key)
-    filled = frame.unsqueeze(1).expand(-1, history_length, -1)
-    history = _proprioception_buffers.get(key)
-    if history is None or history.shape != filled.shape:
-        history = filled.clone()
-    else:
-        shifted = torch.cat([history[:, 1:], frame.unsqueeze(1)], dim=1)
-        reset = (env.episode_length_buf == 0).view(-1, 1, 1)
-        history = torch.where(reset, filled, shifted)
-    _proprioception_buffers[key] = history
-    return history
 
 
 def robot_anchor_ori_w(env: ManagerBasedEnv, command_name: str) -> torch.Tensor:

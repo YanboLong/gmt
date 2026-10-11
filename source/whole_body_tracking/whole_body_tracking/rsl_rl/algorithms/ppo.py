@@ -622,9 +622,12 @@ class PPO:
                 actions_batch = torch.nan_to_num(actions_batch, nan=0.0, posinf=50.0, neginf=-50.0).clamp(
                     -50.0, 50.0
                 )
+                # Finite log densities may legitimately exceed +/-50 (e.g. small
+                # noise in 29 dimensions). Clipping only the old density corrupts
+                # the importance ratio even before the first optimizer step.
                 old_actions_log_prob_batch = torch.nan_to_num(
                     old_actions_log_prob_batch, nan=0.0, posinf=50.0, neginf=-50.0
-                ).clamp(-50.0, 50.0)
+                )
 
             # check if we should normalize advantages per mini batch
             if self.normalize_advantage_per_mini_batch:

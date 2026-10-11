@@ -124,7 +124,9 @@ class NonfiniteRolloutRecoveryTest(unittest.TestCase):
         self.assertEqual(runner.alg.transition_clears, 1)
         self.assertEqual(runner.alg.returns, 1)
         self.assertEqual(runner.alg.updates, 1)
-        self.assertEqual(int(runner.obs_normalizer.calls), 2)
+        # Initial observation + reset observation + two accepted rollout steps.
+        # Statistics from the rejected rollout itself must still be rolled back.
+        self.assertEqual(int(runner.obs_normalizer.calls), 4)
         self.assertEqual(runner.current_learning_iteration, 0)
 
     def test_repeated_failure_stops(self):
@@ -133,6 +135,48 @@ class NonfiniteRolloutRecoveryTest(unittest.TestCase):
         with self.assertRaisesRegex(FloatingPointError, "2 consecutive discarded rollouts"):
             runner.learn(1)
         self.assertEqual(runner.alg.updates, 0)
+
+    def test_start_and_recovery_use_restored_normalization(self):
+        from whole_body_tracking.rsl_rl.modules.normalizer import EmpiricalNormalization
+
+        runner = _runner(_Environment())
+        # Frozen nontrivial statistics emulate a restored checkpoint. Both policy
+        # and critic should see normalized zero observations on every action.
+        for attr in ("obs_normalizer", "privileged_obs_normalizer"):
+            normalizer = EmpiricalNormalization(1, eps=0.0, until=1)
+            normalizer._mean.fill_(6.0)
+            normalizer._std.fill_(2.0)
+            normalizer.count.fill_(1)
+            setattr(runner, attr, normalizer)
+        seen = []
+        act = runner.alg.act
+
+        def record(obs, critic, command):
+            seen.append((obs.item(), critic.item()))
+            return act(obs, critic, command)
+
+        runner.alg.act = record
+        runner.learn(1)
+        self.assertEqual(seen, [(-3.0, -3.0)] * 4)
+
+    def test_no_privileged_observation_reuses_normalized_policy_input(self):
+        class Shift(torch.nn.Module):
+            def forward(self, value):
+                return value + 3.0
+
+        runner = _runner(_Environment())
+        runner.privileged_obs_type = None
+        runner.obs_normalizer = Shift()
+        seen = []
+        act = runner.alg.act
+
+        def record(obs, critic, command):
+            seen.append((obs.item(), critic.item()))
+            return act(obs, critic, command)
+
+        runner.alg.act = record
+        runner.learn(1)
+        self.assertEqual(seen, [(3.0, 3.0)] * 4)
 
 
 if __name__ == "__main__":

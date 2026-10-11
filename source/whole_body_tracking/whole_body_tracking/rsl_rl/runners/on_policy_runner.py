@@ -339,12 +339,17 @@ class OnPolicyRunner:
         if self.clean_command_obs_type is not None:
             clean_cmd = extras["observations"][self.clean_command_obs_type].to(self.device)
         self._check_finite(initial_observations=obs, initial_critic=privileged_obs, initial_command=clean_cmd)
+        self.train_mode()
+        with torch.no_grad():
+            obs = self.obs_normalizer(obs)
+            privileged_obs = (
+                self.privileged_obs_normalizer(privileged_obs) if self.privileged_obs_type is not None else obs
+            )
         obs = torch.nan_to_num(obs, nan=0.0, posinf=50.0, neginf=-50.0).clamp(-50.0, 50.0)
         privileged_obs = torch.nan_to_num(
             privileged_obs, nan=0.0, posinf=50.0, neginf=-50.0
         ).clamp(-50.0, 50.0)
         self._maybe_log_clean_command_diff(obs, clean_cmd, "learn_start")
-        self.train_mode()  # switch to train mode (for dropout for example)
 
         # Book keeping
         ep_infos = []
@@ -509,8 +514,12 @@ class OnPolicyRunner:
                 if self.clean_command_obs_type is not None:
                     clean_cmd = reset_extras["observations"][self.clean_command_obs_type].to(self.device)
                 self._check_finite(reset_observations=obs, reset_critic=privileged_obs, reset_command=clean_cmd)
-                obs = obs.clamp(-50.0, 50.0)
-                privileged_obs = privileged_obs.clamp(-50.0, 50.0)
+                with torch.no_grad():
+                    obs = self.obs_normalizer(obs).clamp(-50.0, 50.0)
+                    privileged_obs = (
+                        self.privileged_obs_normalizer(privileged_obs).clamp(-50.0, 50.0)
+                        if self.privileged_obs_type is not None else obs
+                    )
                 self.alg.policy.reset(torch.ones(self.env.num_envs, dtype=torch.bool, device=self.device))
                 ep_infos.clear()
                 cur_reward_sum.zero_()
@@ -684,6 +693,16 @@ class OnPolicyRunner:
         )
         print(log_string)
 
+    def _motion_command(self):
+        env = getattr(self.env, "unwrapped", self.env)
+        manager = getattr(env, "command_manager", None)
+        if manager is None:
+            return None
+        try:
+            return manager.get_term("motion")
+        except (KeyError, ValueError):
+            return None
+
     def save(self, path: str, infos=None):
         # -- Save model
         saved_dict = {
@@ -693,6 +712,12 @@ class OnPolicyRunner:
             "iter": self.current_learning_iteration,
             "infos": infos,
         }
+        command = self._motion_command()
+        if command is not None and hasattr(command, "sampling_state_dict"):
+            saved_dict["motion_sampling_state"] = command.sampling_state_dict()
+        env = getattr(self.env, "unwrapped", self.env)
+        if hasattr(env, "common_step_counter"):
+            saved_dict["env_common_step_counter"] = int(env.common_step_counter)
         # -- Save RND model if used
         if self.alg.rnd:
             saved_dict["rnd_state_dict"] = self.alg.rnd.state_dict()
@@ -756,7 +781,9 @@ class OnPolicyRunner:
         # -- load current learning iteration
         if resumed_training:
             self.current_learning_iteration = loaded_dict["iter"]
-            resume_step = int(self.current_learning_iteration * self.num_steps_per_env)
+            resume_step = int(loaded_dict.get(
+                "env_common_step_counter", self.current_learning_iteration * self.num_steps_per_env
+            ))
             # 同步 env.common_step_counter，确保 Curriculum/Event 的 step 计数在 resume 后连续
             try:
                 env = getattr(self.env, "unwrapped", self.env)
@@ -784,6 +811,21 @@ class OnPolicyRunner:
             except (AttributeError, KeyError) as e:
                 if not self.disable_logs:
                     print(f"[Resume] skip set_global_sim_step: {e}")
+            command = self._motion_command()
+            if command is not None and hasattr(command, "load_sampling_state_dict"):
+                sampling_state = loaded_dict.get("motion_sampling_state")
+                if sampling_state is None:
+                    if not self.disable_logs:
+                        print("[Resume] Legacy checkpoint has no motion sampling statistics; starting fresh statistics.")
+                else:
+                    try:
+                        command.load_sampling_state_dict(sampling_state)
+                    except ValueError as error:
+                        print(f"[Resume] Motion sampling statistics not restored: {error}")
+                    else:
+                        command.resample_after_checkpoint_load()
+                        if not self.disable_logs:
+                            print("[Resume] Restored motion sampling statistics and resampled fresh references.")
         if hasattr(self.alg, "reset_value_loss_guard"):
             self.alg.reset_value_loss_guard()
             print("[Resume] value_loss guard EMA reset.")
