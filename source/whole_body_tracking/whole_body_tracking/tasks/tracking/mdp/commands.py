@@ -606,6 +606,7 @@ class MotionCommand(CommandTerm):
             self._cached_body_quat_w.copy_(self.motion_tensors["body_quat_w"][idx])
             self._cached_body_lin_vel_w.copy_(self.motion_tensors["body_lin_vel_w"][idx])
             self._cached_body_ang_vel_w.copy_(self.motion_tensors["body_ang_vel_w"][idx])
+            self._lift_cached_bodies_above_ground()
             return
 
         if env_ids.numel() == 0:
@@ -619,6 +620,7 @@ class MotionCommand(CommandTerm):
         self._cached_body_quat_w[env_ids] = self.motion_tensors["body_quat_w"][idx[env_ids]]
         self._cached_body_lin_vel_w[env_ids] = self.motion_tensors["body_lin_vel_w"][idx[env_ids]]
         self._cached_body_ang_vel_w[env_ids] = self.motion_tensors["body_ang_vel_w"][idx[env_ids]]
+        self._lift_cached_bodies_above_ground(env_ids)
 
     def _motion_sampling_progress(self) -> float:
         """返回运动级别采样权重的 ramp 进度 [0, 1]。
@@ -1326,6 +1328,37 @@ class MotionCommand(CommandTerm):
         self._episode_start_frames[env_ids] = self.start_time_steps[env_ids]
         self._resample_normal_command(env_ids)
 
+    def _lift_cached_bodies_above_ground(self, env_ids: torch.Tensor | None = None) -> None:
+        """把缓存的参考刚体抬到地面以上，避免策略去跟踪插地的姿态。"""
+        clearance = float(self.cfg.spawn_ground_clearance)
+        if clearance <= 0.0:
+            return
+        if env_ids is None:
+            min_z = self._cached_body_pos_w[..., 2].amin(dim=-1)
+            dz = (self._env_origins[:, 2] + clearance - min_z).clamp(min=0.0)
+            self._cached_body_pos_w[..., 2] += dz[:, None]
+            return
+        min_z = self._cached_body_pos_w[env_ids, :, 2].amin(dim=-1)
+        dz = (self._env_origins[env_ids, 2] + clearance - min_z).clamp(min=0.0)
+        self._cached_body_pos_w[env_ids, :, 2] += dz[:, None]
+
+    def _pose_ground_lift(self, env_ids: torch.Tensor, root_pos: torch.Tensor, root_ori: torch.Tensor) -> torch.Tensor:
+        """根姿态扰动后，返回让最低刚体回到离地间隙所需的 z 抬升。"""
+        clearance = float(self.cfg.spawn_ground_clearance)
+        if clearance <= 0.0 or env_ids.numel() == 0:
+            return torch.zeros(env_ids.shape[0], device=self.device)
+        motion_pos = self.body_pos_w[env_ids]
+        n_bodies = motion_pos.shape[1]
+        offset = quat_apply(
+            quat_inv(self.body_quat_w[env_ids, 0])[:, None, :].expand(-1, n_bodies, -1),
+            motion_pos - motion_pos[:, 0:1, :],
+        )
+        pred = root_pos[env_ids, None, :] + quat_apply(
+            root_ori[env_ids, None, :].expand(-1, n_bodies, -1), offset
+        )
+        min_z = pred[..., 2].amin(dim=-1)
+        return (self._env_origins[env_ids, 2] + clearance - min_z).clamp(min=0.0)
+
     def _resample_normal_command(self, env_ids: torch.Tensor):
 
         """Resample command with motion randomization for normal environments."""
@@ -1356,6 +1389,10 @@ class MotionCommand(CommandTerm):
         joint_pos[env_ids] = torch.clip(
             joint_pos[env_ids], soft_joint_pos_limits[:, :, 0], soft_joint_pos_limits[:, :, 1]
         )
+        # 姿态噪声会把脚或手再压进地面。按扰动后的刚体位置补一次抬升，并同步参考轨迹。
+        dz = self._pose_ground_lift(env_ids, root_pos, root_ori)
+        root_pos[env_ids, 2] += dz
+        self._cached_body_pos_w[env_ids, :, 2] += dz[:, None]
         self.robot.write_joint_state_to_sim(joint_pos[env_ids], joint_vel[env_ids], env_ids=env_ids)
         self.robot.write_root_state_to_sim(
             torch.cat([root_pos[env_ids], root_ori[env_ids], root_lin_vel[env_ids], root_ang_vel[env_ids]], dim=-1),
@@ -1478,6 +1515,9 @@ class MotionCommandCfg(CommandTermCfg):
 
     pose_range: dict[str, tuple[float, float]] = {}
     velocity_range: dict[str, tuple[float, float]] = {}
+    # 跟踪刚体连杆原点离地的最低高度（米）。动作帧和复位姿态噪声都不得低于它，
+    # 用来挡住脚底碰撞体插地后被接触力弹飞。0 表示关闭。
+    spawn_ground_clearance: float = 0.05
 
     joint_position_range: tuple[float, float] = (-0.52, 0.52)
 

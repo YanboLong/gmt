@@ -43,7 +43,9 @@ class TrackingPhysicsCfg(PresetCfg):
         collision_cfg=NewtonCollisionPipelineCfg(max_triangle_pairs=2_500_000),
         num_substeps=2,
         debug_mode=False,
-        default_shape_cfg=NewtonShapeCfg(margin=0.0, ke=160000.0, kd=1100.0),
+        # ke=1.6e5 时几厘米的插入就会在一个物理步里变成向上的大速度。
+        # 4e4 仍能托住体重，残余重叠不会把刚体弹到天上。
+        default_shape_cfg=NewtonShapeCfg(margin=0.0, ke=40000.0, kd=1100.0),
     )
     newton_kamino = NewtonCfg(solver_cfg=KaminoPADMMSolverCfg(max_contacts_per_world=64))
     default = newton_mjwarp
