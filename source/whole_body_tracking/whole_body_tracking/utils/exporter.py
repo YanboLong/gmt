@@ -32,13 +32,35 @@ def list_to_csv_str(arr, *, decimals: int = 3, delimiter: str = ",") -> str:
     )
 
 
+def _effective_joint_pd(robot) -> tuple[list[float], list[float]]:
+    """每个关节实际使用的 KP/KD。
+
+    ``default_joint_stiffness`` 只保留写进求解器的增益。隐式 PD 会写进去，显式 PD
+    （IdealPD、脚踝和腰的 SmoothIdealPD）在执行器里自己算力矩，求解器增益被置 0。
+    所以只读 data 会把显式关节导出成 0。执行器上的 ``stiffness`` / ``damping`` 才是配置值。
+    """
+    kp = robot.data.default_joint_stiffness.torch.clone()
+    kd = robot.data.default_joint_damping.torch.clone()
+    for actuator in getattr(robot, "actuators", {}).values():
+        stiffness = getattr(actuator, "stiffness", None)
+        damping = getattr(actuator, "damping", None)
+        indices = getattr(actuator, "joint_indices", None)
+        if stiffness is None or damping is None or indices is None or not torch.is_tensor(stiffness):
+            continue
+        kp[:, indices] = stiffness.to(device=kp.device, dtype=kp.dtype)
+        kd[:, indices] = damping.to(device=kd.device, dtype=kd.dtype)
+    return kp[0].detach().cpu().tolist(), kd[0].detach().cpu().tolist()
+
+
 def attach_onnx_metadata(env: ManagerBasedRLEnv, run_path: str, path: str, filename="policy.onnx") -> None:
     onnx_path = os.path.join(path, filename)
+    robot = env.scene["robot"]
+    joint_stiffness, joint_damping = _effective_joint_pd(robot)
     metadata = {
         "run_path": run_path,
-        "joint_names": env.scene["robot"].data.joint_names,
-        "joint_stiffness": env.scene["robot"].data.default_joint_stiffness.torch[0].cpu().tolist(),
-        "joint_damping": env.scene["robot"].data.default_joint_damping.torch[0].cpu().tolist(),
+        "joint_names": robot.data.joint_names,
+        "joint_stiffness": joint_stiffness,
+        "joint_damping": joint_damping,
         "default_joint_pos": env.scene["robot"].data.default_joint_pos_nominal.cpu().tolist(),
         "command_names": env.command_manager.active_terms,
         "observation_names": env.observation_manager.active_terms["policy"],
