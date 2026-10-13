@@ -1,11 +1,10 @@
 """Curriculum terms that adapt reward ``std`` (Gaussian bandwidth) online.
 
-核心思路：reward 形如 ``exp(-err / std**2)``，std 是容忍带宽。训练中若不收紧 std，
-policy 一旦进入 "err ~ std" 的区域就几乎拿满分，失去继续降低误差的梯度。
+奖励形如 ``exp(-err² / std²)``。对误差的梯度在 ``err ≈ std / sqrt(2)`` 附近最大：
+误差远大于 std 时奖励和梯度都接近 0，远小于 std 时奖励接近满分、梯度也消失。
 
-`adaptive_std_from_tracking_error` 通过在线维护近期误差的 EMA（指数移动平均），把
-std 逐步收紧到 ``k * EMA(err)``，并在 ``[std_min, std_max]`` 内 clamp。由于 std 只
-和 EMA 同量纲，这里统一把二范数误差（未平方）作为 EMA 的观测量。
+`adaptive_std_from_tracking_error` 用近期 RMS 误差的 EMA 把 std 调到 ``k * EMA``，
+使典型误差落在梯度较陡的一段。默认只收紧不放宽。
 """
 
 from __future__ import annotations
@@ -26,18 +25,61 @@ if TYPE_CHECKING:
 
 _ERROR_TYPES = ("anchor_pos", "anchor_ori", "body_pos", "body_ori",
                 "body_pos_global", "body_ori_global",
-                "body_lin_vel", "body_ang_vel")
+                "body_lin_vel", "body_ang_vel", "vr_5point")
+
+
+def _rms(sq: torch.Tensor) -> torch.Tensor:
+    """``exp(-sq / std²)`` 里的 sq 对应的均方根，和 std 同一量纲。"""
+    return torch.sqrt(sq.clamp(min=0.0))
 
 
 def _compute_tracking_error(
-    command: MotionCommand, error_type: str, body_names: list[str] | None
+    command: MotionCommand,
+    error_type: str,
+    body_names: list[str] | None,
+    body_offsets: list[list[float]] | None = None,
 ) -> torch.Tensor:
-    """返回每个环境的标量误差（已取 sqrt / 角度量纲），用来驱动 EMA。shape=(num_envs,)。"""
+    """每个环境的 RMS 误差，与对应 ``exp(-err² / std²)`` 奖励里的 err 一致。shape=(num_envs,)。"""
     if error_type == "anchor_pos":
         return torch.norm(command.anchor_pos_w - command.robot_anchor_pos_w, dim=-1)
 
     if error_type == "anchor_ori":
         return quat_error_magnitude(command.anchor_quat_w, command.robot_anchor_quat_w)
+
+    if error_type == "vr_5point":
+        if not body_names or body_offsets is None:
+            raise ValueError("error_type='vr_5point' requires body_names and body_offsets.")
+        from isaaclab.utils.math import quat_apply, quat_inv
+
+        from whole_body_tracking.tasks.tracking.mdp.rewards import (
+            _body_pos_w_with_offsets,
+            _motion_body_row_indices,
+        )
+
+        row_i = _motion_body_row_indices(command, body_names)
+        offsets = torch.tensor(body_offsets, dtype=torch.float32, device=command.device)
+        ref_pos_w = _body_pos_w_with_offsets(command.body_pos_w[:, row_i], command.body_quat_w[:, row_i], offsets)
+        robot_idx = torch.tensor(
+            [command.robot.body_names.index(n) for n in body_names],
+            dtype=torch.long,
+            device=command.device,
+        )
+        robot_pos_w = _body_pos_w_with_offsets(
+            command.robot.data.body_pos_w.torch[:, robot_idx],
+            command.robot.data.body_quat_w.torch[:, robot_idx],
+            offsets,
+        )
+        num_pts = len(body_names)
+        ref_local = quat_apply(
+            quat_inv(command.anchor_quat_w[:, None, :].expand(-1, num_pts, -1)),
+            ref_pos_w - command.anchor_pos_w[:, None, :],
+        )
+        robot_local = quat_apply(
+            quat_inv(command.robot_anchor_quat_w[:, None, :].expand(-1, num_pts, -1)),
+            robot_pos_w - command.robot_anchor_pos_w[:, None, :],
+        )
+        sq = torch.sum(torch.square(robot_local - ref_local), dim=-1).mean(-1)
+        return _rms(sq)
 
     if error_type in ("body_pos", "body_ori", "body_pos_global", "body_ori_global",
                       "body_lin_vel", "body_ang_vel"):
@@ -45,30 +87,32 @@ def _compute_tracking_error(
                if body_names is None or n in body_names]
         if error_type == "body_pos":
             d = command.body_pos_relative_w[:, idx] - command.robot_body_pos_w[:, idx]
-            return torch.norm(d, dim=-1).mean(-1)
+            return _rms(torch.sum(torch.square(d), dim=-1).mean(-1))
         if error_type == "body_pos_global":
             d = command.body_pos_w[:, idx] - command.robot_body_pos_w[:, idx]
-            return torch.norm(d, dim=-1).mean(-1)
+            return _rms(torch.sum(torch.square(d), dim=-1).mean(-1))
         if error_type == "body_ori":
-            return quat_error_magnitude(
+            ang = quat_error_magnitude(
                 command.body_quat_relative_w[:, idx], command.robot_body_quat_w[:, idx]
-            ).mean(-1)
+            )
+            return _rms(torch.square(ang).mean(-1))
         if error_type == "body_ori_global":
-            return quat_error_magnitude(
+            ang = quat_error_magnitude(
                 command.body_quat_w[:, idx], command.robot_body_quat_w[:, idx]
-            ).mean(-1)
+            )
+            return _rms(torch.square(ang).mean(-1))
         if error_type == "body_lin_vel":
             d = command.body_lin_vel_w[:, idx] - command.robot_body_lin_vel_w[:, idx]
-            return torch.norm(d, dim=-1).mean(-1)
+            return _rms(torch.sum(torch.square(d), dim=-1).mean(-1))
         if error_type == "body_ang_vel":
             d = command.body_ang_vel_w[:, idx] - command.robot_body_ang_vel_w[:, idx]
-            return torch.norm(d, dim=-1).mean(-1)
+            return _rms(torch.sum(torch.square(d), dim=-1).mean(-1))
 
     raise ValueError(f"Unknown error_type={error_type}. Expected one of {_ERROR_TYPES}.")
 
 
-# 跨调用持久化的 EMA 状态：{term_name -> {"ema": float, "std": float}}。
-_STATE: dict[str, dict[str, float]] = {}
+# 跨调用持久化的 EMA。ema 留在 GPU 上，只在真正改 std 时取回一次标量。
+_STATE: dict[str, dict] = {}
 _PUSH_VELOCITY_STATE: dict[tuple[int, str], dict[str, tuple[float, float]]] = {}
 
 
@@ -79,56 +123,66 @@ def adaptive_std_from_tracking_error(
     command_name: str = "motion",
     error_type: str = "anchor_pos",
     body_names: list[str] | None = None,
+    body_offsets: list[list[float]] | None = None,
     k: float = 1.5,
     std_min: float = 0.1,
     std_max: float = 1.0,
     ema_alpha: float = 0.01,
     warmup_steps: int = 2_000,
-    update_every: int = 50,
+    update_every: int = 1200,
     monotonic: bool = True,
 ) -> torch.Tensor:
-    """根据近期跟踪误差的 EMA 动态收紧某个 RewTerm 的 ``std``。
+    """把某个 RewTerm 的 ``std`` 调到 ``k`` 倍近期 RMS 误差。
+
+    ``k ≈ 1.5`` 时，当前误差落在 ``exp(-err²/std²)`` 梯度较陡的一侧（最陡在 ``std/sqrt(2)``）。
+    std 是全局标量，只能对准误差分布的主体；误差远大于均值的难动作仍会落在梯度为零的尾巴。
+    ``monotonic=False`` 时放宽方向存在正反馈（误差大 → std 宽 → 拉力弱 → 误差更大），
+    只在 ``std_max`` 不高于手调初值时使用。
 
     Args:
-        term_name: 要调整的 RewTerm 名字（例如 ``"motion_global_anchor_pos"``）。
-        param_name 固定为 ``"std"``。
-        command_name: 对应的 MotionCommand 名字，默认 ``"motion"``。
-        error_type: 取哪种误差做 EMA，见 ``_ERROR_TYPES``。
-        body_names: 仅对 body_* 类误差有效，None 表示所有 body。
-        k: 目标 std = k * EMA(err)。建议 1.2 ~ 2.0，过小会让奖励曲面变尖导致梯度不稳。
-        std_min / std_max: std 的硬性上下界，**必须设 std_min 防止曲面塌陷**。
-        ema_alpha: EMA 更新系数（越小越平滑）。
-        warmup_steps: 前 warmup_steps 个 env step 仅累计 EMA 不改 std。
-        update_every: 每多少 env step 刷一次 term_cfg.params["std"]。
-        monotonic: True 时 std 只减不增，避免后期策略退步时又放宽标准。
+        term_name: 要调整的 RewTerm 名字（例如 ``"motion_body_pos"``）。
+        error_type: 取哪种误差做 EMA，见 ``_ERROR_TYPES``。须和该奖励的误差定义一致。
+        body_names / body_offsets: ``vr_5point`` 必须给出，与奖励项相同。
+        k: 目标 std = k * EMA(RMS)。
+        std_min / std_max: std 的硬性上下界，防止曲面塌掉或在训练初期放得过宽。
+        ema_alpha: 每次调用的 EMA 系数。课程在 reset 时被调用，12k 环境上几乎每步都会进来。
+        warmup_steps: 此期间只累计 EMA，不改 std。
+        update_every: 每隔多少 env step 才把 std 写回奖励项，避免每步同步。
+        monotonic: True 时 std 只减不增。
 
     Returns:
-        当前设置的 std（标量 tensor），方便在 TensorBoard 里看曲线。
+        当前 std 的 CPU 标量，供课程日志使用。
     """
+    del env_ids
     cmd: MotionCommand = env.command_manager.get_term(command_name)
-    err = _compute_tracking_error(cmd, error_type, body_names).detach()
-    err_mean = err.mean().item()
+    err_mean = _compute_tracking_error(cmd, error_type, body_names, body_offsets).detach().mean()
 
-    state = _STATE.setdefault(term_name, {"ema": err_mean, "std": float("nan")})
-    state["ema"] = (1.0 - ema_alpha) * state["ema"] + ema_alpha * err_mean
+    state = _STATE.get(term_name)
+    if state is None:
+        state = {"ema": err_mean, "std": float("nan"), "std_tensor": None}
+        _STATE[term_name] = state
+    else:
+        state["ema"].mul_(1.0 - ema_alpha).add_(err_mean, alpha=ema_alpha)
 
-    term_cfg = env.reward_manager.get_term_cfg(term_name)
-    cur_std = float(term_cfg.params.get("std", std_max))
-    if state["std"] != state["std"]:  # NaN
-        state["std"] = cur_std
-
-    step = env.common_step_counter
-    if step >= warmup_steps and step % max(1, update_every) == 0:
-        target = k * state["ema"]
-        target = min(std_max, max(std_min, target))
-        if monotonic:
-            target = min(cur_std, target)
-        if abs(target - cur_std) > 1e-6:
-            term_cfg.params["std"] = float(target)
-            env.reward_manager.set_term_cfg(term_name, term_cfg)
+    step = int(env.common_step_counter)
+    if state["std"] != state["std"] or (step >= warmup_steps and step % max(1, update_every) == 0):
+        term_cfg = env.reward_manager.get_term_cfg(term_name)
+        cur_std = float(term_cfg.params.get("std", std_max))
+        if state["std"] != state["std"]:
+            state["std"] = cur_std
+        if step >= warmup_steps and step % max(1, update_every) == 0:
+            target = k * float(state["ema"].item())
+            target = min(std_max, max(std_min, target))
+            if monotonic:
+                target = min(cur_std, target)
+            if abs(target - cur_std) > 1e-6:
+                term_cfg.params["std"] = float(target)
+                env.reward_manager.set_term_cfg(term_name, term_cfg)
             state["std"] = float(target)
 
-    return torch.tensor(state["std"], device=env.device)
+    if state["std_tensor"] is None or float(state["std_tensor"]) != state["std"]:
+        state["std_tensor"] = torch.tensor(state["std"])
+    return state["std_tensor"]
 
 
 def action_scale_curriculum(

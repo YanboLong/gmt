@@ -125,9 +125,25 @@ class CommandsCfg:
         },
         velocity_range=VELOCITY_RANGE,
         joint_position_range=(-0.1, 0.1),
-        weight_fail=0.35,
-        weight_tracking=0.25,
-        bin_tracking_coef=1.0,
+        # 难度采样：权重 = 时长 × (难度 / 中位数)^2，难度 = 误差 + 0.1 × 失败率，倍数夹在 [0.25, 4]。
+        # 按上一轮 step_00020000.csv 估算，每秒采样倍数约为 boxing 2.0、jump 2.0、ground 2.6、
+        # walk 0.57、househole 0.28；要更激进可把 power 改 3。
+        difficulty_power=2.0,
+        difficulty_fail_weight=0.1,
+        difficulty_min_mult=0.25,
+        difficulty_max_mult=4.0,
+        sampling_uniform_floor=0.02,
+        # 采样误差加上 anchor 高度误差：相对系身体误差看不见「没跳起来」。
+        # 单步误差封在 1 m，避免炸飞的几十米峰值抬高中位数。
+        tracking_anchor_z_weight=1.0,
+        tracking_error_clip=1.0,
+        # bin 级：降低均匀底数和核的拖尾，让起始帧更集中在最差的那段前面。
+        adaptive_uniform_ratio=0.02,
+        adaptive_lambda=0.4,
+        # bin 2 s：能定位到起跳前 2 s 内，而不是 5 s。bin 变短后每个 bin 每次经过只累计
+        # 100 步，可靠度阈值按比例从 1000 降到 400（都约等于经过 4 次）。
+        adaptive_bin_duration_s=2.0,
+        tracking_bin_min_steps=400.0,
     )
 
 
@@ -523,12 +539,7 @@ class TerminationsCfg:
 
 @configclass
 class CurriculumCfg:
-    """Curriculum terms for the MDP.
-
-    自适应 std：根据近期真实跟踪误差的 EMA 逐步收紧各奖励项的 ``std``，
-    强制跟踪误差越来越小。所有项默认 ``monotonic=True``（只减不增），
-    并设置了 ``std_min`` 防止曲面塌陷。
-    """
+    """Curriculum terms for the MDP."""
 
     push_velocity = CurrTerm(
         func=mdp.push_velocity_curriculum,

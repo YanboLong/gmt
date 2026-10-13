@@ -453,9 +453,9 @@ def motion_command_observations(
         joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
         joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.2, 0.2)
         anchor_ori_b = anchor_ori_b + torch.empty_like(anchor_ori_b).uniform_(-0.03, 0.03)
-    command = torch.cat([joint_pos, joint_vel, anchor_ori_b], dim=-1)
+    command_actor = torch.cat([joint_pos, joint_vel, anchor_ori_b], dim=-1)
 
-    return command.reshape(env.num_envs, -1)
+    return command_actor.reshape(env.num_envs, -1)
 
 def motion_command_observations_critic(
     env: ManagerBasedEnv, 
@@ -503,9 +503,9 @@ def motion_command_observations_critic(
         joint_vel = joint_vel.clone()
         joint_pos[:, :, override_joint_ids] = override_data["joint_pos"][:, :, override_joint_ids]
         joint_vel[:, :, override_joint_ids] = override_data["joint_vel"][:, :, override_joint_ids]
-    command = torch.cat([joint_pos, joint_vel, anchor_pos_b, anchor_ori_b], dim=-1)
+    command_critic = torch.cat([joint_pos, joint_vel, anchor_pos_b, anchor_ori_b], dim=-1)
 
-    return command.reshape(env.num_envs, -1)
+    return command_critic.reshape(env.num_envs, -1)
 
 def mimic_observations(env: ManagerBasedEnv, command_name: str = "motion", apply_noise: bool = False) -> torch.Tensor:
 

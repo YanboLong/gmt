@@ -22,8 +22,8 @@ def _sonic_table4_algorithm(
         use_clipped_value_loss=True,
         clip_param=0.2,
         entropy_coef=0.01,
-        entropy_coef_final=0.003,
-        entropy_decay_start_iter=20000,
+        entropy_coef_final=0.002,
+        entropy_decay_start_iter=10000,
         entropy_decay_iters=10000,
         num_learning_epochs=5,
         num_mini_batches=4,
@@ -113,8 +113,8 @@ class MIRAX2_1_FlatSonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         history_length=10,
         cmd_per_frame_dim=64,
         cmd_window_len=10,
-        token_dim=64,
-        fsq_num_levels=32,
+        token_dim=40,
+        fsq_num_levels=9,
 
         enable_motion_reconstruction=False,
         # 第二阶段：可选从 stage-1 .pt 加载 E_r（仅新训练生效，--resume 时忽略）

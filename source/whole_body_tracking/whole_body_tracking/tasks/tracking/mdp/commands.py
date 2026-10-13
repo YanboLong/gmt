@@ -323,8 +323,8 @@ class MotionCommand(CommandTerm):
         # 每个 clip 的每个 bin 被抽成起始帧的次数。只在写 CSV 时读，热路径只做 index_add。
         self.bin_start_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
         # 跟踪误差采样：每个 env 在本段 episode 里按 bin 累加身体位置误差，段落结束时再滑进 clip/bin 的均值。
-        # 关掉两个权重时不分配、不累计，采样公式退回原来的失败率。
-        self._tracking_sampling_enabled = self.cfg.weight_tracking > 0.0 or self.cfg.bin_tracking_coef > 0.0
+        # difficulty_power 为 0 时不分配、不累计，采样退回纯时长。
+        self._tracking_sampling_enabled = self.cfg.difficulty_power > 0.0
         if self._tracking_sampling_enabled:
             self._env_bin_error_sum = torch.zeros(self.num_envs, self.max_bin_count, device=self.device)
             self._env_bin_steps = torch.zeros(self.num_envs, self.max_bin_count, device=self.device)
@@ -670,8 +670,20 @@ class MotionCommand(CommandTerm):
         if not self._tracking_sampling_enabled or self.cfg.play_mode or self._in_motion_sampling_warmup():
             return
         weight = valid.float()
-        flat = torch.arange(self.num_envs, device=self.device) * self.max_bin_count + self._current_bin_index()
-        self._env_bin_error_sum.view(-1).index_add_(0, flat, self.metrics["error_body_pos"] * weight)
+        # 相对系的身体位置误差看不见「没跳起来」：参考和机器人都以各自 anchor 为原点。
+        # 加上 anchor 高度误差，起跳高度、下蹲深度不够才会体现在采样误差里。
+        error = self.metrics["error_body_pos"]
+        if self.cfg.tracking_anchor_z_weight > 0.0:
+            error = error + self.cfg.tracking_anchor_z_weight * (
+                self.anchor_pos_w[:, 2] - self.robot_anchor_pos_w[:, 2]
+            ).abs()
+        # 炸飞、穿地会到几十米。不封顶的话单帧峰值会把全体均值抬高，
+        # 5 cm 和 10 cm 的差别在 P_track 里变成 0。
+        if self.cfg.tracking_error_clip > 0.0:
+            error = error.clamp(max=self.cfg.tracking_error_clip)
+        error = error * weight
+        flat = self._all_env_ids * self.max_bin_count + self._current_bin_index()
+        self._env_bin_error_sum.view(-1).index_add_(0, flat, error)
         self._env_bin_steps.view(-1).index_add_(0, flat, weight)
 
     def _flush_tracking_error(self, env_ids: torch.Tensor, motion_idxs: torch.Tensor, keep: torch.Tensor) -> None:
@@ -709,16 +721,7 @@ class MotionCommand(CommandTerm):
         self.motion_tracking_steps.index_add_(0, motion_idxs, ep_counts)
 
     def _assign_motion(self, env_ids: torch.Tensor):
-        """为指定环境混合采样选择运动序列并重置时间步。
-
-        采样概率 = w_fail × P_fail + w_track × P_track + w_novel × P_novel + w_uniform × P_uniform
-
-        - P_fail: 基于失败率（存活率倒数），带 cap_beta 封顶防止极端难度独占
-        - P_track: 整段 episode 的身体位置误差高于全体均值的部分，同样按 cap_beta 封顶
-        - P_novel: 1/√(count+1)，确保每个运动都有机会被采样
-        - P_uniform: 按时长加权，时长越长的运动序列采样概率越高
-        - Warmup + Ramp: 训练初期均匀采样，逐步引入难度、跟踪误差和新颖性权重
-        """
+        """为指定环境按「时长 × 难度倍数」选择运动序列并重置时间步。见 ``_clip_sampling_terms``。"""
         if len(env_ids) == 0:
             return
 
@@ -737,7 +740,7 @@ class MotionCommand(CommandTerm):
         self.motion_indices[env_ids] = rand_idx
         self.time_steps[env_ids] = 0
 
-        # 更新分配计数（用于新颖性采样）
+        # 更新分配计数（CSV 里的已采份额）
         self.motion_assigned_counts.index_add_(
             0, rand_idx, torch.ones_like(rand_idx, dtype=self.motion_assigned_counts.dtype)
         )
@@ -935,7 +938,7 @@ class MotionCommand(CommandTerm):
 
         terms = self._clip_sampling_terms()
         all_idx = torch.arange(self.num_motions, device=self.device)
-        bin_prob, bin_fail_rate, bin_track_score = self._bin_sampling_detail(all_idx)
+        bin_prob, bin_fail_rate, bin_mult = self._bin_sampling_detail(all_idx)
 
         def _np(t: torch.Tensor) -> np.ndarray:
             return t.detach().float().cpu().numpy()
@@ -959,22 +962,19 @@ class MotionCommand(CommandTerm):
         assigned_total = float(assigned.sum())
         assigned_share = assigned / assigned_total if assigned_total > 0 else np.zeros_like(assigned)
         target = _np(terms["weights"])
-        p_fail = _np(terms["prob_fail"])
-        p_track = _np(terms["prob_track"])
-        p_novel = _np(terms["prob_novel"])
+        difficulty = _np(terms["difficulty"])
+        difficulty_mult = _np(terms["difficulty_mult"])
         p_uniform = _np(terms["prob_uniform"])
         starts = _np(self.bin_start_counts)
         fail_ema = _np(self.bin_failed_counts)
         visit_ema = _np(self.bin_total_counts)
         bin_prob_np = _np(bin_prob)
         bin_fail_np = _np(bin_fail_rate)
-        bin_track_np = _np(bin_track_score)
+        bin_mult_np = _np(bin_mult)
         sample_end = _np(self.motion_sample_counts)
         fail_count = _np(self.motion_fail_counts)
         ramp = float(terms["progress"])
-        w_fail = float(terms["w_fail"])
-        w_track = float(terms["w_track"])
-        w_novel = float(terms["w_novel"])
+        reference = float(terms["difficulty_reference"])
         w_uniform = float(terms["w_uniform"])
 
         header = [
@@ -991,14 +991,11 @@ class MotionCommand(CommandTerm):
             "assigned_count",
             "assigned_share",
             "target_prob",
-            "p_fail",
-            "p_track",
-            "p_novel",
+            "difficulty",
+            "difficulty_mult",
+            "difficulty_reference",
             "p_uniform",
             "ramp_progress",
-            "w_fail",
-            "w_track",
-            "w_novel",
             "w_uniform",
             "sample_end_count",
             "fail_count",
@@ -1009,7 +1006,7 @@ class MotionCommand(CommandTerm):
                     f"bin{b}_start_count",
                     f"bin{b}_start_share",
                     f"bin{b}_target_prob",
-                    f"bin{b}_track_score",
+                    f"bin{b}_difficulty_mult",
                     f"bin{b}_tracking_error_m",
                     f"bin{b}_tracking_steps",
                     f"bin{b}_fail_ema",
@@ -1042,14 +1039,11 @@ class MotionCommand(CommandTerm):
                     int(assigned[i]),
                     _num(assigned_share[i]),
                     _num(target[i]),
-                    _num(p_fail[i]),
-                    _num(p_track[i]),
-                    _num(p_novel[i]),
+                    _num(difficulty[i]) if tracking_steps[i] > 0 else "",
+                    _num(difficulty_mult[i]),
+                    _num(reference),
                     _num(p_uniform[i]),
                     _num(ramp),
-                    _num(w_fail),
-                    _num(w_track),
-                    _num(w_novel),
                     _num(w_uniform),
                     int(sample_end[i]),
                     int(fail_count[i]),
@@ -1065,7 +1059,7 @@ class MotionCommand(CommandTerm):
                             int(start_row[b]),
                             _num(share),
                             _num(bin_prob_np[i, b]),
-                            _num(bin_track_np[i, b]),
+                            _num(bin_mult_np[i, b]),
                             _num(bin_tracking_error[i, b]) if bin_tracking_steps[i, b] > 0 else "",
                             _num(bin_tracking_steps[i, b]),
                             _num(fail_ema[i, b]),
@@ -1084,65 +1078,71 @@ class MotionCommand(CommandTerm):
             return torch.distributed.get_rank() == 0
         return True
 
+    def _difficulty_multiplier(
+        self, error: torch.Tensor, fail_rate: torch.Tensor, reliable: torch.Tensor, reference: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """难度 = 误差 + fail_weight × 失败率；倍数 = (难度 / 参考值)^power，夹在 [min_mult, max_mult]。
+
+        ``reliable`` 在 0~1 之间，样本不足的条目按比例退回 1 倍。clip 级和 bin 级共用，
+        这样「10 cm 比 5 cm 多采几倍」在两级上的含义一致。返回 (难度, 倍数)。
+        """
+        difficulty = error + float(self.cfg.difficulty_fail_weight) * fail_rate
+        ratio = difficulty / reference.clamp(min=1e-6)
+        mult = ratio.clamp(min=1e-6) ** float(self.cfg.difficulty_power)
+        mult = mult.clamp(float(self.cfg.difficulty_min_mult), float(self.cfg.difficulty_max_mult))
+        mult = 1.0 + reliable * (mult - 1.0)
+        return difficulty, mult
+
     def _clip_sampling_terms(self) -> dict:
-        """重算当前 clip 采样公式的各项，不抽样、不改计数。和 ``_assign_motion`` 用同一套式子。"""
+        """重算当前 clip 采样公式的各项，不抽样、不改计数。和 ``_assign_motion`` 用同一套式子。
+
+        权重 = 时长先验 × 难度倍数。难度 = 跟踪误差 + fail_weight × 失败率，
+        倍数 = (难度 / 全体中位数)^power，夹在 [min_mult, max_mult]。
+        10 cm 误差相对 5 cm 的中位数、power=2 时多采 4 倍，而不是旧算式里按条数或按「高出均值」分配。
+        warmup/ramp 期间按进度从纯时长过渡过来，并始终留 uniform_floor 的纯时长底数。
+        """
         num_bins = self.num_motions
         survival_ratio = self.motion_avg_survival_time / self.motion_effective_lengths.float().clamp(min=1)
         survival_ratio = survival_ratio.clamp(0, 1)
         fail_rates = 1 - survival_ratio
-
-        def _normalize(x: torch.Tensor) -> torch.Tensor:
-            s = x.sum()
-            return torch.where(s > 0, x / s.clamp(min=1e-12), torch.zeros_like(x))
-
-        beta_cap = self.cfg.cap_beta * fail_rates.mean()
-        capped_rates = torch.where(beta_cap > 0, torch.minimum(fail_rates, beta_cap), torch.zeros_like(fail_rates))
-        prob_fail = _normalize(capped_rates)
-        prob_novel = _normalize(1.0 / torch.sqrt(self.motion_assigned_counts + 1.0))
-        if self._tracking_sampling_enabled:
-            observed = self.motion_tracking_steps >= self.cfg.tracking_min_steps
-            num_observed = observed.sum()
-            error = self.motion_avg_tracking_error
-            observed_mean = (error * observed).sum() / num_observed.clamp(min=1)
-            observed_max = torch.where(observed, error, torch.zeros_like(error)).max()
-            has_observed = num_observed > 0
-            observed_mean = torch.where(has_observed, observed_mean, torch.zeros_like(observed_mean))
-            observed_max = torch.where(has_observed, observed_max, torch.zeros_like(observed_max))
-            excess = torch.where(observed, (error - observed_mean).clamp(min=0.0), torch.zeros_like(error))
-            excess_cap = self.cfg.cap_beta * excess.mean()
-            excess = torch.where(excess_cap > 0, torch.minimum(excess, excess_cap), excess)
-            prob_track = _normalize(excess)
-        else:
-            prob_track = torch.zeros(num_bins, device=self.device)
-            observed_mean = torch.zeros((), device=self.device)
-            observed_max = torch.zeros((), device=self.device)
         prob_uniform = self.motion_sample_weights
         progress = self._motion_sampling_progress()
-        w_fail = progress * float(self.cfg.weight_fail)
-        w_track = progress * float(self.cfg.weight_tracking)
-        w_novel = progress * float(self.cfg.weight_novel)
-        w_sum = w_fail + w_track + w_novel
-        if w_sum > 1.0:
-            w_fail = w_fail / w_sum
-            w_track = w_track / w_sum
-            w_novel = w_novel / w_sum
-            w_uniform = 0.0
+
+        if self._tracking_sampling_enabled:
+            error = self.motion_avg_tracking_error
+            observed = self.motion_tracking_steps >= self.cfg.tracking_min_steps
+            num_observed = observed.sum()
+            has_observed = num_observed > 0
+            difficulty_all = error + float(self.cfg.difficulty_fail_weight) * fail_rates
+            observed_vals = torch.where(observed, difficulty_all, torch.full_like(difficulty_all, float("nan")))
+            reference = torch.nanmedian(observed_vals)
+            reference = torch.where(has_observed, reference, torch.ones_like(reference))
+            observed_mean = (error * observed).sum() / num_observed.clamp(min=1)
+            observed_max = torch.where(observed, error, torch.zeros_like(error)).max()
+            observed_mean = torch.where(has_observed, observed_mean, torch.zeros_like(observed_mean))
+            observed_max = torch.where(has_observed, observed_max, torch.zeros_like(observed_max))
+            difficulty, mult = self._difficulty_multiplier(error, fail_rates, observed.float(), reference)
         else:
-            w_uniform = max(0.0, 1.0 - w_fail - w_track - w_novel)
-        weights = w_fail * prob_fail + w_track * prob_track + w_novel * prob_novel + w_uniform * prob_uniform
-        weight_sum = weights.sum()
-        weights = torch.where(weight_sum > 0, weights / weight_sum.clamp(min=1e-12), prob_uniform)
+            difficulty = torch.zeros(num_bins, device=self.device)
+            mult = torch.ones(num_bins, device=self.device)
+            reference = torch.ones((), device=self.device)
+            observed_mean = torch.zeros((), device=self.device)
+            observed_max = torch.zeros((), device=self.device)
+
+        adaptive = prob_uniform * mult
+        adaptive_sum = adaptive.sum()
+        adaptive = torch.where(adaptive_sum > 0, adaptive / adaptive_sum.clamp(min=1e-12), prob_uniform)
+        w_uniform = max(float(self.cfg.sampling_uniform_floor), 1.0 - progress)
+        weights = (1.0 - w_uniform) * adaptive + w_uniform * prob_uniform
+        weights = weights / weights.sum().clamp(min=1e-12)
         return {
             "survival_ratio": survival_ratio,
-            "prob_fail": prob_fail,
-            "prob_track": prob_track,
-            "prob_novel": prob_novel,
             "prob_uniform": prob_uniform,
+            "difficulty": difficulty,
+            "difficulty_mult": mult,
+            "difficulty_reference": reference,
             "weights": weights,
             "progress": progress,
-            "w_fail": w_fail,
-            "w_track": w_track,
-            "w_novel": w_novel,
             "w_uniform": w_uniform,
             "observed_mean": observed_mean,
             "observed_max": observed_max,
@@ -1212,34 +1212,35 @@ class MotionCommand(CommandTerm):
     def _bin_sampling_detail(
         self, motion_idxs: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """给出这些 clip 当前的 bin 采样概率、失败率和跟踪加分。抽样和 CSV 共用这一套式子。"""
+        """给出这些 clip 当前的 bin 采样概率、失败率和难度倍数。抽样和 CSV 共用这一套式子。
+
+        bin 内用和 clip 级一样的式子：难度 = bin 误差 + fail_weight × bin 失败率，
+        倍数 = (难度 / 本条 clip 可靠 bin 的均值)^power。再经过前移核、hard-fail 衰减和上下限裁剪。
+        """
         bin_count = self.bin_counts[motion_idxs]
         bin_count_f = bin_count.float()
         bin_ids = torch.arange(self.max_bin_count, device=self.device)
         valid = bin_ids[None, :] < bin_count[:, None]
+        valid_f = valid.float()
         bin_failed_count = self.bin_failed_counts[motion_idxs]
         bin_total_count = self.bin_total_counts[motion_idxs]
         bin_fail_rate = bin_failed_count / bin_total_count.clamp(min=1e-6)
-        reliability = (
+        fail_reliability = (
             bin_total_count / max(self.cfg.adaptive_bin_min_count_for_full_weight, 1e-12)
         ).clamp(0.0, 1.0)
-        effective_failed = bin_fail_rate * reliability
-        if self._tracking_sampling_enabled and self.cfg.bin_tracking_coef > 0.0:
+        effective_failed = bin_fail_rate * fail_reliability
+        if self._tracking_sampling_enabled:
             bin_error = self.bin_tracking_error[motion_idxs]
             bin_steps = self.bin_tracking_steps[motion_idxs]
-            reliable = (bin_steps / max(self.cfg.tracking_bin_min_steps, 1e-12)).clamp(0.0, 1.0) * valid
-            baseline = (bin_error * reliable).sum(dim=1, keepdim=True) / reliable.sum(dim=1, keepdim=True).clamp(
-                min=1e-12
-            )
-            excess = (bin_error - baseline).clamp(min=0.0) * reliable
-            track_score = (excess / max(self.cfg.tracking_error_scale, 1e-12)).clamp(0.0, 1.0)
+            reliable = (bin_steps / max(self.cfg.tracking_bin_min_steps, 1e-12)).clamp(0.0, 1.0) * valid_f
+            difficulty = bin_error + float(self.cfg.difficulty_fail_weight) * effective_failed
+            reliable_sum = reliable.sum(dim=1, keepdim=True)
+            reference = (difficulty * reliable).sum(dim=1, keepdim=True) / reliable_sum.clamp(min=1e-12)
+            reference = torch.where(reliable_sum > 0, reference, torch.ones_like(reference))
+            _, mult = self._difficulty_multiplier(bin_error, effective_failed, reliable, reference)
         else:
-            track_score = torch.zeros_like(effective_failed)
-        raw = (
-            effective_failed
-            + self.cfg.bin_tracking_coef * track_score
-            + self.cfg.adaptive_uniform_ratio / bin_count_f[:, None]
-        )
+            mult = 1.0 + effective_failed * (float(self.cfg.difficulty_max_mult) - 1.0)
+        raw = (mult + self.cfg.adaptive_uniform_ratio) * valid_f / bin_count_f[:, None]
         last_bin = (bin_count - 1)[:, None]
         sampling_probabilities = torch.zeros_like(raw)
         for k in range(self.cfg.adaptive_kernel_size):
@@ -1261,13 +1262,12 @@ class MotionCommand(CommandTerm):
             self.cfg.adaptive_bin_hard_min_uniform_mult * uniform_prob,
             self.cfg.adaptive_bin_min_uniform_mult * uniform_prob,
         )
-        valid_f = valid.float()
         for _ in range(20):
             s = sampling_probabilities.sum(dim=1, keepdim=True)
             sampling_probabilities = torch.where(s > 0, sampling_probabilities / s.clamp(min=1e-12), valid_f)
             sampling_probabilities = torch.maximum(torch.minimum(sampling_probabilities, max_p), min_p) * valid_f
         sampling_probabilities = sampling_probabilities / sampling_probabilities.sum(dim=1, keepdim=True)
-        return sampling_probabilities, bin_fail_rate * valid_f, track_score
+        return sampling_probabilities, bin_fail_rate * valid_f, mult * valid_f
 
     def _adaptive_sampling(self, env_ids: torch.Tensor):
         """基于已更新的失败统计，为 env_ids 采样新的时间步（在 _assign_motion 之后调用）。
@@ -1548,30 +1548,29 @@ class MotionCommandCfg(CommandTermCfg):
     motion_freq_jitter_prob: float = 0.01  # 发生抖动的概率（0=禁用）
     motion_freq_jitter_cooldown_s: float = 5.0  # 被抖动过的 env 在此秒数内不会再次被采样
 
-    # ---- 混合采样权重 ----
-    # 采样概率 = w_fail × P_fail + w_tracking × P_track + w_novel × P_novel + w_uniform × P_uniform
-    # P_fail: 基于失败率（1 - 存活比例），带 cap_beta 封顶
-    # P_track: 整段 episode 身体位置误差高出全体均值的部分，带 cap_beta 封顶
-    # P_novel: 1/√(count+1)，偏好少采样的运动序列
-    # P_uniform: 按时长加权，时长越长的运动序列采样概率越高
-    weight_fail: float = 0.15      # 失败率分量目标权重
-    weight_tracking: float = 0.0   # 跟踪误差分量目标权重（0 表示不启用）
-    weight_novel: float = 0.01    # 新颖性分量目标权重（剩余给时长加权分量）
-    # bin 内采样：失败率之外，再加 bin_tracking_coef × 本条 clip 内的相对误差（0~1）。
-    # 相对误差 = 该 bin 高出本条均值的身体位置误差 / tracking_error_scale，到 1 封顶。
-    bin_tracking_coef: float = 0.0
-    tracking_error_scale: float = 0.15
-    # clip 至少累计这么多 env-step 才参与 P_track；bin 的可靠度在这个步数上线性升到 1。
+    # ---- 难度采样 ----
+    # clip 权重 = 时长先验 × 难度倍数，难度 = 跟踪误差(米) + difficulty_fail_weight × 失败率，
+    # 倍数 = (难度 / 全体中位数)^difficulty_power，夹在 [difficulty_min_mult, difficulty_max_mult]。
+    # 中位数附近的 clip 按时长采；误差是中位数 2 倍的 clip 在 power=2 时每秒多采 4 倍。
+    # bin 内同一套式子，参考值换成本条 clip 可靠 bin 的均值；样本不足的 clip/bin 按比例退回 1 倍。
+    # difficulty_power=0 关闭难度采样（不累计跟踪误差，退回纯时长 + bin 失败率）。
+    difficulty_power: float = 2.0
+    difficulty_fail_weight: float = 0.1   # 必摔(失败率 1)等价于多 0.1 m 误差
+    difficulty_min_mult: float = 0.25
+    difficulty_max_mult: float = 4.0
+    # 始终保留这一比例的纯时长采样，防止某条 clip 概率趋近 0。
+    sampling_uniform_floor: float = 0.02
+    # clip 至少累计这么多 env-step 才算观测到；bin 的可靠度在这个步数上线性升到 1。
     tracking_min_steps: float = 2000.0
     tracking_bin_min_steps: float = 1000.0
-
-    # 失败率封顶系数：capped_fail = min(fail_rate, cap_beta × mean_fail)
-    # 防止极端难度序列独占采样预算，值越大封顶越宽松
-    cap_beta: float = 2.0
+    # 采样用的跟踪误差 = 相对系身体位置误差 + 该系数 × |anchor 高度误差|。
+    # 相对系误差看不见「没跳起来 / 没蹲下去」，0 表示不加高度项。
+    tracking_anchor_z_weight: float = 0.0
+    # 单步误差上限（米）。炸飞会到几十米，不封顶时全体均值和中位数都被它抬高。0 表示不封顶。
+    tracking_error_clip: float = 1.0
 
     # ---- Warmup + Ramp 调度 ----
-    # 训练初期失败统计噪声大，先按时长加权采样，再逐步引入难度和新颖性权重
-    # warmup 期间 w_fail = w_novel = 0（纯时长加权），之后在 ramp 内线性/余弦增长到目标值
+    # 训练初期统计噪声大，先按时长加权采样，再在 ramp 内从纯时长线性/余弦过渡到难度加权
     # Warmup 时长（秒），0 表示不 warmup
     motion_sampling_warmup_s: float = 150
     # Ramp 时长（秒），0 表示 warmup 结束后立即使用目标权重
