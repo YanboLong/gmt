@@ -70,7 +70,9 @@ class EmpiricalNormalization(nn.Module):
         delta_mean = mean_x - self._mean
         self._mean += rate * delta_mean
         self._var += rate * (var_x - self._var + delta_mean * (mean_x - self._mean))
-        self._std = torch.sqrt(self._var)
+        # Preserve the normal buffer: rollout updates run in inference_mode,
+        # but checkpoint/rollback loading copies into it outside that context.
+        self._std.copy_(torch.sqrt(self._var))
 
     @torch.jit.unused
     def inverse(self, y):

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import torch
 
 from whole_body_tracking.rsl_rl.runners.on_policy_runner import OnPolicyRunner
+from whole_body_tracking.rsl_rl.modules.normalizer import EmpiricalNormalization
 
 
 class _Policy(torch.nn.Module):
@@ -114,6 +115,20 @@ def _runner(env, max_retries=5):
 
 
 class NonfiniteRolloutRecoveryTest(unittest.TestCase):
+    def test_empirical_normalizers_restore_after_inference_rollout(self):
+        env = _Environment()
+        runner = _runner(env)
+        runner.obs_normalizer = EmpiricalNormalization(1)
+        runner.privileged_obs_normalizer = EmpiricalNormalization(1)
+        runner.empirical_normalization = True
+        runner.learn(1)
+        self.assertEqual(env.resets, 1)
+        self.assertEqual(runner.alg.updates, 1)
+        for normalizer in (runner.obs_normalizer, runner.privileged_obs_normalizer):
+            self.assertEqual(int(normalizer.count), 2)
+            self.assertFalse(normalizer._std.is_inference())
+            self.assertTrue(torch.isfinite(normalizer._std).all())
+
     def test_discard_and_retry_same_iteration(self):
         env = _Environment()
         runner = _runner(env)

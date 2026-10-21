@@ -196,8 +196,6 @@ class MotionCommand(CommandTerm):
                             continue
                         file_paths = [str(f) for f in sub_files]
                         infos.append((sub_path, weight, file_paths))
-                        for f in sub_files:
-                            print(f"append motion file: {f} (folder={sub_path}, weight={weight})")
                     if infos:
                         folder_infos = infos
                         motion_files.extend(fp for _, _, fps in infos for fp in fps)
@@ -206,7 +204,6 @@ class MotionCommand(CommandTerm):
                     for f in sorted(path.rglob("*")):
                         if f.is_file() and f.suffix.lower() in _MOTION_EXTENSIONS:
                             motion_files.append(str(f))
-                            print(f"append motion file: {f}")
             elif path.is_file():
                 if path.suffix.lower() in _MOTION_EXTENSIONS:
                     motion_files.append(str(path))
@@ -222,6 +219,7 @@ class MotionCommand(CommandTerm):
         #         _expand_path(p)
 
         assert len(motion_files) > 0, "必须提供至少一个 motion_file 或 motion_files"
+        print(f"[MotionCommand] Loading {len(motion_files)} motion files from {self.cfg.motion_file}", flush=True)
 
         # CPU 逐文件加载 → 单次 cat → 一次上传 GPU，避免「每文件一个 MotionLoader@GPU + motion_tensors」双份显存。
         motion_lengths_list: list[int] = []
@@ -273,7 +271,7 @@ class MotionCommand(CommandTerm):
         )
         # 采样权重：config.yaml 时 = 文件夹权重 × (文件时长/文件夹内总时长)；否则纯按时长加权
         if folder_infos is not None:
-            print(f"[MotionCommand] folder_infos: {folder_infos}")
+            print(f"[MotionCommand] Sampling configuration: {len(folder_infos)} folders")
             weights_list: list[float] = []
             idx = 0
             for _folder_name, folder_weight, file_paths in folder_infos:

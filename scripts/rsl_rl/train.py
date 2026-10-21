@@ -312,6 +312,29 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         from whole_body_tracking.utils.robot_layout import record_robot_layout
         if _gmt_torch_rank() == 0:
             record_robot_layout(env.unwrapped, log_dir, playback=False)
+            if getattr(getattr(env_cfg, "actions", None), "joint_pos", None) is not None:
+                action = env.unwrapped.action_manager.get_term("joint_pos")
+                robot = env.unwrapped.scene[action.cfg.asset_name]
+                gains = {}
+                for actuator in robot.actuators.values():
+                    kp = actuator.stiffness[0].detach().cpu().tolist()
+                    kd = actuator.damping[0].detach().cpu().tolist()
+                    gains.update(zip(actuator.joint_names, zip(kp, kd)))
+                scales = (
+                    action._scale[0].detach().cpu().tolist()
+                    if isinstance(action._scale, torch.Tensor)
+                    else [action._scale] * action.action_dim
+                )
+                print(
+                    "[GMT] joint_pos gains and action_scale (initialized env 0; scale in rad per unit action):",
+                    flush=True,
+                )
+                for joint_name, scale in zip(action._joint_names, scales):
+                    kp, kd = gains[joint_name]
+                    print(
+                        f"  {joint_name:<32} Kp={kp:10.4f}  Kd={kd:8.4f}  action_scale={scale:.8f}",
+                        flush=True,
+                    )
 
         from isaaclab.envs import DirectMARLEnv, multi_agent_to_single_agent
         from whole_body_tracking.utils.my_on_policy_runner import MotionOnPolicyRunner as OnPolicyRunner
