@@ -95,7 +95,7 @@ uv run --extra isaacsim python scripts/replay_npz.py --motion_file={motion_name}
 - Train policy by the following command:
 
 ```bash
-uv run --extra isaacsim python scripts/rsl_rl/train.py --task=Tracking-Flat-G1-v0 \
+uv run --extra isaacsim python scripts/train.py --task=Tracking-Flat-G1-v0 \
   --motion_file {motion_name}.npz --viz none \
   --logger wandb --log_project_name {project_name} --run_name {run_name}
 ```
@@ -163,3 +163,22 @@ This structure is designed to ensure modularity and ease of navigation for devel
 See [A3U training and PhysX playback](docs/a3u_training.md) for the tested conda environment, 29-DOF USD conversion, training commands, and timing methodology.
 
 The [A3U acceptance report](docs/a3u_acceptance.md) records 4096-environment training timings and Isaac Sim PhysX playback verification.
+
+## A3U SuperMimic
+
+`Tracking-Flat-A3U-SuperMimic-v0` adds an independent model-based tracker using a learned
+world model and differentiable policy rollouts. See [the A3U SuperMimic implementation notes](docs/a3u_supermimic.md)
+for the paper analysis, compact FK model, warmup, CPU-only checks, and train/play/evaluation commands.
+Use the shared training entrypoint to select the algorithm by task:
+
+```bash
+python scripts/train.py --task Tracking-Flat-A3U-SuperMimic-v0
+```
+
+This task defaults to the bundled A3U example motion. Use `--motion_file data/bones-seed`
+to select a dataset, or add `--check --num_envs 2` to validate configuration without training.
+SONIC/PPO tasks also use `scripts/train.py --task ...`; all tasks share the existing training launcher.
+SuperMimic writes TensorBoard events directly to `logs/rsl_rl/a3u_flat_supermimic/<timestamp>/`.
+`Train/mean_reward` is the mean completed-episode return; `Train/mean_step_reward` is logged separately.
+Use the standard `--logger tensorboard`, `--run_name`, and resume options; no log-conversion process is needed.
+The existing A3U Sonic task keeps its current configuration.

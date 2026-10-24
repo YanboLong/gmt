@@ -47,7 +47,7 @@ sonic_for_a3 的 a3_024 执行器一致；力矩和速度限制取自 A3U URDF�
 ## 训练
 
 ```bash
-GMT_VALIDATE_FINITE=1 python scripts/rsl_rl/train.py \
+GMT_VALIDATE_FINITE=1 python scripts/train.py \
   --task Tracking-Flat-A3U-Sonic-v0 \
   --motion_file example/a3/CGC_Sideways_Posture_00122.npz \
   --num_envs 4096 --max_iterations 50 \
@@ -58,7 +58,7 @@ conda activate gmt_next
 export OMNI_KIT_ACCEPT_EULA=YES
 cd /home/yanbo/work/code/crc/gmt
 
-GMT_VALIDATE_FINITE=1 python scripts/rsl_rl/train.py \
+GMT_VALIDATE_FINITE=1 python scripts/train.py \
   --task Tracking-Flat-A3U-Sonic-v0 \
   --motion_file /home/yanbo/work/code/crc/gmt/data/bones-seed \
   --num_envs 4096 --max_iterations 50 \
@@ -118,7 +118,7 @@ checkpoint 为 `model_49.pt`。若需持续交互播放，省略 `--max_steps` �
 ```bash
 WARP_CACHE_PATH="$PWD/logs/a3u_cold_cache_new" GMT_VALIDATE_FINITE=1 \
   python scripts/profile_warp_compile.py --output logs/a3u_compile.json -- \
-  scripts/rsl_rl/train.py --task Tracking-Flat-A3U-Sonic-v0 \
+  scripts/train.py --task Tracking-Flat-A3U-Sonic-v0 \
   --motion_file example/a3/CGC_Sideways_Posture_00122.npz \
   --num_envs 4096 --max_iterations 50 --logger tensorboard \
   --run_name a3u_cold --viz none

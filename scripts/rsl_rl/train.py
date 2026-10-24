@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Script to train RL agent with RSL-RL."""
+"""Common GMT training entrypoint for PPO and SuperMimic tasks."""
 
 """Resolve env cfg first, then launch Isaac Sim via launch_simulation."""
 
@@ -15,6 +15,9 @@ _PROCESS_START = time.perf_counter()
 import os
 import sys
 from pathlib import Path
+
+if "--check" in sys.argv:
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _bootstrap
@@ -54,13 +57,14 @@ def _gmt_torch_local_rank() -> int:
     return int(os.environ.get("LOCAL_RANK", "0"))
 
 
-from isaaclab.app import add_launcher_args
+if "--check" not in sys.argv:
+    from isaaclab.app import add_launcher_args
 
 # local imports
 import cli_args  # isort: skip
 
 # add argparse arguments
-parser = argparse.ArgumentParser(description="Train an RL agent with RSL-RL.")
+parser = argparse.ArgumentParser(description="Train a registered GMT task.")
 parser.add_argument("--video", action="store_true", default=False, help="Record videos during training.")
 parser.add_argument("--video_length", type=int, default=200, help="Length of the recorded video (in steps).")
 parser.add_argument("--video_interval", type=int, default=2000, help="Interval between video recordings (in steps).")
@@ -68,6 +72,7 @@ parser.add_argument("--num_envs", type=int, default=None, help="Number of enviro
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
 parser.add_argument("--seed", type=int, default=None, help="Seed used for the environment")
 parser.add_argument("--max_iterations", type=int, default=None, help="RL Policy training iterations.")
+parser.add_argument("--check", action="store_true", help="Validate SuperMimic configuration without simulation.")
 parser.add_argument(
     "--distributed", action="store_true", default=False, help="Run training with multiple GPUs or nodes."
 )
@@ -75,9 +80,51 @@ parser.add_argument(
 # append RSL-RL cli arguments
 cli_args.add_rsl_rl_args(parser)
 # append Isaac Lab 3.0 launcher args
-add_launcher_args(parser)
+if "--check" in sys.argv:
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--viz", nargs="+", default=["none"])
+else:
+    add_launcher_args(parser)
 _bootstrap.add_legacy_headless_arg(parser)
-args_cli, hydra_args = parser.parse_known_args()
+# --viz accepts multiple values; keep trailing Hydra overrides out of that list.
+_overrides = [token for token in sys.argv[1:] if "=" in token and token.startswith(
+    ("agent.", "env.", "physics=", "renderer=", "presets=")
+)]
+args_cli, hydra_args = parser.parse_known_args([token for token in sys.argv[1:] if token not in _overrides])
+hydra_args += _overrides
+
+if args_cli.check:
+    import gymnasium as gym
+    import whole_body_tracking.tasks  # noqa: F401
+    from whole_body_tracking.utils.helpers import resolve_env_cfg_with_presets
+
+    if args_cli.task != "Tracking-Flat-A3U-SuperMimic-v0":
+        parser.error("--check is currently supported only for SuperMimic tasks")
+    env_cfg, agent_cfg = resolve_env_cfg_with_presets(
+        args_cli.task, hydra_args, agent_cfg_entry_point="supermimic_cfg_entry_point"
+    )
+    agent_cfg = cli_args.update_rsl_rl_cfg(agent_cfg, args_cli)
+    if args_cli.num_envs is not None:
+        env_cfg.scene.num_envs = args_cli.num_envs
+    if args_cli.max_iterations is not None:
+        agent_cfg.max_iterations = args_cli.max_iterations
+    if args_cli.motion_file is not None:
+        env_cfg.commands.motion.motion_file = args_cli.motion_file
+    motion_path = Path(env_cfg.commands.motion.motion_file).resolve()
+    if not motion_path.exists():
+        raise FileNotFoundError(motion_path)
+    env_cfg.sim.device = args_cli.device
+    env_cfg.seed = agent_cfg.seed
+    agent_cfg.device = args_cli.device
+    agent_cfg.validate()
+    env_cfg.validate()
+    print(json.dumps({
+        "task": args_cli.task, "entry_point": gym.spec(args_cli.task).entry_point,
+        "num_envs": env_cfg.scene.num_envs, "motion_file": str(motion_path),
+        "physics": type(env_cfg.sim.physics).__name__, "agent": agent_cfg.to_dict(),
+        "simulation_launched": False,
+    }, indent=2))
+    raise SystemExit(0)
 
 # always enable cameras to record video
 if args_cli.video:
@@ -126,6 +173,11 @@ from isaaclab_tasks.utils.hydra import hydra_task_config
 # Do not import DirectMARLEnv / ManagerBasedRLEnv / exporters here: they load pxr
 # before SimulationApp and break --viz kit.
 import whole_body_tracking.tasks  # noqa: F401
+
+_supermimic = "supermimic_cfg_entry_point" in gym.spec(args_cli.task).kwargs
+_agent_entry_point = "supermimic_cfg_entry_point" if _supermimic else "rsl_rl_cfg_entry_point"
+if _supermimic and (args_cli.distributed or int(os.environ.get("WORLD_SIZE", "1")) != 1):
+    parser.error("SuperMimic currently supports single-process training")
 
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
@@ -215,7 +267,7 @@ def _gmt_make_synced_log_dir(log_root_path: str, run_name: str) -> str:
     return log_dir
 
 
-@hydra_task_config(args_cli.task, "rsl_rl_cfg_entry_point")
+@hydra_task_config(args_cli.task, _agent_entry_point)
 def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agent_cfg: RslRlOnPolicyRunnerCfg):
     setup_sdpa_backend()
     """Train with RSL-RL agent."""
@@ -232,12 +284,13 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     env_cfg.sim.device = args_cli.device if args_cli.device is not None else env_cfg.sim.device
     args_cli.device = env_cfg.sim.device
 
-    try:
-        from isaaclab_rl.rsl_rl import handle_deprecated_rsl_rl_cfg
+    if not _supermimic:
+        try:
+            from isaaclab_rl.rsl_rl import handle_deprecated_rsl_rl_cfg
 
-        agent_cfg = handle_deprecated_rsl_rl_cfg(agent_cfg, "5.0.1")
-    except Exception:
-        pass
+            agent_cfg = handle_deprecated_rsl_rl_cfg(agent_cfg, "5.0.1")
+        except Exception:
+            pass
 
     print(f"[INFO]: Physics backend cfg: {type(env_cfg.sim.physics).__name__}")
     print(f"[INFO]: Renderer cfg: {type(getattr(env_cfg, 'renderer', None)).__name__}")
@@ -278,6 +331,15 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     registry_name = None
     if args_cli.motion_file is not None:
         env_cfg.commands.motion.motion_file = args_cli.motion_file
+
+    if _supermimic:
+        agent_cfg.device = env_cfg.sim.device
+        agent_cfg.validate()
+        env_cfg.actions.joint_pos.noise_std = agent_cfg.action_noise
+        motion_path = Path(env_cfg.commands.motion.motion_file)
+        if not motion_path.exists():
+            raise FileNotFoundError(f"Motion file/directory does not exist: {motion_path}")
+        env_cfg.commands.motion.motion_file = str(motion_path.resolve())
 
     # specify directory for logging experiments
     log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name)
@@ -336,28 +398,29 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                         flush=True,
                     )
 
-        from isaaclab.envs import DirectMARLEnv, multi_agent_to_single_agent
-        from whole_body_tracking.utils.my_on_policy_runner import MotionOnPolicyRunner as OnPolicyRunner
+        if _supermimic:
+            from whole_body_tracking.supermimic.runner import SuperMimicRunner
 
-        # convert to single-agent instance if required by the RL algorithm
-        if isinstance(env.unwrapped, DirectMARLEnv):
-            env = multi_agent_to_single_agent(env)
+            runner = SuperMimicRunner(env.unwrapped, agent_cfg, log_dir)
+        else:
+            from isaaclab.envs import DirectMARLEnv, multi_agent_to_single_agent
+            from whole_body_tracking.utils.my_on_policy_runner import MotionOnPolicyRunner as OnPolicyRunner
 
-        # wrap around environment for rsl-rl（与 IsaacLab 一致：runner 的 clip_actions 在此生效）
-        clip_actions = getattr(agent_cfg, "clip_actions", None)
-        env = RslRlVecEnvWrapper(env, clip_actions=clip_actions)
+            if isinstance(env.unwrapped, DirectMARLEnv):
+                env = multi_agent_to_single_agent(env)
+            clip_actions = getattr(agent_cfg, "clip_actions", None)
+            env = RslRlVecEnvWrapper(env, clip_actions=clip_actions)
 
-        # create runner from rsl-rl
-        runner = OnPolicyRunner(
-            env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device, registry_name=registry_name
-        )
+            runner = OnPolicyRunner(
+                env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device, registry_name=registry_name
+            )
         # write git state to logs
         if _gmt_torch_rank() == 0:
             runner.add_git_repo_to_log(__file__)
         if resume_path is not None:
             print(f"[INFO]: Loading model checkpoint from: {resume_path}")
             runner.load(resume_path)
-        else:
+        elif not _supermimic:
             runner.maybe_load_external_command_encoder()
 
         # dump the configuration into log-directory（仅 rank 0 写盘，避免多进程重复建目录/写文件）
@@ -371,21 +434,28 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                 "startup_s": training_start - _PROCESS_START,
                 "physics": type(env_cfg.sim.physics).__name__,
                 "num_envs": env_cfg.scene.num_envs,
-                "steps_per_env": agent_cfg.num_steps_per_env,
+                "steps_per_env": agent_cfg.collection_steps(0) if _supermimic else agent_cfg.num_steps_per_env,
             }, indent=2))
         # run training
-        runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
+        try:
+            if _supermimic:
+                runner.learn()
+            else:
+                runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
+            training_finished = time.perf_counter()
+        finally:
+            env.close()
 
         if _gmt_torch_rank() == 0:
             Path(log_dir, "training_completion.json").write_text(json.dumps({
                 "completed_iterations": agent_cfg.max_iterations,
-                "learn_wall_s": time.perf_counter() - training_start,
-                "process_wall_s_before_close": time.perf_counter() - _PROCESS_START,
-                "cuda_max_memory_allocated_bytes": torch.cuda.max_memory_allocated() if torch.cuda.is_available() else 0,
+                "learn_wall_s": training_finished - training_start,
+                "process_wall_s_before_close": training_finished - _PROCESS_START,
+                "cuda_max_memory_allocated_bytes": (
+                    torch.cuda.max_memory_allocated() if torch.cuda.is_available() else 0
+                ),
                 "cuda_max_memory_reserved_bytes": torch.cuda.max_memory_reserved() if torch.cuda.is_available() else 0,
             }, indent=2))
-        # close the simulator
-        env.close()
 
 
 if __name__ == "__main__":

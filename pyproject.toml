@@ -20,6 +20,7 @@ dependencies = [
     "isaaclab-dev[rsl-rl,importers]",
     "psutil",
     "onnxscript",
+    "onnxruntime",
     "wandb>=0.19",
     "vector-quantize-pytorch",
 ]

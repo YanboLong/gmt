@@ -1,0 +1,58 @@
+"""Resource guards must distinguish a shared display process from new training work."""
+
+import os
+import sys
+import unittest
+from contextlib import suppress
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/supermimic"))
+from experiment import Experiment, blocking_gpu_pids, process_identity
+
+
+class ResourceGuardTest(unittest.TestCase):
+    def test_verified_existing_process_can_share_gpu(self):
+        pid = os.getpid()
+        self.assertEqual(blocking_gpu_pids([pid], {pid: process_identity(pid)}), [])
+
+    def test_reused_pid_cannot_inherit_permission(self):
+        pid = os.getpid()
+        identity = process_identity(pid)
+        stale = (str(int(identity[0]) - 1), identity[1])
+        self.assertEqual(blocking_gpu_pids([pid], {pid: stale}), [pid])
+
+    def test_vanished_and_unknown_processes_are_not_allowed(self):
+        self.assertEqual(blocking_gpu_pids([91, 92], {91: None}, identify=lambda _: None), [91, 92])
+
+    def guarded_wait(self, occupied, free):
+        experiment = Experiment.__new__(Experiment)
+        experiment.args = SimpleNamespace(gpu_min_free_mib=18432)
+        experiment.shared_gpu = {}
+        updates = []
+        experiment.update = lambda **fields: updates.append(fields)
+        with (
+            patch("experiment.subprocess.check_output", side_effect=[occupied, str(free)]),
+            patch("experiment.time.sleep", side_effect=InterruptedError("wait requested")),
+            suppress(InterruptedError),
+        ):
+            experiment.wait_gpu()
+        return updates
+
+    def test_free_memory_is_required_even_without_other_compute(self):
+        state = self.guarded_wait("", 18000)[0]
+        self.assertEqual(state["status"], "waiting_gpu")
+        self.assertEqual(state["blocking_gpu_pids"], [])
+        self.assertEqual(state["free_gpu_mib"], 18000)
+
+    def test_unknown_compute_blocks_even_with_free_memory(self):
+        state = self.guarded_wait("999", 24000)[0]
+        self.assertEqual(state["blocking_gpu_pids"], [999])
+
+    def test_empty_gpu_with_enough_memory_proceeds(self):
+        self.assertEqual(self.guarded_wait("", 24000), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
