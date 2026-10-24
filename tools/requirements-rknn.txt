@@ -1,0 +1,11 @@
+# Install with tools/setup_rknn.py, in .venv-rknn (not the training environment).
+# CPU Torch is installed from the official PyTorch index by the setup script.
+rknn-toolkit2==2.3.2
+torch==2.4.0+cpu
+onnx==1.16.1
+onnxruntime==1.20.1
+numpy==1.26.4
+protobuf==4.25.4
+opencv-python==4.11.0.86
+scipy==1.17.1
+PyYAML==6.0.3

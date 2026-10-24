@@ -41,6 +41,18 @@ uv pip install -e /path/to/whole_body_tracking --no-deps
 
 Launch scripts with `uv run --extra isaacsim python ...`. Default physics/renderer are Newton (`physics=newton_mjwarp renderer=newton_renderer`); switch PhysX with `physics=isaacsim_physx renderer=isaacsim_rtx`. Visualization uses `--viz` (`none`, `newton_gl`, `viser`, `kit`, …).
 
+Training checkpoint saves also export the current ONNX policies to RK3588 RKNN,
+keeping one latest file per model role. Install the isolated CPU converter once
+from the GMT root (Linux x86_64, Python 3.12):
+
+```bash
+python tools/setup_rknn.py
+```
+
+Continue using the existing training environment and commands. The converter lives
+in `.venv-rknn/`, independent of the training packages and other repositories.
+See [RKNN export](docs/rknn_export.md) for output paths, validation and failure handling.
+
 - Pull the robot description files from GCS if you do not already have them:
 
 ```bash

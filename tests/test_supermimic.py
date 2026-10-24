@@ -292,6 +292,7 @@ class IntegrationContractTest(unittest.TestCase):
             "whole_body_tracking.tasks.supermimic.env:SuperMimicEnv",
         )
         self.assertEqual(cfg.commands.motion.anchor_body_name, "pelvis_link")
+        self.assertEqual(cfg.commands.motion.reset_min_remaining_s, 1.0)
         self.assertEqual(sonic.commands.motion.anchor_body_name, "torso_Link")
         self.assertIsNotNone(sonic.events.push_robot)
         self.assertIsNotNone(sonic.scene.contact_forces)
@@ -561,7 +562,10 @@ class IntegrationContractTest(unittest.TestCase):
             scene={"robot": SimpleNamespace(joint_names=JOINT_ORDER)},
             action_manager=SimpleNamespace(get_term=lambda _: SimpleNamespace(_scale=torch.ones(2, 29))),
         )
-        with tempfile.TemporaryDirectory() as directory:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("whole_body_tracking.utils.rknn_export.export_checkpoint_rknn") as rknn_export,
+        ):
             runner = SuperMimicRunner(env, cfg, Path(directory) / "run1")
             runner.iteration, runner.sim_steps = 7, 123
             sampler.update(torch.tensor([0]), torch.tensor([0.2]))
@@ -569,6 +573,7 @@ class IntegrationContractTest(unittest.TestCase):
             runner.save(Path(directory) / "model.pt")
             torch.testing.assert_close(torch.get_rng_state(), rng_before)
             onnx_path = Path(directory) / "exported/model.onnx"
+            rknn_export.assert_called_once_with({"policy.rknn": onnx_path}, Path(directory) / "model.pt")
             self.assertTrue(onnx_path.is_file())
             manifest = json.loads(onnx_path.with_suffix(".manifest.json").read_text())
             self.assertEqual(manifest["iteration"], 7)
@@ -583,6 +588,9 @@ class IntegrationContractTest(unittest.TestCase):
             self.assertIsNone(restored.obs)
             runner.save(Path(directory) / "model_final.pt")
             self.assertTrue((Path(directory) / "exported/policy.onnx").is_file())
+            rknn_export.assert_called_with(
+                {"policy.rknn": Path(directory) / "exported/policy.onnx"}, Path(directory) / "model_final.pt"
+            )
 
     def test_contract_rejects_joint_reordering(self):
         with self.assertRaisesRegex(ValueError, "joint_names"):

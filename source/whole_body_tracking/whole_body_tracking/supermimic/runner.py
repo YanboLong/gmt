@@ -548,6 +548,9 @@ class SuperMimicRunner:
         # its own ONNX; the final checkpoint also supplies exported/policy.onnx.
         onnx_path = path.parent / "exported" / ("policy.onnx" if path.stem == "model_final" else path.stem + ".onnx")
         export_checkpoint(path, onnx_path)
+        from whole_body_tracking.utils.rknn_export import export_checkpoint_rknn
+
+        export_checkpoint_rknn({"policy.rknn": onnx_path}, path)
 
     def load(self, path):
         checkpoint = torch.load(path, map_location=self.math.default_q.device, weights_only=True)

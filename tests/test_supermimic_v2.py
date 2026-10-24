@@ -713,6 +713,9 @@ class TrainingMetricsTest(unittest.TestCase):
                     mean_episode_length=500.0,
                     **{
                         "motion/error_body_pos": 0.12,
+                        "motion/sampling_short_tail_prob": 0.0,
+                        "motion/sampling_remaining_steps_mean": 150.0,
+                        "motion/sampling_eligible_bin_fraction": 0.9,
                         "termination/root_height": 0.25,
                         "imagination_reward/motion_body_pos": 0.015,
                     },
@@ -724,6 +727,9 @@ class TrainingMetricsTest(unittest.TestCase):
             self.assertEqual([(event.step, event.value) for event in rewards], [(6, 40.0)])
             self.assertEqual(len(events.Scalars("Train/mean_step_reward")), 2)
             self.assertAlmostEqual(events.Scalars("Metrics/motion/error_body_pos")[0].value, 0.12)
+            self.assertEqual(events.Scalars("Metrics/motion/sampling_short_tail_prob")[0].value, 0.0)
+            self.assertEqual(events.Scalars("Metrics/motion/sampling_remaining_steps_mean")[0].value, 150.0)
+            self.assertAlmostEqual(events.Scalars("Metrics/motion/sampling_eligible_bin_fraction")[0].value, 0.9)
             self.assertEqual(events.Scalars("Episode_Termination/root_height")[0].value, 0.25)
             self.assertAlmostEqual(events.Scalars("Imagination_Reward/motion_body_pos")[0].value, 0.015)
             self.assertNotIn("Episode_Termination/foot_body_pos", events.Tags()["scalars"])

@@ -17,4 +17,5 @@ TERMINATION_METRICS = ("time_out", "clip_end", "fallen", "root_height", "root_ti
 SAMPLING_METRICS = (
     "sampling_entropy", "sampling_top1_prob", "sampling_top1_bin", "motion_sampling_prob_entropy",
     "sampling_visited_fraction", "sampling_return_mean", "sampling_return_min", "sampling_return_max",
+    "sampling_eligible_bin_fraction", "sampling_remaining_steps_mean", "sampling_short_tail_prob",
 )

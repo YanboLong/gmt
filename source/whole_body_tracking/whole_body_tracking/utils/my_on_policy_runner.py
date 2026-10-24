@@ -1,7 +1,9 @@
 import os
+from pathlib import Path
 
 from whole_body_tracking.rsl_rl.env import VecEnv
 from whole_body_tracking.rsl_rl.runners.on_policy_runner import OnPolicyRunner
+from whole_body_tracking.utils.rknn_export import export_checkpoint_rknn
 
 
 class MyOnPolicyRunner(OnPolicyRunner):
@@ -12,12 +14,14 @@ class MyOnPolicyRunner(OnPolicyRunner):
 
         export_model_dir = os.path.join(os.path.dirname(path), "exported")
         try:
-            export_motion_policy_as_onnx(
+            exported = export_motion_policy_as_onnx(
                 self.env.unwrapped, self.alg.policy, normalizer=self.obs_normalizer, path=export_model_dir
             )
             attach_onnx_metadata(self.env.unwrapped, "none", export_model_dir)
         except Exception as exc:
             print(f"[WARN] ONNX export failed (checkpoint still saved): {exc}")
+        else:
+            export_checkpoint_rknn({Path(model).with_suffix(".rknn").name: Path(model) for model in exported}, path)
         # if self.logger_type in ["wandb"]:
         #     policy_path = path.split("model")[0]
         #     filename = policy_path.split("/")[-2] + ".onnx"
@@ -40,12 +44,14 @@ class MotionOnPolicyRunner(OnPolicyRunner):
 
         export_model_dir = os.path.join(os.path.dirname(path), "exported")
         try:
-            export_motion_policy_as_onnx(
+            exported = export_motion_policy_as_onnx(
                 self.env.unwrapped, self.alg.policy, normalizer=self.obs_normalizer, path=export_model_dir
             )
             attach_onnx_metadata(self.env.unwrapped, "none", export_model_dir)
         except Exception as exc:
             print(f"[WARN] ONNX export failed (checkpoint still saved): {exc}")
+        else:
+            export_checkpoint_rknn({Path(model).with_suffix(".rknn").name: Path(model) for model in exported}, path)
         # if self.logger_type in ["wandb"]:
         #     policy_path = path.split("model")[0]
         #     filename = policy_path.split("/")[-2] + ".onnx"

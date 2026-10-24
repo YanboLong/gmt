@@ -90,6 +90,7 @@ def export_motion_policy_as_onnx(
 ):
     if not os.path.exists(path):
         os.makedirs(path, exist_ok=True)
+    exported_files = []
     if hasattr(actor_critic, "encoder_layers") and hasattr(actor_critic, "future_command_mlp"):
         policy_exporter = _OnnxMotionPolicyExporterTransformer1(env, actor_critic, normalizer, verbose)
     elif hasattr(actor_critic, "history_encoder") and hasattr(actor_critic, "command_encoder"):
@@ -103,9 +104,12 @@ def export_motion_policy_as_onnx(
             motion_ref_decoder_filename="gmt_motion_ref_decoder.onnx",
         )
         attach_onnx_metadata(env, "none", path, "gmt_decoder.onnx")
+        exported_files.extend(os.path.join(path, name) for name in ("gmt_encoder.onnx", "gmt_decoder.onnx"))
     else:
         policy_exporter = _OnnxMotionPolicyExporter(env, actor_critic, normalizer, verbose)
     policy_exporter.export(path, filename)
+    exported_files.append(os.path.join(path, filename))
+    return exported_files
 
 
 class _OnnxMotionPolicyExporter(_OnnxPolicyExporter):
@@ -350,6 +354,5 @@ class _OnnxMotionPolicyExporterTransformer1(_OnnxPolicyExporterTransformer1):
             ],
             dynamic_axes={},
         )
-
 
 

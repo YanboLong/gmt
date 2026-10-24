@@ -20,6 +20,51 @@
 retargeted 的积分残差、固定误差尺度、干净动作历史和按 horizon 缩放目标。这些不能作为
 “vibed 算法在 A3U 上已经复现”的证据。本节替代下方历史记录中的当前实现、默认预算及归因结论。
 
+### 片尾重置采样修正（2026-10-24）
+
+33000 轮 checkpoint 的 52,506 个起点 bin 中，bin 8098 对应一个 203 帧动作的
+第 200～201 帧，只剩 1～2 个可执行转移，但低回报 softmax 及历史权重让其采样概率达到
+约 50%。按该 checkpoint 的分布固定随机种子抽取 200,000 个起点，其中 50.455% 只剩
+不超过 2 步。这会产生大量快速结束的 episode，压低按已结束 episode 统计的平均长度，
+也使这些转移无法作为完整 H=32 步想象轨迹的起点。
+
+当前默认 `env.commands.motion.reset_min_remaining_s=1.0`：在 50Hz 下，重置起点至少
+留出 50 个真实参考转移。起点范围为 `0 <= start <= L-1-min(50,L-1)`。
+50/40/10 的采样混合只在有合法起点的 bin 上归一化，bin 内直接对合法区间均匀采样；
+不先采片尾再裁剪到某一帧，避免制造新的概率堆积。不到 1 秒的动作从第 0 帧开始，
+保留其完整可用时长。片尾仍正常终止，剩余参考、奖励、失败判据和第 0 帧完整动作评估均不变。
+
+这是针对当前动作库暴露的问题增加的采样约束，**不是论文或两个参考仓库已有的 1 秒要求**。
+vibed 只预留至少 1 步，当前对照版本的 retargeted 只预留至少 2 步，都不足以避免此问题。
+如需调整，可在原训练命令末尾添加 `env.commands.motion.reset_min_remaining_s=2.0`；
+设为 `0` 可恢复仅预留下一帧的起点范围，用于对照。
+
+可直接恢复现有 revision 4 checkpoint，无需重训网络。保留原始 bin 编号，恢复时屏蔽无效
+片尾的当前/历史概率，并仅清空合法起点范围发生变化的 bin 的统计，避免继续使用来自片尾
+瞬时奖励的旧标签。其余 bin 的统计、actor/world model/critic 和优化器均按原方式恢复。
+新的 sampler checkpoint 会保存最少剩余步数，后续以相同设置恢复不重复清空。
+
+对上述 checkpoint 使用新规则再次抽样 200,000 次，剩余不超过 2 步的比例降为 0；
+该动作库只有 3 段短于 1 秒的动作，它们从首帧开始，最短仍有 36 个真实转移。
+这是离线采样验证，实际 episode 长度和跟踪质量需在继续训练/完整评估后观察。
+
+该问题还叠加了参考数据异常：`bones-seed/230118/kneeling_start_001__A122_M.npz`
+共 203 帧，以训练 URDF 中左右 `knee_Link` 的小腿圆柱碰撞体计算，帧 96～202 至少一侧
+穿入 z=0 地面超过 5mm（107 帧，帧号从 0 开始），最深约 8.2cm，最后两帧仍约 7.8cm。
+文件的 `min_foot_height` 却始终为正，足底高度正常不能替代全身碰撞质检。
+最少剩余时长约束只解决退化的 reset 分布，不能使这条参考在物理上可行；该动作需隔离或
+修复重定向后重新验证接触。此次采样修正未修改原始 NPZ，也未自动排除此动作。
+
+新增终端、CSV 和 TensorBoard 指标：
+
+- `Metrics/motion/sampling_short_tail_prob`：当前重置分布下只剩不超过 2 步的概率。
+- `Metrics/motion/sampling_remaining_steps_mean`：重置起点到原始片尾的期望剩余步数，
+  尚未考虑 10 秒 episode 上限和实际摔倒，不能视为存活时长。
+- `Metrics/motion/sampling_eligible_bin_fraction`：仍有合法起点的 bin 占比。
+
+采样熵、已访问比例与回报范围针对合法 bin 计算。`Train/mean_episode_length` 继续如实
+统计完整训练 episode，不剔除短 episode 来美化数值；评估重点仍是完整动作完成率和跟踪误差。
+
 ### 500 轮预热的确切出处
 
 vibed `train.py:36-37` 默认 `warmup_steps=64`、`wm_only_iters=500`；`train.py:321`
@@ -210,8 +255,9 @@ GMT 现有任务常见的 `Metrics/motion/*`、`Episode_Termination/*` 命名：
 - `Metrics/motion/sampling_entropy, sampling_top1_prob, sampling_top1_bin,
   motion_sampling_prob_entropy, sampling_visited_fraction, sampling_return_mean,
   sampling_return_min, sampling_return_max`：实际 return sampler 的全库一秒 bin 概率，
-  不是 PPO tracking-error sampler。熵除以 log(bin 数/动作数)，单类别熵为 0；top1 bin 是
-  全局索引除以 bin 总数。return 统计只包含访问过的 bin，不把初始化占位值当观测；尚未访问时不输出。
+  不是 PPO tracking-error sampler。熵除以 log(合法 bin 数/动作数)，单类别熵为 0；top1 bin 是
+  全局索引除以原始 bin 总数。return 统计只包含访问过的合法 bin，不把初始化占位值当观测；
+  尚未访问时不输出。片尾修正后另有剩余参考时长、短片尾概率和合法 bin 比例，见前文。
 - `Train/episode_normalized_return` 是 episode 回报除以其实际步数及单步奖励上限后再平均，
   只用于对照参考仓库的训练指标，不能作为完整动作成功率。主 `Train/mean_reward` 仍是累计回报。
 - 世界模型记录训练 batch 的一步和窗口末步 NSE（`WorldModel/train_nse_1step` 与

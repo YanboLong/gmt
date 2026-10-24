@@ -1,5 +1,7 @@
 """Isaac Lab adapter. Reward capture runs after physics and before same-step reset."""
 
+from math import ceil, isfinite
+
 import torch
 from isaaclab.envs.mdp.events import randomize_rigid_body_material
 from isaaclab.utils import configclass
@@ -200,7 +202,11 @@ class SuperMimicMotionCommand(MotionCommand):
             raise ValueError(f"SuperMimic requires motion data resampled to {fps:g} Hz")
         if (self.motion_lengths < 2).any():
             raise ValueError("Each motion needs at least two frames")
-        self.return_sampler = ReturnSampler(self.motion_lengths, fps)
+        if not isfinite(cfg.reset_min_remaining_s) or cfg.reset_min_remaining_s < 0:
+            raise ValueError("reset_min_remaining_s must be finite and nonnegative")
+        self.return_sampler = ReturnSampler(
+            self.motion_lengths, fps, min_remaining_steps=max(1, ceil(cfg.reset_min_remaining_s * fps))
+        )
         layout = StateLayout(len(self.robot.joint_names), len(cfg.body_names))
         self.reference_bank = ReferenceBank(
             self.motion_tensors,
@@ -312,3 +318,5 @@ class SuperMimicMotionCommandCfg(MotionCommandCfg):
     reset_hard_limits: bool = True
     evaluation: bool = False
     reference_velocity: str = "auto"
+    # Only constrain reset starts; the policy still tracks the actual clip tail.
+    reset_min_remaining_s: float = 1.0

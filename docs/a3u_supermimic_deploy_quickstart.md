@@ -174,7 +174,9 @@ WBT、SONIC、SuperMimic，且任一控制器加载或预热失败都会阻止�
 默认 `align_heading: true`：首次实时窗口接入时，将参考的初始 yaw 对齐当前实测骨盆 yaw，
 之后保持该偏移，保留参考转向与 roll/pitch；断流恢复不重新对齐，退出重入会重新初始化。
 对齐复用公共控制器逻辑，终端显示 `[policy] heading aligned at entry: reference_offset_deg=...`。
-蓝色虚影使用独立的 `/a3/reference_visualization` 话题和仿真出生坐标系，并非策略对齐后的参考窗口。
+蓝色虚影使用独立的 `/a3/reference_visualization` 话题，并非策略对齐后的参考窗口。
+NPZ 播放器每次循环/切换动作时通过 `/a3/base_pose` 捕获实测 X/Y，重定位参考与虚影起点；
+世界坐标系虚影由 sim 直接显示，动作高度保留。位置反馈由新版仿真发布，需重启 sim 和播放器。
 
 旧评估目录中的配置仍是 `motion`；指定这些目录表示要播放其中配置的本地动作。
 实时参考直接兼容 GMT/SONIC 使用的 `/a3/joint_action` 消息；新鲜延迟窗口就绪后自动接入。
