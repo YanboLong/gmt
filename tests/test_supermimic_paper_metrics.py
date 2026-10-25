@@ -58,7 +58,10 @@ class PaperMetricsTests(unittest.TestCase):
         runner.obs = dict(state=seed["state"], context=seed["context"])
         runner.bank = SimpleNamespace(frames=lambda *args: (seed["state"][:, None].expand(-1, 11, -1), None))
         runner.history = SimpleNamespace(value=seed["history"], push=Mock())
-        runner.algorithm = SimpleNamespace(actor=Mock(return_value=torch.zeros(2, 29)), world=Mock())
+        runner.algorithm = SimpleNamespace(
+            _collect_action=Mock(return_value=torch.zeros(2, 29)),
+            _observe_transition=Mock(),
+        )
         runner.motion_stats, runner.replay = Mock(), Mock()
         runner.episodes = EpisodeStatistics(2, "cpu")
         env = SimpleNamespace(

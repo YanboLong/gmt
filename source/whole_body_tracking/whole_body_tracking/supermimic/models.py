@@ -31,19 +31,21 @@ class RunningNorm(nn.Module):
 
     @torch.no_grad()
     def update(self, x):
-        if self.count >= self.max_count:
-            return
         x = x.detach().reshape(-1, x.shape[-1]).float()
         if not x.numel():
             return
+        # Keep the original whole-batch cap semantics without reading a CUDA
+        # scalar in Python on every environment step. This also permits a single
+        # full graph for collection and world-model normalization updates.
+        enabled = self.count < self.max_count
         n = x.shape[0]
         mean, var = x.mean(0), x.var(0, unbiased=False)
         total = self.count + n
         delta = mean - self.mean
         merged = (self.var * self.count + var * n + delta.square() * self.count * n / total) / total
-        self.mean.add_(delta * n / total)
-        self.var.copy_(merged.clamp_min(0))
-        self.count.copy_(total)
+        self.mean.copy_(torch.where(enabled, self.mean + delta * n / total, self.mean))
+        self.var.copy_(torch.where(enabled, merged.clamp_min(0), self.var))
+        self.count.copy_(torch.where(enabled, total, self.count))
 
     def std(self):
         return (self.var + self.eps**2).sqrt()
@@ -143,8 +145,11 @@ class MotionPolicy(nn.Module):
             self.decoder[-1].weight.mul_(0.01)
         nn.init.zeros_(self.decoder[-1].bias)
 
+    def encode_motion(self, goal):
+        return torch.tanh(run_mlp(self.encoder, self.goal_norm(goal), self.amp))
+
     def forward(self, history, goal):
-        latent = torch.tanh(run_mlp(self.encoder, self.goal_norm(goal), self.amp))
+        latent = self.encode_motion(goal)
         return run_mlp(self.decoder, torch.cat((latent, self.obs_norm(history).flatten(-2)), -1), self.amp)
 
 

@@ -1,0 +1,21 @@
+{
+  "ruff": {
+    "returncode": 1,
+    "lines": 606
+  },
+  "format": {
+    "returncode": 1,
+    "lines": 388
+  },
+  "diff": {
+    "returncode": 0,
+    "lines": 0
+  },
+  "mirax_content": {
+    "returncode": 1,
+    "lines": 0
+  },
+  "mirax_paths": {
+    "count": 0
+  }
+}

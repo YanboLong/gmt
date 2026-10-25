@@ -44,9 +44,7 @@ def _gmt_apply_dist_physical_gpus() -> None:
         return
     lr = int(lr_s)
     if lr >= len(ids):
-        raise RuntimeError(
-            f"LOCAL_RANK={lr} 超出 GMT_DIST_PHYSICAL_GPUS 长度 ({len(ids)}): {ids}"
-        )
+        raise RuntimeError(f"LOCAL_RANK={lr} 超出 GMT_DIST_PHYSICAL_GPUS 长度 ({len(ids)}): {ids}")
     os.environ["CUDA_VISIBLE_DEVICES"] = ids[lr]
     os.environ["GMT_DIST_ONE_VISIBLE_GPU"] = "1"
     print(f"[GMT] LOCAL_RANK={lr} → 仅可见物理 GPU {ids[lr]}（CUDA 内为 cuda:0）")
@@ -87,9 +85,11 @@ else:
     add_launcher_args(parser)
 _bootstrap.add_legacy_headless_arg(parser)
 # --viz accepts multiple values; keep trailing Hydra overrides out of that list.
-_overrides = [token for token in sys.argv[1:] if "=" in token and token.startswith(
-    ("agent.", "env.", "physics=", "renderer=", "presets=")
-)]
+_overrides = [
+    token
+    for token in sys.argv[1:]
+    if "=" in token and token.startswith(("agent.", "env.", "physics=", "renderer=", "presets="))
+]
 args_cli, hydra_args = parser.parse_known_args([token for token in sys.argv[1:] if token not in _overrides])
 hydra_args += _overrides
 
@@ -98,7 +98,7 @@ if args_cli.check:
     import whole_body_tracking.tasks  # noqa: F401
     from whole_body_tracking.utils.helpers import resolve_env_cfg_with_presets
 
-    if args_cli.task != "Tracking-Flat-A3U-SuperMimic-v0":
+    if "supermimic_cfg_entry_point" not in gym.spec(args_cli.task).kwargs:
         parser.error("--check is currently supported only for SuperMimic tasks")
     env_cfg, agent_cfg = resolve_env_cfg_with_presets(
         args_cli.task, hydra_args, agent_cfg_entry_point="supermimic_cfg_entry_point"
@@ -117,13 +117,23 @@ if args_cli.check:
     env_cfg.seed = agent_cfg.seed
     agent_cfg.device = args_cli.device
     agent_cfg.validate()
+    if hasattr(env_cfg, "configure_depth_camera"):
+        env_cfg.configure_depth_camera()
     env_cfg.validate()
-    print(json.dumps({
-        "task": args_cli.task, "entry_point": gym.spec(args_cli.task).entry_point,
-        "num_envs": env_cfg.scene.num_envs, "motion_file": str(motion_path),
-        "physics": type(env_cfg.sim.physics).__name__, "agent": agent_cfg.to_dict(),
-        "simulation_launched": False,
-    }, indent=2))
+    print(
+        json.dumps(
+            {
+                "task": args_cli.task,
+                "entry_point": gym.spec(args_cli.task).entry_point,
+                "num_envs": env_cfg.scene.num_envs,
+                "motion_file": str(motion_path),
+                "physics": type(env_cfg.sim.physics).__name__,
+                "agent": agent_cfg.to_dict(),
+                "simulation_launched": False,
+            },
+            indent=2,
+        )
+    )
     raise SystemExit(0)
 
 # always enable cameras to record video
@@ -138,9 +148,7 @@ _gmt_apply_dist_physical_gpus()
 # launch_simulation / AppLauncher 在 distributed=True 时会把 active_gpu / physics_gpu 设为 LOCAL_RANK。
 # 每进程仅 1 张可见 GPU（GMT_DIST_ONE_VISIBLE_GPU）时 CUDA 只有 ordinal 0，必须用 0 否则会
 # cudaErrorInvalidDevice → “CUDA in bad state” / PhysX 无法创建 context。
-_gmt_single_visible = os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1" and getattr(
-    args_cli, "distributed", False
-)
+_gmt_single_visible = os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1" and getattr(args_cli, "distributed", False)
 _gmt_saved_app_distributed = False
 if _gmt_single_visible:
     _gmt_saved_app_distributed = args_cli.distributed
@@ -158,21 +166,21 @@ if _gmt_single_visible:
 
 _bootstrap.ensure_urdf_physx_schemas_if_kitless(args_cli)
 
-import gymnasium as gym
-import torch
 from datetime import datetime
 
+import gymnasium as gym
+import torch
+
+# Import extensions to set up environment tasks.
+# Do not import DirectMARLEnv / ManagerBasedRLEnv / exporters here: they load pxr
+# before SimulationApp and break --viz kit.
+import whole_body_tracking.tasks  # noqa: F401
 from isaaclab.app import launch_simulation
 from isaaclab.envs import DirectMARLEnvCfg, DirectRLEnvCfg, ManagerBasedRLEnvCfg
 from isaaclab_rl.entrypoints.common import apply_video_recording, dump_train_configs, pre_launch_video_config
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
 from isaaclab_tasks.utils import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
-
-# Import extensions to set up environment tasks.
-# Do not import DirectMARLEnv / ManagerBasedRLEnv / exporters here: they load pxr
-# before SimulationApp and break --viz kit.
-import whole_body_tracking.tasks  # noqa: F401
 
 _supermimic = "supermimic_cfg_entry_point" in gym.spec(args_cli.task).kwargs
 _agent_entry_point = "supermimic_cfg_entry_point" if _supermimic else "rsl_rl_cfg_entry_point"
@@ -220,9 +228,7 @@ def _gmt_get_resume_checkpoint_path(log_root_path: str, load_run: str, checkpoin
         if model_checkpoints:
             model_checkpoints.sort(key=lambda m: f"{m:0>15}")
             return os.path.join(run_path, model_checkpoints[-1])
-    raise ValueError(
-        f"No checkpoints in any run directory under '{log_root_path}' match '{checkpoint}'."
-    )
+    raise ValueError(f"No checkpoints in any run directory under '{log_root_path}' match '{checkpoint}'.")
 
 
 def _gmt_make_synced_log_dir(log_root_path: str, run_name: str) -> str:
@@ -238,8 +244,7 @@ def _gmt_make_synced_log_dir(log_root_path: str, run_name: str) -> str:
     rank = _gmt_torch_rank()
     world_size = int(os.environ.get("WORLD_SIZE", "1"))
     print(
-        f"[GMT][rank={rank}] syncing log dir (world_size={world_size}, "
-        f"dist_init={dist.is_initialized()})...",
+        f"[GMT][rank={rank}] syncing log dir (world_size={world_size}, dist_init={dist.is_initialized()})...",
         flush=True,
     )
     if not dist.is_initialized():
@@ -335,6 +340,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if _supermimic:
         agent_cfg.device = env_cfg.sim.device
         agent_cfg.validate()
+        if hasattr(env_cfg, "configure_depth_camera"):
+            env_cfg.configure_depth_camera()
         env_cfg.actions.joint_pos.noise_std = agent_cfg.action_noise
         motion_path = Path(env_cfg.commands.motion.motion_file)
         if not motion_path.exists():
@@ -348,9 +355,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     # resume 须在创建本次 run 目录之前解析，否则新空目录会被 load_run=.* 当成最新 run
     resume_path = None
     if agent_cfg.resume:
-        resume_path = _gmt_get_resume_checkpoint_path(
-            log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint
-        )
+        resume_path = _gmt_get_resume_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         print(f"[INFO]: Resume checkpoint: {resume_path}", flush=True)
     # specify directory for logging runs: {time-stamp}_{run_name}
     log_dir = _gmt_make_synced_log_dir(log_root_path, agent_cfg.run_name or "")
@@ -372,6 +377,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         _bootstrap.ensure_urdf_physx_schemas()
         env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
         from whole_body_tracking.utils.robot_layout import record_robot_layout
+
         if _gmt_torch_rank() == 0:
             record_robot_layout(env.unwrapped, log_dir, playback=False)
             if getattr(getattr(env_cfg, "actions", None), "joint_pos", None) is not None:
@@ -401,7 +407,16 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         if _supermimic:
             from whole_body_tracking.supermimic.runner import SuperMimicRunner
 
-            runner = SuperMimicRunner(env.unwrapped, agent_cfg, log_dir)
+            runner_cls = SuperMimicRunner
+            if args_cli.task == "Tracking-Terrain-A3U-SuperMimic-v0":
+                from whole_body_tracking.supermimic.depth_runner import DepthSuperMimicRunner
+
+                runner_cls = DepthSuperMimicRunner
+            if args_cli.task.endswith("-SuperMimic-gmt-v0"):
+                from whole_body_tracking.supermimic.gmt_runner import GmtDepthSuperMimicRunner, GmtSuperMimicRunner
+
+                runner_cls = GmtDepthSuperMimicRunner if "-Terrain-" in args_cli.task else GmtSuperMimicRunner
+            runner = runner_cls(env.unwrapped, agent_cfg, log_dir)
         else:
             from isaaclab.envs import DirectMARLEnv, multi_agent_to_single_agent
             from whole_body_tracking.utils.my_on_policy_runner import MotionOnPolicyRunner as OnPolicyRunner
@@ -430,12 +445,17 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         # Keep initialization/JIT startup separate from synchronized iteration timing.
         training_start = time.perf_counter()
         if _gmt_torch_rank() == 0:
-            Path(log_dir, "startup_timing.json").write_text(json.dumps({
-                "startup_s": training_start - _PROCESS_START,
-                "physics": type(env_cfg.sim.physics).__name__,
-                "num_envs": env_cfg.scene.num_envs,
-                "steps_per_env": agent_cfg.collection_steps(0) if _supermimic else agent_cfg.num_steps_per_env,
-            }, indent=2))
+            Path(log_dir, "startup_timing.json").write_text(
+                json.dumps(
+                    {
+                        "startup_s": training_start - _PROCESS_START,
+                        "physics": type(env_cfg.sim.physics).__name__,
+                        "num_envs": env_cfg.scene.num_envs,
+                        "steps_per_env": agent_cfg.collection_steps(0) if _supermimic else agent_cfg.num_steps_per_env,
+                    },
+                    indent=2,
+                )
+            )
         # run training
         try:
             if _supermimic:
@@ -447,15 +467,22 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             env.close()
 
         if _gmt_torch_rank() == 0:
-            Path(log_dir, "training_completion.json").write_text(json.dumps({
-                "completed_iterations": agent_cfg.max_iterations,
-                "learn_wall_s": training_finished - training_start,
-                "process_wall_s_before_close": training_finished - _PROCESS_START,
-                "cuda_max_memory_allocated_bytes": (
-                    torch.cuda.max_memory_allocated() if torch.cuda.is_available() else 0
-                ),
-                "cuda_max_memory_reserved_bytes": torch.cuda.max_memory_reserved() if torch.cuda.is_available() else 0,
-            }, indent=2))
+            Path(log_dir, "training_completion.json").write_text(
+                json.dumps(
+                    {
+                        "completed_iterations": agent_cfg.max_iterations,
+                        "learn_wall_s": training_finished - training_start,
+                        "process_wall_s_before_close": training_finished - _PROCESS_START,
+                        "cuda_max_memory_allocated_bytes": (
+                            torch.cuda.max_memory_allocated() if torch.cuda.is_available() else 0
+                        ),
+                        "cuda_max_memory_reserved_bytes": torch.cuda.max_memory_reserved()
+                        if torch.cuda.is_available()
+                        else 0,
+                    },
+                    indent=2,
+                )
+            )
 
 
 if __name__ == "__main__":

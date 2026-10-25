@@ -4,15 +4,20 @@ import torch
 
 
 class ReplayBuffer:
-    def __init__(self, capacity, num_envs, device="cpu"):
+    def __init__(self, capacity, num_envs, device="cpu", *, extra_fields=()):
         self.capacity, self.num_envs = capacity, num_envs
         self.device = torch.device(device)
         self.data = {}
         self.total = 0
         self.episode = torch.zeros(num_envs, dtype=torch.long, device=self.device)
+        self.extra_fields = set(extra_fields)
 
     def __len__(self):
         return min(self.total, self.capacity)
+
+    def storage_fields(self, transition):
+        """Fields requiring independent storage; protocol variants may share exact aliases."""
+        return transition
 
     @torch.no_grad()
     def append(self, **transition):
@@ -26,7 +31,7 @@ class ReplayBuffer:
             "truncated",
             "motion",
             "frame",
-        }
+        } | self.extra_fields
         if transition.keys() != required:
             raise ValueError(f"Replay fields must be {sorted(required)}")
         for name, value in transition.items():
@@ -34,7 +39,7 @@ class ReplayBuffer:
                 raise ValueError(f"Invalid environment dimension: {name}")
             if value.is_floating_point() and not torch.isfinite(value).all():
                 raise FloatingPointError(f"Nonfinite replay field: {name}")
-        transition = dict(transition, episode=self.episode)
+        transition = self.storage_fields(dict(transition, episode=self.episode))
         # Preserve the terminal state before auto-reset, including executed-action
         # history. Do not rebuild it from post-reset simulator views.
         if not self.data:

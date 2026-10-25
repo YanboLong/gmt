@@ -7,7 +7,7 @@ from isaaclab_newton.sim.schemas import NewtonArticulationCfg
 from isaaclab_physx.sim.schemas import PhysxArticulationCfg
 
 from whole_body_tracking.assets import ASSET_DIR
-from whole_body_tracking.robots.actuator import MiraxImplicitActuatorCfg
+from whole_body_tracking.robots.actuator import ScaledImplicitActuatorCfg
 
 # Reflected rotor inertia, same formulas as gear_sonic.utils.a3_motor_params.
 ARMATURE_PFP_78_58 = 30.118e-6 * 20.03 * 20.03
@@ -83,7 +83,8 @@ BODY_ORDER = [
 
 A3U_CFG = ArticulationCfg(
     spawn=sim_utils.UsdFileCfg(
-        usd_path=f"{ASSET_DIR}/a3_ultra_description/usd/a3u_29dof.usd",
+        usd_path=f"{ASSET_DIR}/a3_ultra_description_collision_opt/usd/a3u_29dof_mjcf/a3u_29dof.usda",
+        variants={"Physics": "mujoco"},
         activate_contact_sensors=True,
         # Sim 6 importer parks convex collisions on instance prototypes.
         make_uninstanceable=True,
@@ -145,7 +146,7 @@ A3U_CFG = ArticulationCfg(
     body_ordering=BODY_ORDER,
     actuators={
         # Action scale is 0.25 * effort / stiffness, same as A3_024.
-        "legs": MiraxImplicitActuatorCfg(
+        "legs": ScaledImplicitActuatorCfg(
             joint_names_expr=[
                 ".*_hip_roll_joint",
                 ".*_hip_yaw_joint",
@@ -196,7 +197,7 @@ A3U_CFG = ArticulationCfg(
             },
             action_scale_factor=0.25,
         ),
-        "feet": MiraxImplicitActuatorCfg(
+        "feet": ScaledImplicitActuatorCfg(
             joint_names_expr=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
             joint_effort_limit={
                 ".*_ankle_pitch_joint": 118.2,
@@ -228,7 +229,7 @@ A3U_CFG = ArticulationCfg(
             },
             action_scale_factor=0.25,
         ),
-        "waist": MiraxImplicitActuatorCfg(
+        "waist": ScaledImplicitActuatorCfg(
             joint_names_expr=["waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint"],
             joint_effort_limit={
                 "waist_yaw_joint": 200.0,
@@ -267,7 +268,7 @@ A3U_CFG = ArticulationCfg(
             },
             action_scale_factor=0.25,
         ),
-        "arms": MiraxImplicitActuatorCfg(
+        "arms": ScaledImplicitActuatorCfg(
             joint_names_expr=[
                 ".*_shoulder_pitch_joint",
                 ".*_shoulder_roll_joint",

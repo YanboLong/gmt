@@ -4,8 +4,27 @@
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
+
+
+def _dispatch_supermimic():
+    """Select the existing algorithm player before constructing a PPO runner."""
+    selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    selector.add_argument("--task")
+    selection, _ = selector.parse_known_args(sys.argv[1:])
+    if selection.task in {
+        "Tracking-Flat-A3U-SuperMimic-v0",
+        "Tracking-Terrain-A3U-SuperMimic-v0",
+        "Tracking-Flat-A3U-SuperMimic-gmt-v0",
+        "Tracking-Terrain-A3U-SuperMimic-gmt-v0",
+    }:
+        player = Path(__file__).resolve().parents[1] / "supermimic/play.py"
+        os.execv(sys.executable, [sys.executable, str(player), *sys.argv[1:]])
+
+
+_dispatch_supermimic()
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _bootstrap
@@ -58,21 +77,20 @@ sys.argv = [sys.argv[0]] + hydra_args
 
 _bootstrap.ensure_urdf_physx_schemas_if_kitless(args_cli)
 
-import gymnasium as gym
-import os
 import pathlib
+
+import gymnasium as gym
 import torch
 
+# Import extensions to set up environment tasks.
+# Delay DirectMARLEnv / exporter / runner imports until after SimulationApp.
+import whole_body_tracking.tasks  # noqa: F401
 from isaaclab.app import launch_simulation
 from isaaclab.envs import DirectMARLEnvCfg, DirectRLEnvCfg, ManagerBasedRLEnvCfg
 from isaaclab_rl.entrypoints.common import apply_video_recording, pre_launch_video_config
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
 from isaaclab_tasks.utils import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
-
-# Import extensions to set up environment tasks.
-# Delay DirectMARLEnv / exporter / runner imports until after SimulationApp.
-import whole_body_tracking.tasks  # noqa: F401
 
 
 @hydra_task_config(args_cli.task, "rsl_rl_cfg_entry_point", play_mode=not args_cli.train_env_cfg)
@@ -144,6 +162,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         _bootstrap.ensure_urdf_physx_schemas()
         env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)
         from whole_body_tracking.utils.robot_layout import record_robot_layout
+
         record_robot_layout(env.unwrapped, log_dir, playback=True)
 
         from isaaclab.envs import DirectMARLEnv, multi_agent_to_single_agent
@@ -175,7 +194,9 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                 path=export_model_dir,
                 filename="policy.onnx",
             )
-            attach_onnx_metadata(env.unwrapped, args_cli.wandb_path if args_cli.wandb_path else "none", export_model_dir)
+            attach_onnx_metadata(
+                env.unwrapped, args_cli.wandb_path if args_cli.wandb_path else "none", export_model_dir
+            )
 
         # reset environment
         from whole_body_tracking.rsl_rl.env import split_rsl_rl_obs
@@ -228,13 +249,18 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                 for key in sorted(eval_metric_sums):
                     print(f"[eval] {key}: {eval_metric_sums[key] / eval_episodes:.4f}")
 
-        Path(log_dir, "playback_completion.json").write_text(json.dumps({
-            "completed_steps": timestep,
-            "physics": type(env_cfg.sim.physics).__name__,
-            "num_envs": env_cfg.scene.num_envs,
-            "checkpoint": resume_path,
-            "layout_verified": Path(log_dir, "robot_layout.json").exists(),
-        }, indent=2))
+        Path(log_dir, "playback_completion.json").write_text(
+            json.dumps(
+                {
+                    "completed_steps": timestep,
+                    "physics": type(env_cfg.sim.physics).__name__,
+                    "num_envs": env_cfg.scene.num_envs,
+                    "checkpoint": resume_path,
+                    "layout_verified": Path(log_dir, "robot_layout.json").exists(),
+                },
+                indent=2,
+            )
+        )
         print(f"[PLAY] Completed {timestep} control steps")
         # close the simulator
         env.close()

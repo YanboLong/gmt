@@ -1,0 +1,50 @@
+[
+  {
+    "file": "scripts/batch_pkl_to_npz.py",
+    "HEAD_format_exit": 1
+  },
+  {
+    "file": "scripts/convert_urdf_to_usd.py",
+    "HEAD_format_exit": 1
+  },
+  {
+    "file": "scripts/pkl_to_npz.py",
+    "HEAD_format_exit": 1
+  },
+  {
+    "file": "scripts/rsl_rl/export_sonic_onnx.py",
+    "HEAD_format_exit": 1
+  },
+  {
+    "file": "scripts/sim2sim_mujoco.py",
+    "HEAD_format_exit": 1
+  },
+  {
+    "file": "source/whole_body_tracking/whole_body_tracking/robots/a3u.py",
+    "HEAD_format_exit": 1
+  },
+  {
+    "file": "source/whole_body_tracking/whole_body_tracking/robots/actuator.py",
+    "HEAD_format_exit": 1
+  },
+  {
+    "file": "source/whole_body_tracking/whole_body_tracking/rsl_rl/algorithms/amp.py",
+    "HEAD_format_exit": 1
+  },
+  {
+    "file": "source/whole_body_tracking/whole_body_tracking/rsl_rl/rl_cfg.py",
+    "HEAD_format_exit": 1
+  },
+  {
+    "file": "source/whole_body_tracking/whole_body_tracking/supermimic/depth_inference.py",
+    "HEAD_format_exit": null
+  },
+  {
+    "file": "source/whole_body_tracking/whole_body_tracking/supermimic/metrics.py",
+    "HEAD_format_exit": 1
+  },
+  {
+    "file": "source/whole_body_tracking/whole_body_tracking/tasks/tracking/a3u_tracking_env_cfg.py",
+    "HEAD_format_exit": 1
+  }
+]

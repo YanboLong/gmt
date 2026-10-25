@@ -77,7 +77,7 @@ class AMPExpertBuffer:
         self.gap = self.history_length - 1
         self.amp_dim = 2 * self.single_dim
 
-        # motion 专家单帧 root：``cfg.body_names[0]`` 在 loader 过滤后的下标（mirax2.1 为 base_link）
+        # motion 专家单帧 root：``cfg.body_names[0]`` 在 loader 过滤后的下标
         root_idx = motion_command.cfg.body_names.index(amp_root_body_name)
 
         all_pairs: list[torch.Tensor] = []
@@ -312,7 +312,7 @@ class AMPManager:
         self.gap = self.history_length - 1
         self.amp_dim = 2 * self.single_dim
         self.num_envs = env.num_envs
-        # 与专家 motion 侧同一刚体（默认 body_names[0]，mirax2.1 为 base_link；勿用 anchor/torso）
+        # 与专家 motion 侧同一刚体（默认 body_names[0]；勿用 anchor/torso）
         if amp_root_body_name is None:
             amp_root_body_name = self.motion_command.cfg.body_names[0]
         self.amp_root_body_name = amp_root_body_name

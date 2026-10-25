@@ -13,14 +13,14 @@
 示例::
 
   python scripts/rsl_rl/export_sonic_onnx.py \\
-    --checkpoint logs/rsl_rl/MIRAX2.1_flat_sonic/2026-xx-xx_xx-xx-xx/model_30000.pt
+    --checkpoint logs/rsl_rl/a3u_flat_sonic/2026-xx-xx_xx-xx-xx/model_30000.pt
 
   python scripts/rsl_rl/export_sonic_onnx.py \\
-    --experiment-name MIRAX2.1_flat_sonic --load-run 2026-xx-xx_xx-xx-xx --checkpoint model_30000.pt
+    --experiment-name a3u_flat_sonic --load-run 2026-xx-xx_xx-xx-xx --checkpoint model_30000.pt
 
   python scripts/rsl_rl/export_sonic_onnx.py \\
-    --task Tracking-Flat-MIRAX2.1-Sonic-v0 \\
-    --checkpoint logs/rsl_rl/MIRAX2.1_flat_sonic/.../model_30000.pt
+    --task Tracking-Flat-A3U-Sonic-v0 \\
+    --checkpoint logs/rsl_rl/a3u_flat_sonic/.../model_30000.pt
 """
 
 from __future__ import annotations
@@ -60,44 +60,13 @@ from whole_body_tracking.rsl_rl.exporter import export_sonic_policy_onnx_segment
 from whole_body_tracking.rsl_rl.modules.sonic_robot_motion_actor_critic import SonicRobotMotionActorCritic
 from whole_body_tracking.utils.onnx_deploy_metadata import (
     attach_sonic_decoder_metadata,
+    find_env_yaml_near_checkpoint,
+    load_joint_names_file,
     print_deploy_joint_metadata,
+    read_joint_names_from_onnx,
 )
 
-DEFAULT_TASK_NAME = "Tracking-Flat-MIRAX2.1-Sonic-v0"
-
-# 与 play 写入的 gmt_decoder.onnx metadata 一致（MIRAX2.1_flat_sonic_amp run，PhysX dof 顺序）
-# 来源: logs/rsl_rl/MIRAX2.1_flat_sonic_amp/2026-06-01_19-56-14_gmt/exported/gmt_decoder.onnx
-MIRAX2_1_DEPLOY_JOINT_NAMES: tuple[str, ...] = (
-    "left_hip_pitch_joint",
-    "right_hip_pitch_joint",
-    "waist_yaw_joint",
-    "left_hip_roll_joint",
-    "right_hip_roll_joint",
-    "waist_roll_joint",
-    "left_hip_yaw_joint",
-    "right_hip_yaw_joint",
-    "torso_pitch_joint",
-    "left_knee_joint",
-    "right_knee_joint",
-    "head_yaw_joint",
-    "left_shoulder_pitch_joint",
-    "right_shoulder_pitch_joint",
-    "left_ankle_pitch_joint",
-    "right_ankle_pitch_joint",
-    "head_pitch_joint",
-    "left_shoulder_roll_joint",
-    "right_shoulder_roll_joint",
-    "left_ankle_roll_joint",
-    "right_ankle_roll_joint",
-    "left_shoulder_yaw_joint",
-    "right_shoulder_yaw_joint",
-    "left_elbow_pitch_joint",
-    "right_elbow_pitch_joint",
-    "left_elbow_yaw_joint",
-    "right_elbow_yaw_joint",
-    "left_wist_roll_joint",
-    "right_wist_roll_joint",
-)
+DEFAULT_TASK_NAME = "Tracking-Flat-A3U-Sonic-v0"
 
 _SONIC_POLICY_CFG_KEYS = (
     "init_noise_std",
@@ -184,7 +153,7 @@ def _eval_cfg_ast(node: ast.AST | None, env: dict[str, Any]) -> Any:
         return tuple(_eval_cfg_ast(x, env) for x in node.elts)
     if isinstance(node, ast.Dict):
         out: dict[Any, Any] = {}
-        for key_node, val_node in zip(node.keys, node.values):
+        for key_node, val_node in zip(node.keys, node.values, strict=True):
             if key_node is None:
                 raise ValueError("配置解析不支持 dict 解包语法")
             out[_eval_cfg_ast(key_node, env)] = _eval_cfg_ast(val_node, env)
@@ -374,6 +343,65 @@ def _build_sonic_policy(
     return policy
 
 
+def _joint_names_from_env_yaml(path: Path) -> list[str] | None:
+    """Read the articulation's explicit saved order without loading Python YAML tags."""
+    text = path.read_text(encoding="utf-8")
+    match = re.search(r"^([ \t]*)joint_ordering:[ \t]*\n((?:\1[ \t]*-[^\n]*\n)+)", text, re.MULTILINE)
+    if match is None:
+        return None
+    return [line.strip()[1:].strip().strip("\"'") for line in match[2].splitlines()]
+
+
+def _task_joint_names(agent_entry: str) -> list[str] | None:
+    # A3U explicitly fixes the simulator order. Read its source-of-truth literal
+    # without importing Isaac Lab, which would require a running simulator.
+    if ".config.a3u.agents." not in agent_entry:
+        return None
+    path = _PKG_INNER / "robots" / "a3u.py"
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == "JOINT_ORDER" for target in node.targets
+        ):
+            return list(ast.literal_eval(node.value))
+    raise ValueError(f"A3U robot configuration has no explicit JOINT_ORDER: {path}")
+
+
+def _resolve_deploy_joint_names(args, checkpoint, checkpoint_path, agent_entry, num_actions):
+    """Resolve action order from explicit metadata, the saved environment, or task."""
+    names, source = None, None
+    if args.joint_names_file:
+        names = load_joint_names_file(args.joint_names_file)
+        source = f"--joint-names-file {args.joint_names_file}"
+    elif args.reference_onnx:
+        names = read_joint_names_from_onnx(args.reference_onnx)
+        source = f"--reference-onnx {args.reference_onnx}"
+    else:
+        for key in ("contract", "metadata"):
+            metadata = checkpoint.get(key, {})
+            if isinstance(metadata, dict) and metadata.get("joint_names"):
+                names, source = metadata["joint_names"], f"checkpoint {key}.joint_names"
+                break
+        if names is None:
+            env_path = Path(args.env_yaml) if args.env_yaml else find_env_yaml_near_checkpoint(checkpoint_path)
+            if env_path is not None:
+                names = _joint_names_from_env_yaml(env_path)
+                if names is not None:
+                    source = f"{env_path}: joint_ordering"
+        if names is None:
+            names = _task_joint_names(agent_entry)
+            source = f"task robot configuration ({agent_entry})"
+    if names is None:
+        raise ValueError(
+            "无法确定实际关节顺序；请提供 --joint-names-file、--reference-onnx，或带 joint_ordering 的 --env-yaml。"
+        )
+    if not isinstance(names, (list, tuple)) or any(not isinstance(name, str) or not name for name in names):
+        raise ValueError("joint_names must be a nonempty list of joint names")
+    names = list(names)
+    if len(names) != num_actions or len(set(names)) != len(names):
+        raise ValueError(f"joint_names has {len(names)} entries for {num_actions} actions, or contains duplicates")
+    return names, source
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="离线导出 Sonic 策略 ONNX（无需仿真）。")
     parser.add_argument(
@@ -527,18 +555,9 @@ def main() -> None:
 
     if not args.no_metadata:
         try:
-            deploy_joint_names: list[str] = list(MIRAX2_1_DEPLOY_JOINT_NAMES)
-            joint_source = "MIRAX2_1_DEPLOY_JOINT_NAMES（与 play exported/gmt_decoder.onnx 一致）"
-            if args.joint_names_file:
-                from whole_body_tracking.utils.onnx_deploy_metadata import load_joint_names_file
-
-                deploy_joint_names = load_joint_names_file(args.joint_names_file)
-                joint_source = f"--joint-names-file {args.joint_names_file}"
-            elif args.reference_onnx:
-                from whole_body_tracking.utils.onnx_deploy_metadata import read_joint_names_from_onnx
-
-                deploy_joint_names = read_joint_names_from_onnx(args.reference_onnx)
-                joint_source = f"--reference-onnx {args.reference_onnx}"
+            deploy_joint_names, joint_source = _resolve_deploy_joint_names(
+                args, loaded, ckpt_path, agent_cfg_entry, policy.actor.fc_out.out_features
+            )
 
             meta_path, metadata, _ = attach_sonic_decoder_metadata(
                 out_dir,

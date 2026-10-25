@@ -32,6 +32,7 @@ data/
 **/.neptune/*
 docker/artifacts/
 *.tmp
+.ruff_cache
 
 # Isaac-Sim packman
 _isaac_sim*

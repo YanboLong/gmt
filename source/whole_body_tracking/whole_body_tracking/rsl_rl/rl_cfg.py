@@ -224,7 +224,7 @@ class RslRlAmpCfg:
     """gate 输出熵正则系数（鼓励多 head 多样性）。"""
 
     amp_root_body_name: str | None = None
-    """AMP 单帧 root 刚体名；``None`` 时用 ``MotionCommand.cfg.body_names[0]``（mirax2.1 为 base_link）。
+    """AMP 单帧 root 刚体名；``None`` 时用 ``MotionCommand.cfg.body_names[0]``。
     勿与 ``anchor_body_name``（torso_pitch_link）混用。"""
 
     history_length: int = 2

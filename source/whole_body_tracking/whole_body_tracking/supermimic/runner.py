@@ -14,7 +14,6 @@ from .algorithm import SuperMimic
 from .diagnostics import MotionStatistics, format_metrics
 from .exporter import export_checkpoint
 from .metrics import EPISODE_METRICS, SAMPLING_METRICS, TERMINATION_METRICS, TRACKING_METRICS
-from .models import MotionPolicy
 from .replay import ReplayBuffer
 
 FORMAT_VERSION = 2
@@ -149,16 +148,13 @@ def validate_contract(actual, expected):
 
 
 class PolicyHistory:
-    def __init__(self, math, length, noisy=True):
+    def __init__(self, math, length, noisy=True, observation_fn=None):
         self.math, self.length, self.noisy = math, length, noisy
         self.value = None
+        self.observation_fn = observation_fn or (math.noisy_observation if noisy else math.observation)
 
     def push(self, state, context, reference, reset=None):
-        obs = (
-            self.math.noisy_observation(state, context, reference)
-            if self.noisy
-            else self.math.observation(state, context, reference)
-        )
+        obs = self.observation_fn(state, context, reference)
         if self.value is None:
             self.value = obs[:, None].expand(-1, self.length, -1).clone()
         else:
@@ -178,19 +174,33 @@ class SuperMimicRunner:
         self.command.return_sampler.gamma = cfg.gamma
         self.bank = self.command.reference_bank
         self.math = env.supermimic_math
-        self.algorithm = SuperMimic(self.math, cfg)
-        self.replay = ReplayBuffer(
-            cfg.replay_steps, env.num_envs, env.device if cfg.replay_device in {"gpu", "cuda"} else cfg.replay_device
-        )
-        self.history = PolicyHistory(self.math, cfg.history_length)
+        self.algorithm = self.make_algorithm()
+        self.replay = self.make_replay()
+        self.history = PolicyHistory(self.math, cfg.history_length, observation_fn=self.algorithm._history_observation)
         self.episodes = EpisodeStatistics(env.num_envs, env.device, cfg.episode_buffer_size, 5 * env.step_dt)
         self.motion_stats = MotionStatistics(self.command.motion_files, env.num_envs, env.device)
         self.iteration = 0
         self.sim_steps = 0
-        self.contract = robot_contract(env)
+        self.contract = self.make_contract()
         self.directory.joinpath("config.json").write_text(json.dumps(asdict(cfg), indent=2) + "\n")
         self.directory.joinpath("supermimic_contract.json").write_text(json.dumps(self.contract, indent=2) + "\n")
         self.obs = None
+
+    def make_algorithm(self):
+        return SuperMimic(self.math, self.cfg)
+
+    def make_replay(self):
+        return ReplayBuffer(
+            self.cfg.replay_steps,
+            self.env.num_envs,
+            self.env.device if self.cfg.replay_device in {"gpu", "cuda"} else self.cfg.replay_device,
+        )
+
+    def make_contract(self):
+        return robot_contract(self.env)
+
+    def extra_metric_tags(self):
+        return {}
 
     @torch.no_grad()
     def collect(self, steps):
@@ -209,10 +219,7 @@ class SuperMimicRunner:
             reference, _ = self.bank.frames(
                 self.command.motion_indices, self.command.time_steps, self.cfg.future_frames + 1
             )
-            goal = self.math.goal(reference[:, 0], reference[:, 1:])
-            self.algorithm.actor.obs_norm.update(self.history.value[:, -1])
-            self.algorithm.actor.goal_norm.update(goal)
-            action = self.algorithm.actor(self.history.value, goal)
+            action = self.algorithm._collect_action(self.obs["state"], self.history.value, reference)
             # vibed uses the executed noisy action in both simulator history and
             # dynamics replay. Imagined rollouts remain deterministic.
             action = (action + self.cfg.action_noise * torch.randn_like(action)).clamp(-20, 20)
@@ -242,9 +249,7 @@ class SuperMimicRunner:
             )
             joint_errors.append(self.env.supermimic_tracking_metrics["error_joint_pos_rms"].square().mean().sqrt())
             self.replay.append(**transition)
-            self.algorithm.world.observe(
-                transition["state"], transition["action"], transition["context"], transition["next_state"]
-            )
+            self.algorithm._observe_transition(transition)
             ref, _ = self.bank.frames(self.command.motion_indices, self.command.time_steps, 1)
             self.history.push(self.obs["state"], self.obs["context"], ref[:, 0], terminated | truncated)
             rewards.append(reward.mean())
@@ -333,6 +338,7 @@ class SuperMimicRunner:
             *[f"imagination_reward/{name}" for name in REWARD_TERMS],
             "gpu_allocated_gib",
             "gpu_peak_gib",
+            *self.extra_metric_tags(),
         ]
         self.directory.joinpath("metrics_protocol.json").write_text(
             json.dumps(
@@ -397,6 +403,13 @@ class SuperMimicRunner:
                 world_done = time.perf_counter()
                 phase = "world_warmup"
                 if self.iteration >= self.cfg.world_only_iterations:
+                    if self.cfg.compile_kernels and policy_iterations == 0:
+                        print(
+                            f"[SuperMimic] Starting policy update at iteration {self.iteration + 1}. "
+                            "First-use Actor/Critic compilation may take several minutes; "
+                            "the iteration log follows after the update completes.",
+                            flush=True,
+                        )
                     metrics.update(self.algorithm.improve_policy(self.replay, self.bank))
                     phase = "policy"
                     policy_iterations += 1
@@ -546,6 +559,7 @@ class SuperMimicRunner:
                 for name in (*TRACKING_METRICS, *EPISODE_METRICS, *SAMPLING_METRICS)
             },
             **{f"termination/{name}": f"Episode_Termination/{name}" for name in TERMINATION_METRICS},
+            **self.extra_metric_tags(),
         }
         for key, tag in tags.items():
             if key in metrics:
@@ -574,7 +588,7 @@ class SuperMimicRunner:
         torch.save(payload, temporary)
         temporary.replace(path)
         # Stable filenames keep one validated full/split set per training run.
-        manifest = export_checkpoint(path)
+        manifest = self.export_checkpoint(path)
         from whole_body_tracking.utils.rknn_export import export_checkpoint_rknn
 
         export_checkpoint_rknn(
@@ -584,6 +598,9 @@ class SuperMimicRunner:
             },
             path,
         )
+
+    def export_checkpoint(self, path):
+        return export_checkpoint(path)
 
     def load(self, path):
         checkpoint = torch.load(path, map_location=self.math.default_q.device, weights_only=True)
@@ -641,7 +658,7 @@ class SuperMimicRunner:
     def export(self, path):
         # The deployed actor takes only noisy proprioception history and a motion goal.
         # No world model, sim context or privileged critic is part of this graph.
-        actor = MotionPolicy(self.math, self.cfg).to(self.math.default_q.device)
+        actor = type(self.algorithm.actor)(self.math, self.cfg).to(self.math.default_q.device)
         actor.load_state_dict(self.algorithm.actor.state_dict())
         actor.amp = "none"  # Portable TorchScript export; do not bake CUDA autocast into it.
         actor.eval()

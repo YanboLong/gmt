@@ -1,0 +1,196 @@
+................................................................ [ 29%]
+..................................F.. [ 46%]
+....F.................s...............................F............... [ 79%]
+...............................sssss.........              [100%]
+=================================== FAILURES ===================================
+_ GmtTerrainCollisionTests.test_usd_newton_mujoco_exports_boxes_and_preserves_pyramid_pit _
+
+self = <test_supermimic_gmt_terrain_collision.GmtTerrainCollisionTests testMethod=test_usd_newton_mujoco_exports_boxes_and_preserves_pyramid_pit>
+
+    def test_usd_newton_mujoco_exports_boxes_and_preserves_pyramid_pit(self):
+        import newton
+        import warp as wp
+        from pxr import Usd, UsdGeom
+    
+        mesh, _ = terrain.stepped_tile_mesh("inverted_pyramid")
+        boxes = collision.stepped_mesh_boxes(mesh)
+        stage = Usd.Stage.CreateInMemory()
+        UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+        collision.author_box_colliders(stage, "/World/terrain", boxes)
+        builder = newton.ModelBuilder()
+        builder.add_usd(stage)
+        self.assertEqual(len(builder.shape_type), len(boxes))
+        self.assertTrue(all(value == newton.GeoType.BOX for value in builder.shape_type))
+        # The sphere is below the highest surrounding stair ring but above
+        # the true pit floor. A convexified terrain would collide here.
+        body = builder.add_link(xform=wp.transform(wp.vec3(6, 6, 0.1), wp.quat_identity()))
+        builder.add_joint_free(body)
+        builder.add_shape_sphere(body, radius=0.05)
+        model = builder.finalize(device="cpu")
+>       solver = newton.solvers.SolverMuJoCo(model, use_mujoco_cpu=True, use_mujoco_contacts=True)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_supermimic_gmt_terrain_collision.py:69: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/newton/_src/solvers/mujoco/solver_mujoco.py:3759: in __init__
+    self._convert_to_mjc(
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/newton/_src/solvers/mujoco/solver_mujoco.py:7131: in _convert_to_mjc
+    self._update_mjc_data(self.mj_data, model, state)
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/newton/_src/solvers/mujoco/solver_mujoco.py:4820: in _update_mjc_data
+    wp.launch(
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/warp/_src/context.py:10596: in launch
+    module_exec = kernel.module.load(device, block_dim)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/warp/_src/context.py:4154: in load
+    raise e
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/warp/_src/context.py:4151: in load
+    compiled = self._compile(device, module_dir, output_name, output_arch, options=options)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/warp/_src/context.py:3937: in _compile
+    Path(build_dir).mkdir(parents=True, exist_ok=True)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/home/yanbo/.cache/warp/1.16.0/wp_newton._src.solvers.mujoco.kernels_1d09d6f_p3_t128131822335808')
+mode = 511, parents = True, exist_ok = True
+
+    def mkdir(self, mode=0o777, parents=False, exist_ok=False):
+        """
+        Create a new directory at this given path.
+        """
+        try:
+>           os.mkdir(self, mode)
+E           OSError: [Errno 30] Read-only file system: '/home/yanbo/.cache/warp/1.16.0/wp_newton._src.solvers.mujoco.kernels_1d09d6f_p3_t128131822335808'
+
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/pathlib.py:1311: OSError
+_ PaperMetricsTests.test_collect_captures_clip_and_timeout_horizons_before_auto_reset _
+
+self = <test_supermimic_paper_metrics.PaperMetricsTests testMethod=test_collect_captures_clip_and_timeout_horizons_before_auto_reset>
+
+    def test_collect_captures_clip_and_timeout_horizons_before_auto_reset(self):
+        math, cfg, _, seed = fixture()
+        command = SimpleNamespace(
+            motion_indices=torch.tensor([0, 1]),
+            time_steps=torch.tensor([80, 195]),
+            motion_lengths=torch.tensor([101, 201]),
+            return_sampler=SimpleNamespace(metrics=lambda: {}),
+        )
+        runner = object.__new__(SuperMimicRunner)
+        runner.cfg, runner.math, runner.command, runner.sim_steps = cfg, math, command, 0
+        runner.obs = dict(state=seed["state"], context=seed["context"])
+        runner.bank = SimpleNamespace(frames=lambda *args: (seed["state"][:, None].expand(-1, 11, -1), None))
+        runner.history = SimpleNamespace(value=seed["history"], push=Mock())
+        runner.algorithm = SimpleNamespace(actor=Mock(return_value=torch.zeros(2, 29)), world=Mock())
+        runner.motion_stats, runner.replay = Mock(), Mock()
+        runner.episodes = EpisodeStatistics(2, "cpu")
+        env = SimpleNamespace(
+            num_envs=2,
+            max_episode_length=10,
+            episode_length_buf=torch.zeros(2, dtype=torch.long),
+            termination_manager=SimpleNamespace(active_terms=["time_out", "fallen"]),
+            supermimic_tracking_metrics={name: torch.zeros(2) for name in TRACKING_METRICS},
+            supermimic_reward_terms={},
+            supermimic_termination_reasons={},
+        )
+    
+        def step(action):
+            env.supermimic_transition = transition(seed["state"], seed["context"], done=True)
+            env.supermimic_transition["motion"] = command.motion_indices.clone()
+            env.supermimic_transition["frame"] = command.time_steps.clone()
+            command.motion_indices[:] = torch.tensor([1, 0])
+            command.time_steps.zero_()  # new motion must not replace the finished episode's denominator
+            return (
+                runner.obs,
+                torch.full((2,), 0.1),
+                torch.ones(2, dtype=torch.bool),
+                torch.zeros(2, dtype=torch.bool),
+                {},
+            )
+    
+        env.step, runner.env = step, env
+>       runner.collect(1)
+
+tests/test_supermimic_paper_metrics.py:89: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <whole_body_tracking.supermimic.runner.SuperMimicRunner object at 0x7486e9903350>
+steps = 1
+
+    @torch.no_grad()
+    def collect(self, steps):
+        if self.obs is None:
+            self.obs, _ = self.env.reset()
+            ref, _ = self.bank.frames(self.command.motion_indices, self.command.time_steps, 1)
+            self.history.push(self.obs["state"], self.obs["context"], ref[:, 0])
+        rewards = []
+        failed, ended, tracking, joint_errors = [], [], [], []
+        for _ in range(steps):
+            remaining_steps = self.command.motion_lengths[self.command.motion_indices] - self.command.time_steps - 1
+            if "time_out" in self.env.termination_manager.active_terms:
+                remaining_steps = torch.minimum(
+                    remaining_steps, self.env.max_episode_length - self.env.episode_length_buf
+                )
+            reference, _ = self.bank.frames(
+                self.command.motion_indices, self.command.time_steps, self.cfg.future_frames + 1
+            )
+>           goal = self.algorithm.actor_goal(self.obs["state"], reference)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AttributeError: 'types.SimpleNamespace' object has no attribute 'actor_goal'
+
+source/whole_body_tracking/whole_body_tracking/supermimic/runner.py:226: AttributeError
+_____________ test_scene_raster_uses_actual_mesh_and_spawn_height ______________
+
+    def test_scene_raster_uses_actual_mesh_and_spawn_height():
+        mesh, origin = stepped_tile_mesh("inverted_pyramid", size=(4, 4), platform_width=1.0, step_height=0.08)
+        mesh.apply_translation([-2, -2, 0.3])
+        scene = SimpleNamespace(
+            supermimic_mesh=mesh,
+            device="cpu",
+            terrain_origins=torch.tensor([[[0.0, 0.0, 0.3]]]),
+            cfg=SimpleNamespace(terrain_generator=SimpleNamespace(size=(4, 4))),
+        )
+>       maps = TerrainMap.from_scene(scene, resolution=0.1)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_supermimic_terrain.py:89: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/torch/utils/_contextlib.py:124: in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+source/whole_body_tracking/whole_body_tracking/supermimic/terrain.py:205: in from_scene
+    hits = raycast_mesh(ray_start, ray_direction, mesh=wp_mesh, max_dist=max_distance)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab/isaaclab/utils/warp/ops.py:156: in raycast_mesh
+    wp.launch(
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/warp/_src/context.py:10596: in launch
+    module_exec = kernel.module.load(device, block_dim)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/warp/_src/context.py:4154: in load
+    raise e
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/warp/_src/context.py:4151: in load
+    compiled = self._compile(device, module_dir, output_name, output_arch, options=options)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/site-packages/warp/_src/context.py:3937: in _compile
+    Path(build_dir).mkdir(parents=True, exist_ok=True)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = PosixPath('/home/yanbo/.cache/warp/1.16.0/wp_isaaclab.utils.warp.kernels_1501b87_p3_t128131822335808')
+mode = 511, parents = True, exist_ok = True
+
+    def mkdir(self, mode=0o777, parents=False, exist_ok=False):
+        """
+        Create a new directory at this given path.
+        """
+        try:
+>           os.mkdir(self, mode)
+E           OSError: [Errno 30] Read-only file system: '/home/yanbo/.cache/warp/1.16.0/wp_isaaclab.utils.warp.kernels_1501b87_p3_t128131822335808'
+
+/home/yanbo/miniconda3/envs/gmt_next/lib/python3.12/pathlib.py:1311: OSError
+=========================== short test summary info ============================
+FAILED tests/test_supermimic_gmt_terrain_collision.py::GmtTerrainCollisionTests::test_usd_newton_mujoco_exports_boxes_and_preserves_pyramid_pit
+FAILED tests/test_supermimic_paper_metrics.py::PaperMetricsTests::test_collect_captures_clip_and_timeout_horizons_before_auto_reset
+FAILED tests/test_supermimic_terrain.py::test_scene_raster_uses_actual_mesh_and_spawn_height
+3 failed, 207 passed, 6 skipped, 167 warnings, 59 subtests passed in 116.37s (0:01:56)

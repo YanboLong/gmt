@@ -8,6 +8,7 @@ from pathlib import Path
 
 import torch
 
+from .protocol import actor_goal
 from .runner import PolicyHistory
 
 
@@ -87,7 +88,7 @@ def evaluate_clips(env, actor, cfg, *, bucket_by_length=False):
         history.push(obs["state"], obs["context"], reference[:, 0])
         for step in range(max(lengths[i] - 1 for i in ids)):
             ref, _ = command.reference_bank.frames(command.motion_indices, command.time_steps, cfg.future_frames + 1)
-            action = actor(history.value, env.supermimic_math.goal(ref[:, 0], ref[:, 1:]))
+            action = actor(history.value, actor_goal(env.supermimic_math, obs["state"], ref))
             obs, _, terminated, truncated, _ = env.step(action)
             tracker.update(env.supermimic_transition)
             if tracker.complete:

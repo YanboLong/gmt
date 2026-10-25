@@ -1,6 +1,6 @@
 # A3U Sonic 训练
 
-`Tracking-Flat-A3U-Sonic-v0` 沿用 MIRAX Sonic 的网络和 PPO 配置，使用 A3U
+`Tracking-Flat-A3U-Sonic-v0` 使用独立的 Sonic 网络和 PPO 配置，使用 A3U
 机器人与 Newton MJWarp 物理仿真。策略控制 29 个身体关节。转换时将 2 个头部关节和
 32 个手指关节固定在零位；原始 URDF 和参考 NPZ 保持不变。此配置是仿真训练基线，
 并非用于实机部署的执行器标定。

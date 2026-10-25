@@ -22,7 +22,7 @@ def main():
     parser.add_argument("--motion_file", type=Path)
     parser.add_argument("--num_envs", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--output", type=Path, default=Path("logs/supermimic/evaluation.json"))
+    parser.add_argument("--output", type=Path, default=Path("logs/rsl_rl/supermimic_evaluation.json"))
     parser.add_argument("--check", action="store_true")
     parser.add_argument(
         "--bucket_by_length", action="store_true", help="Group similar clip lengths to reduce idle slots"
@@ -51,13 +51,20 @@ def main():
     import gymnasium as gym
     import torch
     import whole_body_tracking.tasks  # noqa: F401
-    from whole_body_tracking.supermimic.config import SuperMimicCfg
     from whole_body_tracking.supermimic.evaluation import evaluate_clips, write_report
-    from whole_body_tracking.supermimic.models import MotionPolicy
     from whole_body_tracking.supermimic.runner import robot_contract, validate_checkpoint, validate_contract
     from whole_body_tracking.utils.helpers import resolve_env_cfg_with_presets
 
-    task = "Tracking-Flat-A3U-SuperMimic-v0"
+    checkpoint = None
+    if args.checkpoint:
+        checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True, mmap=True)
+        validate_checkpoint(checkpoint)
+    task = checkpoint["contract"]["task"] if checkpoint else "Tracking-Flat-A3U-SuperMimic-v0"
+    if task not in ("Tracking-Flat-A3U-SuperMimic-v0", "Tracking-Flat-A3U-SuperMimic-gmt-v0"):
+        raise ValueError("Use scripts/play.py --task TASK --eval_steps N for terrain checkpoints")
+    from whole_body_tracking.supermimic.protocol import policy_types
+
+    cfg_type, _, _, actor_type = policy_types(task)
     cfg, _ = resolve_env_cfg_with_presets(task, overrides, agent_cfg_entry_point=None)
     cfg.evaluation_mode()
     cfg.scene.num_envs, cfg.seed = args.num_envs, args.seed
@@ -69,10 +76,13 @@ def main():
     if not Path(cfg.commands.motion.motion_file).exists():
         raise ValueError("Motion file/directory does not exist")
     cfg.validate()
-    checkpoint = None
-    if args.checkpoint:
-        checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
-        validate_checkpoint(checkpoint)
+    if checkpoint is not None:
+        if checkpoint["contract"]["task"] != task:
+            raise ValueError(
+                "This full-clip benchmark is for the flat SuperMimic task. "
+                "Evaluate terrain/depth checkpoints with scripts/rsl_rl/play.py "
+                "--task Tracking-Terrain-A3U-SuperMimic-v0 --eval_steps N."
+            )
         cfg.reward_body_velocity = checkpoint["contract"]["reward_body_velocity"]
         cfg.commands.motion.reset_hard_limits = checkpoint["config"].get("algorithm_revision", 2) >= 4
     if args.check:
@@ -96,14 +106,20 @@ def main():
 
     from isaaclab.app import launch_simulation
 
-    agent_cfg = SuperMimicCfg(**checkpoint["config"])
+    agent_cfg = cfg_type(**checkpoint["config"])
     torch.manual_seed(args.seed)
     with launch_simulation(cfg, args):
         _bootstrap.ensure_urdf_physx_schemas()
         env = gym.make(task, cfg=cfg).unwrapped
         try:
-            validate_contract(robot_contract(env), checkpoint["contract"])
-            actor = MotionPolicy(env.supermimic_math, agent_cfg).to(env.device)
+            if task.endswith("-gmt-v0"):
+                from whole_body_tracking.supermimic.gmt_runner import gmt_robot_contract
+
+                actual = gmt_robot_contract(env)
+                validate_contract(actual, {key: checkpoint["contract"][key] for key in actual})
+            else:
+                validate_contract(robot_contract(env), checkpoint["contract"])
+            actor = actor_type(env.supermimic_math, agent_cfg).to(env.device)
             actor.load_state_dict(checkpoint["algorithm"]["actor"])
             started = time.perf_counter()
             results = evaluate_clips(env, actor, agent_cfg, bucket_by_length=args.bucket_by_length)

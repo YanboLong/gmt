@@ -68,6 +68,8 @@ def format_metrics(iteration, cfg, metrics, tags):
     group("Tracking", ["root_position_error", "joint_position_rmse"])
     group("Critic", ["critic_value_mean", "critic_target_mean"])
     group("Policy", ["action_abs_mean"])
+    group("Perception", [key for key, tag in tags.items() if tag.startswith("Perception/")])
+    group("Terrain", [key for key, tag in tags.items() if tag.startswith("Terrain/")])
     group(
         "Imagination",
         [
@@ -76,6 +78,7 @@ def format_metrics(iteration, cfg, metrics, tags):
             "imagination_reward_mean",
             "imagination_return",
             "imagination_continuation",
+            "imagination_known_fraction",
         ],
     )
     group("Imagination_Reward", [key for key in tags if key.startswith("imagination_reward/")])

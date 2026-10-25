@@ -44,9 +44,9 @@ class SuperMimicCfg:
     replay_device: str = "gpu"  # Use the simulation device; "cuda" is a legacy alias, "cpu" opts out.
     warmup_steps: int = 64
     world_only_iterations: int = 500
-    compile_kernels: bool = False
+    compile_kernels: bool = True
     compile_backend: str = "inductor"
-    amp_dtype: str = "none"  # Optional bf16 for CUDA MLPs; geometry remains fp32.
+    amp_dtype: str = "bf16"  # CUDA MLPs use bf16; geometry and CPU execution remain fp32.
     learning_rate: float = 2e-4
     gamma: float = 0.99
     gae_lambda: float = 0.95
@@ -73,6 +73,10 @@ class SuperMimicCfg:
         return self
 
     def validate(self):
+        # Isaac Lab's CLI parser maps unquoted ``agent.amp_dtype=none`` to None.
+        # Keep checkpoints and model configuration in the canonical string form.
+        if self.amp_dtype is None:
+            self.amp_dtype = "none"
         unexpected = vars(self).keys() - {field.name for field in fields(self)}
         if unexpected:
             raise ValueError(f"Unknown SuperMimic configuration keys: {unexpected}")

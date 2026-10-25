@@ -18,6 +18,7 @@ class TrainEntrypointTest(unittest.TestCase):
     def test_dispatch_preserves_trainer_and_hydra_arguments(self):
         cases = (
             (["--task", "Tracking-Flat-A3U-SuperMimic-v0"], "rsl_rl/train.py"),
+            (["--task", "Tracking-Terrain-A3U-SuperMimic-v0", "--check"], "rsl_rl/train.py"),
             (["--task=Tracking-Flat-A3U-Sonic-v0"], "rsl_rl/train.py"),
             (["--task", "Tracking-Flat-G1-v0"], "rsl_rl/train.py"),
         )

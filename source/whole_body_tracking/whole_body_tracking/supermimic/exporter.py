@@ -9,10 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .config import SuperMimicCfg
 from .kinematics import A3UKinematics
-from .models import MotionPolicy
-from .state import StateLayout, TrackingMath
 
 
 class FlatPolicy(torch.nn.Module):
@@ -35,10 +32,10 @@ class MotionEncoder(torch.nn.Module):
 
     def __init__(self, actor):
         super().__init__()
-        self.encoder, self.norm = actor.encoder, actor.goal_norm
+        self.actor = actor
 
     def forward(self, cmd_flat):
-        return torch.tanh(self.encoder(self.norm(cmd_flat)))
+        return self.actor.encode_motion(cmd_flat)
 
 
 class ActionDecoder(torch.nn.Module):
@@ -63,15 +60,19 @@ def load_actor(checkpoint):
 
     payload = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
     validate_checkpoint(payload)
-    cfg = SuperMimicCfg(**payload["config"])
+    from .protocol import policy_types
+
+    cfg_type, layout_type, math_type, actor_type = policy_types(payload["contract"]["task"])
+    cfg = cfg_type(**payload["config"])
+    cfg.validate()
     state, contract = payload["algorithm"]["actor"], payload["contract"]
     # Constructing CPU modules must not advance the training process's RNG.
     with torch.random.fork_rng(devices=[]):
         fk = A3UKinematics(contract["joint_names"], contract["tracked_body_names"])
         if fk.asset_hash != contract["asset_hash"]:
             raise ValueError("Checkpoint and current A3U asset differ")
-        math = TrackingMath(
-            StateLayout(len(contract["joint_names"]), len(contract["tracked_body_names"])),
+        math = math_type(
+            layout_type(len(contract["joint_names"]), len(contract["tracked_body_names"])),
             state["math.default_q"],
             state["math.lower"],
             state["math.upper"],
@@ -79,7 +80,7 @@ def load_actor(checkpoint):
             kinematics=fk,
             reward_body_velocity=contract["reward_body_velocity"],
         )
-        actor = MotionPolicy(math, cfg)
+        actor = actor_type(math, cfg)
         actor.load_state_dict(state)
     actor.amp = "none"
     actor.eval()
@@ -205,7 +206,10 @@ def _remove_legacy_exports(directory, keep):
             metadata = json.loads(sidecar.read_text())
         except (OSError, ValueError):
             continue
-        if metadata.get("contract", {}).get("task") == "Tracking-Flat-A3U-SuperMimic-v0":
+        if metadata.get("contract", {}).get("task") in (
+            "Tracking-Flat-A3U-SuperMimic-v0",
+            "Tracking-Flat-A3U-SuperMimic-gmt-v0",
+        ):
             path.unlink()
             sidecar.unlink()
 

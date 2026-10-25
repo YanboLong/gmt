@@ -141,7 +141,7 @@ class SmoothIdealPDActuator(IdealPDActuator):
 
 
 @configclass
-class MiraxImplicitActuatorCfg(ImplicitActuatorCfg):
+class ScaledImplicitActuatorCfg(ImplicitActuatorCfg):
     """Implicit actuator config with configurable action scale factor."""
 
     action_scale_factor: float = 0.25

@@ -1,4 +1,4 @@
-"""A3U Sonic tracking env. Values match the previous MIRAX-derived A3U training config."""
+"""A3U Sonic tracking env. Independent A3U simulation and training configuration."""
 from __future__ import annotations
 
 import isaaclab.sim as sim_utils

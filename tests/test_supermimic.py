@@ -48,6 +48,8 @@ def fixture(n=2, length=60):
     )
     bank = ReferenceBank(tensors, torch.tensor([0, length]), torch.tensor([length]), layout)
     cfg = SuperMimicCfg(
+        compile_kernels=False,
+        amp_dtype="none",
         world_hidden=(32, 32),
         encoder_hidden=(32,),
         decoder_hidden=(32,),
@@ -506,6 +508,26 @@ class IntegrationContractTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             replace(cfg, replay_steps=4).validate()
 
+    def test_all_supermimic_tasks_default_to_gpu_replay_compile_and_bf16_with_explicit_opt_out(self):
+        from whole_body_tracking.supermimic.protocol import TASKS, policy_types
+
+        self.assertEqual(len(TASKS), 4)
+        for task in TASKS:
+            with self.subTest(task=task):
+                cfg_type = policy_types(task)[0]
+                cfg = cfg_type()
+                cfg.validate()
+                self.assertEqual((cfg.replay_device, cfg.compile_kernels, cfg.amp_dtype), ("gpu", True, "bf16"))
+                overrides = dict(compile_kernels=False, amp_dtype="none", replay_device="cpu")
+                for changed in (cfg_type(**overrides), cfg_type().from_dict(overrides)):
+                    changed.validate()
+                    self.assertEqual(
+                        (changed.replay_device, changed.compile_kernels, changed.amp_dtype), ("cpu", False, "none")
+                    )
+                parsed_none = cfg_type(compile_kernels=False, amp_dtype=None)
+                parsed_none.validate()
+                self.assertEqual(parsed_none.to_dict()["amp_dtype"], "none")
+
     def test_check_cli_applies_overrides_after_variadic_viz(self):
         root = Path(__file__).resolve().parents[1]
         command = [
@@ -523,7 +545,8 @@ class IntegrationContractTest(unittest.TestCase):
             "agent.world_batch_size=32",
             "agent.imagination_batch_size=64",
             "agent.replay_device=gpu",
-            "agent.compile_kernels=true",
+            "agent.compile_kernels=false",
+            "agent.amp_dtype=none",
         ]
         result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=30)
         result = json.loads(result.stdout[result.stdout.index("{\n") :])
@@ -531,7 +554,8 @@ class IntegrationContractTest(unittest.TestCase):
         self.assertEqual(result["agent"]["world_batch_size"], 32)
         self.assertEqual(result["agent"]["imagination_batch_size"], 64)
         self.assertEqual(result["agent"]["replay_device"], "gpu")
-        self.assertTrue(result["agent"]["compile_kernels"])
+        self.assertFalse(result["agent"]["compile_kernels"])
+        self.assertEqual(result["agent"]["amp_dtype"], "none")
 
     def test_check_cli_uses_task_motion_default_in_both_common_entrypoints(self):
         root = Path(__file__).resolve().parents[1]

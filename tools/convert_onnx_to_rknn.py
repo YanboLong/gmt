@@ -33,7 +33,12 @@ def prepare(source, dest):
     model = onnx.load(str(source))
     outputs = {v.name for v in model.graph.output}
     output = next(
-        (name for name in ("actions", "action", "motion_token", "encoded_tokens", "cmd_recon") if name in outputs), None
+        (
+            name
+            for name in ("actions", "action", "motion_token", "terrain_token", "encoded_tokens", "cmd_recon")
+            if name in outputs
+        ),
+        None,
     )
     if output not in outputs:
         raise ValueError(f"{source}: expected policy action, token or motion reconstruction output")
@@ -51,6 +56,9 @@ def prepare(source, dest):
         {"proprio_flat", "motion_token"},
         {"obs_dict"},
         {"motion_token"},
+        {"projected_map", "query_pose"},
+        {"proprio_flat", "cmd_flat", "projected_map", "query_pose"},
+        {"proprio_flat", "motion_token", "terrain_token"},
     )
     if set(inputs) not in allowed:
         raise ValueError(f"{source}: unsupported policy input interface: {inputs}")
@@ -60,7 +68,13 @@ def prepare(source, dest):
         tensor = value.type.tensor_type
         shape = [d.dim_value for d in tensor.shape.dim]
         # Infer widths: other robots/history lengths and SuperMimic differ.
-        if tensor.elem_type != onnx.TensorProto.FLOAT or len(shape) != 2 or shape[0] != 1 or shape[1] <= 0:
+        if value.name == "projected_map":
+            valid_shape = len(shape) == 4 and shape[0] == 1 and shape[1] == 2 and min(shape[2:]) > 1
+        elif value.name == "query_pose":
+            valid_shape = shape == [1, 7]
+        else:
+            valid_shape = len(shape) == 2 and shape[0] == 1 and shape[1] > 0
+        if tensor.elem_type != onnx.TensorProto.FLOAT or not valid_shape:
             raise ValueError(f"{source}: expected static float32 {value.name}[1,N], got {shape}")
     reduced = onnx.utils.Extractor(model).extract_model(inputs, [output])
     onnx.helper.set_model_props(reduced, {p.key: p.value for p in model.metadata_props})
@@ -95,6 +109,18 @@ def samples_for(prepared, input_file):
     for sample in samples:
         if shapes.get("obs_dict") == (1, 1281):
             sample["obs_dict"][0, 0] = 1.0
+        if "projected_map" in shapes:
+            # Valid observed-camera maps, including partial visibility. The
+            # generic random tensors otherwise make confidence negative.
+            value = sample["projected_map"]
+            value[:, 1] = (value[:, 1] > 0).astype(np.float32)
+            value[:, 0] = (-0.9 + 0.1 * value[:, 0]) * value[:, 1]
+        if "query_pose" in shapes:
+            value = sample["query_pose"]
+            yaw = value[:, 5].copy() * 0.1
+            value[:, :3] *= 0.1
+            value[:, 3:5] = 0
+            value[:, 5], value[:, 6] = np.sin(yaw / 2), np.cos(yaw / 2)
     return samples, "synthetic_smoke_only"
 
 

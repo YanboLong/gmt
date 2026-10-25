@@ -12,7 +12,7 @@ the USD. Matches the historical PhysX ``UrdfFileCfg`` path:
 
 Usage::
 
-  python scripts/convert_urdf_to_usd.py --robot mirax2.1
+  python scripts/convert_urdf_to_usd.py --robot a3u
   python scripts/convert_urdf_to_usd.py --robot all
 """
 
@@ -36,15 +36,9 @@ ROBOTS: dict[str, dict[str, Path]] = {
         "urdf": ASSET / "unitree_description/urdf/g1/main.urdf",
         "usd": ASSET / "unitree_description/usd/g1.usd",
     },
-    "mirax2_1": {
-        "urdf": ASSET / "mirax_description/mirax2.1/urdf/mirax2.1.urdf",
-        "usd": ASSET / "mirax_description/mirax2.1/usd/mirax2_1.usd",
-    },
 }
 
 ROBOT_ALIASES = {
-    "mirax2.1": "mirax2_1",
-    "mirax2_1": "mirax2_1",
     "all": "all",
 }
 
@@ -169,8 +163,8 @@ def main() -> None:
     parser.add_argument(
         "--robot",
         type=_parse_robot,
-        default="mirax2_1",
-        help="Robot to convert (a3u, g1, mirax2.1, all).",
+        default="a3u",
+        help="Robot to convert (a3u, g1, all).",
     )
     args = parser.parse_args()
 

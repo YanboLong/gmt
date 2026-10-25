@@ -30,7 +30,12 @@ def main(argv: list[str] | None = None) -> None:
     if not args.task:
         parser.error("the following arguments are required: --task")
 
-    if "--check" in argv and args.task != "Tracking-Flat-A3U-SuperMimic-v0":
+    if "--check" in argv and args.task not in {
+        "Tracking-Flat-A3U-SuperMimic-v0",
+        "Tracking-Terrain-A3U-SuperMimic-v0",
+        "Tracking-Flat-A3U-SuperMimic-gmt-v0",
+        "Tracking-Terrain-A3U-SuperMimic-gmt-v0",
+    }:
         parser.error("--check is currently supported only for SuperMimic tasks")
     script = Path(__file__).resolve().parent / _DEFAULT_TRAINER
     # Replace this process: preserve the interpreter, environment, signals, exit

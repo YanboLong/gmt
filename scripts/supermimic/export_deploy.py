@@ -24,7 +24,31 @@ from whole_body_tracking.utils.helpers import as_xyzw_quats
 from whole_body_tracking.utils.motion_data import load_motion_arrays
 
 
+def _checkpoint_task(checkpoint):
+    payload = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
+    return payload.get("contract", {}).get("task")
+
+
+def export_policy_checkpoint(checkpoint, output):
+    if _checkpoint_task(checkpoint) in ("Tracking-Terrain-A3U-SuperMimic-v0", "Tracking-Terrain-A3U-SuperMimic-gmt-v0"):
+        from whole_body_tracking.supermimic.depth_exporter import export_depth_checkpoint
+
+        return export_depth_checkpoint(checkpoint, output)
+    return export_checkpoint(checkpoint, output)
+
+
 def export(checkpoint, motion, deploy_root, output, align_heading=False):
+    if str(_checkpoint_task(checkpoint)).endswith("-gmt-v0"):
+        raise ValueError(
+            "GMT-FSQ checkpoints have a distinct controller contract. "
+            "Use --onnx_only for full/split graphs; do not label them supermimic_v2."
+        )
+    if _checkpoint_task(checkpoint) in ("Tracking-Terrain-A3U-SuperMimic-v0", "Tracking-Terrain-A3U-SuperMimic-gmt-v0"):
+        raise ValueError(
+            "The existing a3_deploy supermimic_v2 motion controller has no depth-map inputs. "
+            "Use --onnx_only to export the full/motion/depth/decoder graphs; "
+            "a calibrated depth input contract is required before deploying this terrain policy."
+        )
     sys.path.insert(0, str(deploy_root / "tools"))
     from controller_config import dump_controller
 
@@ -165,7 +189,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--onnx_only",
         action="store_true",
-        help="Export latest full/encoder/decoder ONNX and provenance without motion/config",
+        help="Export latest full/split ONNX and provenance without motion/config; terrain tasks include depth encoder",
     )
     parser.add_argument("--deploy_root", type=Path, default=Path("/home/yanbo/work/code/archon/a3_deploy"))
     parser.add_argument("--output", type=Path, required=True)
@@ -175,7 +199,7 @@ if __name__ == "__main__":
         if args.motion_file or args.align_heading:
             parser.error("--onnx_only does not use motion or heading alignment")
         output = args.output.resolve() / "policy.onnx"
-        export_checkpoint(args.checkpoint.resolve(), output)
+        export_policy_checkpoint(args.checkpoint.resolve(), output)
         print(output)
     else:
         if args.motion_file is None:

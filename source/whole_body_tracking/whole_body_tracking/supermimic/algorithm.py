@@ -17,24 +17,105 @@ def lambda_returns(rewards, discounts, values, gamma, lam):
 
 
 class SuperMimic:
+    world_type, actor_type, critic_type = WorldModel, MotionPolicy, Critic
+
     def __init__(self, math, cfg):
         cfg.validate()
         if cfg.algorithm_revision != 4 or cfg.explicit_integration:
             raise ValueError("Training requires revision 4 direct-delta dynamics; old actors remain exportable")
         self.math, self.cfg = math, cfg
-        self.world = WorldModel(math, cfg).to(math.default_q.device)
-        self.actor = MotionPolicy(math, cfg).to(math.default_q.device)
-        self.critic = Critic(math, cfg).to(math.default_q.device)
+        self.world = self.world_type(math, cfg).to(math.default_q.device)
+        self.actor = self.actor_type(math, cfg).to(math.default_q.device)
+        self.critic = self.critic_type(math, cfg).to(math.default_q.device)
         self.world_optimizer = torch.optim.Adam(self.world.parameters(), lr=cfg.learning_rate)
         self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=cfg.learning_rate, betas=(0.9, 0.95))
         self.critic_optimizer = torch.optim.Adam(self.critic.parameters(), lr=cfg.learning_rate)
-        self._world_loss, self._imag_step, self._reward_terms = self.world_loss, self.imag_step, math.reward_terms
-        self._critic_features = math.critic_features
-        if cfg.compile_kernels:
-            self._world_loss = torch.compile(self.world_loss, backend=cfg.compile_backend)
-            self._imag_step = torch.compile(self.imag_step, backend=cfg.compile_backend)
-            self._reward_terms = torch.compile(math.reward_terms, backend=cfg.compile_backend)
-            self._critic_features = torch.compile(math.critic_features, backend=cfg.compile_backend)
+        self.configure_kernels()
+
+    def kernel_methods(self):
+        """Tensor-only boundaries; modules stay unwrapped for save/export/resume."""
+        return dict(
+            world_loss=self.world_loss,
+            imag_step=self.imag_step,
+            reward_terms=self.math.reward_terms,
+            critic_features=self.math.critic_features,
+            actor_goal=self.actor_goal,
+            critic_goal=self.critic_goal,
+            collect_action=self.collect_action,
+            observe_transition=self.observe_transition,
+            terminal_value=self.terminal_value,
+            critic_values=self.critic_values,
+            critic_loss=self.critic_loss,
+            critic_normalize=self.critic_normalize,
+            continuation=self.math.continuation,
+            rollout_objective=self.rollout_objective,
+            lambda_returns=lambda_returns,
+            history_observation=self.math.noisy_observation,
+        )
+
+    def configure_kernels(self):
+        # fullgraph raises on an accidental graph break instead of silently
+        # leaving a hot tensor path eager. Compilation remains lazy per shape.
+        for name, method in self.kernel_methods().items():
+            if self.cfg.compile_kernels:
+                options = {}
+                if name == "critic_features" and self.cfg.compile_backend == "inductor":
+                    # Batched FK can horizontally fuse many joint chains into
+                    # one register-heavy kernel. On the 4090 the default fusion
+                    # spilled 9856 bytes/thread, requiring ~1.9 GiB of driver
+                    # local memory outside PyTorch's allocator. Bound fusion,
+                    # retaining the full compiled graph and identical features.
+                    options["max_fusion_size"] = 16
+                method = torch.compile(method, backend=self.cfg.compile_backend, fullgraph=True, options=options)
+            setattr(self, "_" + name, method)
+
+    @torch.no_grad()
+    def collect_action(self, state, history, reference):
+        goal = self.actor_goal(state, reference)
+        self.actor.obs_norm.update(history[:, -1])
+        self.actor.goal_norm.update(goal)
+        return self.actor(history, goal)
+
+    def terminal_value(self, state, reference, goal, context):
+        return self.critic(self.math.critic_features(state, reference, goal, context))
+
+    def critic_values(self, features):
+        return self.critic(features)
+
+    def critic_loss(self, features, targets):
+        return F.mse_loss(self.critic(features), targets)
+
+    @torch.no_grad()
+    def critic_normalize(self, features):
+        self.critic.norm.update(features)
+
+    def rollout_objective(self, reward, continuation, terminal_value):
+        survival = torch.cumprod(continuation, 0)
+        before = torch.cat((torch.ones_like(survival[:1]), survival[:-1]), 0)
+        discount = self.cfg.gamma ** torch.arange(self.cfg.horizon, device=reward.device)
+        objective = (discount[:, None] * before * reward).sum(0)
+        objective = objective + self.cfg.gamma**self.cfg.horizon * survival[-1] * terminal_value
+        return -objective.mean(), before, survival
+
+    def actor_goal(self, state, reference_window):
+        return self.math.goal(reference_window[..., 0, :], reference_window[..., 1:, :])
+
+    def critic_goal(self, state, reference_window):
+        return self.actor_goal(state, reference_window)
+
+    def transition_state(self, state, batch, step=None):
+        return state
+
+    def apply_push(self, state, push):
+        return state
+
+    def imagination_pushes(self, seed):
+        return [None] * self.cfg.horizon
+
+    @torch.no_grad()
+    def observe_transition(self, transition):
+        state = self.transition_state(transition["state"], transition)
+        self.world.observe(state, transition["action"], transition["context"], transition["next_state"])
 
     def set_iteration(self, iteration):
         lr = self.cfg.learning_rate * self.cfg.lr_factor(iteration)
@@ -49,7 +130,7 @@ class SuperMimic:
         scale = torch.maximum(self.world.output_norm.std(), self.math.error_floor)
         errors = []
         for t in range(self.cfg.world_window):
-            state = self.world(state, batch["action"][:, t], batch["context"][:, t])
+            state = self.world(self.transition_state(state, batch, t), batch["action"][:, t], batch["context"][:, t])
             state = torch.cat(
                 (
                     state[..., : self.math.layout.physical_dim],
@@ -101,7 +182,9 @@ class SuperMimic:
         scale = torch.cat([state.new_full((n,), v) for n, v in zip(sizes, self.cfg.world_error_scales, strict=True)])
         values = {}
         for step in range(self.cfg.world_window):
-            state = self.world(state, batch["action"][:, step], batch["context"][:, step])
+            state = self.world(
+                self.transition_state(state, batch, step), batch["action"][:, step], batch["context"][:, step]
+            )
             valid = batch["valid"][:, step]
             if step in (0, self.cfg.world_window - 1):
                 count = int(valid.sum())
@@ -116,9 +199,9 @@ class SuperMimic:
                     values["world_prediction_windows"] = count
         return values
 
-    def imag_step(self, state, history, context, goal, next_reference):
+    def imag_step(self, state, history, context, goal, next_reference, push=None):
         action = self.actor(history, goal)
-        next_state = self.world(state, action, context)
+        next_state = self.world(self.apply_push(state, push), action, context)
         observation = self.math.noisy_observation(next_state, context, next_reference)
         return next_state, action, torch.cat((history[:, 1:], observation[:, None]), 1)
 
@@ -127,12 +210,13 @@ class SuperMimic:
         state, context, history = seed["state"], seed["context"], seed["history"]
         refs, valid = bank.frames(seed["motion"], seed["frame"], cfg.horizon + cfg.future_frames + 1)
         states, actions = [state], []
+        pushes = self.imagination_pushes(seed)
         for t in range(cfg.horizon):
-            goal = self.math.goal(refs[:, t], refs[:, t + 1 : t + 1 + cfg.future_frames])
-            state, action, history = self._imag_step(state, history, context, goal, refs[:, t + 1])
+            goal = self._actor_goal(state, refs[:, t : t + 1 + cfg.future_frames])
+            state, action, history = self._imag_step(state, history, context, goal, refs[:, t + 1], pushes[t])
             states.append(state)
             actions.append(action)
-        terminal_goal = self.math.goal(refs[:, cfg.horizon], refs[:, cfg.horizon + 1 :])
+        terminal_goal = self._critic_goal(state, refs[:, cfg.horizon :])
         states, actions = torch.stack(states), torch.stack(actions)
         contexts = context.unsqueeze(0).expand(cfg.horizon + 1, -1, -1)
         references = refs[:, : cfg.horizon + 1].transpose(0, 1)
@@ -141,17 +225,12 @@ class SuperMimic:
         reward = sum(reward_terms.values())
         active = valid[:, 1 : cfg.horizon + 1].T
         reward = reward * active
-        cont = self.math.continuation(states[1:], references[1:]) * active
-        survival = torch.cumprod(cont, 0)
-        before = torch.cat((torch.ones_like(survival[:1]), survival[:-1]), 0)
-        discount = cfg.gamma ** torch.arange(cfg.horizon, device=state.device)
+        cont = self._continuation(states[1:], references[1:]) * active
         # Only the terminal bootstrap enters the actor objective. Building FK
         # and critic graphs for all H+1 states needlessly retains their activations
         # alongside the BPTT graph (and can exhaust a 24 GiB GPU).
-        terminal_features = self.math.critic_features(states[-1], references[-1], terminal_goal, context)
-        terminal_value = self.critic(terminal_features)
-        objective = (discount[:, None] * before * reward).sum(0)
-        objective = objective + cfg.gamma**cfg.horizon * survival[-1] * terminal_value
+        terminal_value = self._terminal_value(states[-1], references[-1], terminal_goal, context)
+        loss, before, survival = self._rollout_objective(reward, cont, terminal_value)
         data = dict(
             # Goals are reference-only: recompute them after backward instead
             # of stacking another H*B*730 tensor while the actor graph is live.
@@ -161,13 +240,13 @@ class SuperMimic:
             valid=active,
             survival=survival.detach(),
         )
-        data["objective"] = objective.detach().mean()
+        data["objective"] = -loss.detach()
         data["reward_mean"] = reward.detach().mean()
         data["action_abs_mean"] = actions.detach().abs().mean()
         data["return"] = (before * reward).detach().sum(0).mean()
         data["continuation"] = cont.detach().mean()
         data["reward_terms"] = {name: (value.detach() * active).mean() for name, value in reward_terms.items()}
-        return -objective.mean(), data
+        return loss, data
 
     @torch.no_grad()
     def critic_batch(self, inputs, *, max_states=32768):
@@ -185,7 +264,7 @@ class SuperMimic:
         for start in range(0, len(states), chunk_steps):
             end = min(start + chunk_steps, len(states))
             window = windows[start:end]
-            goal = self.math.goal(window[..., 0, :], window[..., 1:, :])
+            goal = self._critic_goal(states[start:end], window)
             value = self._critic_features(
                 states[start:end], window[..., 0, :], goal, context.expand(end - start, -1, -1)
             )
@@ -211,13 +290,16 @@ class SuperMimic:
                 return {key: torch.cat([chunk[key] for chunk in chunks]) for key in chunks[0]}
         raise RuntimeError("Replay has too few full-horizon starts; collect more transitions or use longer clips")
 
-    def improve_policy(self, replay, bank):
-        seed = self.sample_valid_starts(replay, bank)
+    def prepare_seed(self, seed, bank):
         with torch.no_grad():
             history_ref, _ = bank.frames(seed["history_motion"], seed["history_frame"], 1)
-            seed["history"] = self.math.noisy_observation(
+            seed["history"] = self._history_observation(
                 seed["history_state"], seed["history_context"], history_ref.squeeze(-2)
             )
+
+    def improve_policy(self, replay, bank):
+        seed = self.sample_valid_starts(replay, bank)
+        self.prepare_seed(seed, bank)
         self.world.zero_grad(set_to_none=True)
         self.critic.zero_grad(set_to_none=True)
         self.actor_optimizer.zero_grad(set_to_none=True)
@@ -230,11 +312,11 @@ class SuperMimic:
         # lambda targets with that same normalization, as in vibed.policy_update.
         features = self.critic_batch(data.pop("critic_inputs"))
         with torch.no_grad():
-            critic_value_mean = self.critic(features[:-1]).flatten()[active].mean()
-        self.critic.norm.update(features)
+            critic_value_mean = self._critic_values(features[:-1]).flatten()[active].mean()
+        self._critic_normalize(features)
         with torch.no_grad():
-            values = self.critic(features)
-            targets = lambda_returns(
+            values = self._critic_values(features)
+            targets = self._lambda_returns(
                 data["rewards"], data["continuation_steps"], values, self.cfg.gamma, self.cfg.gae_lambda
             ).flatten()[active]
         features = features[:-1].flatten(0, 1)
@@ -246,7 +328,7 @@ class SuperMimic:
         for _ in range(self.cfg.critic_epochs):
             permutation = torch.randperm(len(targets), device=seed["state"].device)
             for ids in permutation.tensor_split(min(self.cfg.critic_minibatches, len(targets))):
-                value_loss = F.mse_loss(self.critic(features[ids]), targets[ids])
+                value_loss = self._critic_loss(features[ids], targets[ids])
                 self.critic_optimizer.zero_grad(set_to_none=True)
                 value_loss.backward()
                 critic_grad_norms.append(self._step(self.critic, self.critic_optimizer))

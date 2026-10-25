@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MuJoCo sim2sim：用 ONNX 策略跟踪一条动作，并显示参考动作虚影。
 
-观测与 A3U / MIRAX2.1 的 Sonic policy 组一致：10 帧本体历史接当前帧加未来 9 帧命令。
+观测与 A3U 的 Sonic policy 组一致：10 帧本体历史接当前帧加未来 9 帧命令。
 ``policy.onnx`` 内部带观测归一化。若传入的是分段图 ``gmt_decoder.onnx``，
 会在同目录寻找 ``gmt_encoder.onnx``；分段图不含归一化。
 G1 的 ``Tracking-Flat-G1`` 观测不是这套 Sonic 布局，不能直接拿那份策略来跑。
@@ -93,87 +93,6 @@ A3U_BODIES = (
     "right_shoulder_roll_Link",
     "right_elbow_Link",
     "right_wrist_yaw_Link",
-)
-MIRAX_JOINTS = (
-    "left_hip_pitch_joint",
-    "right_hip_pitch_joint",
-    "waist_yaw_joint",
-    "left_hip_roll_joint",
-    "right_hip_roll_joint",
-    "waist_roll_joint",
-    "left_hip_yaw_joint",
-    "right_hip_yaw_joint",
-    "torso_pitch_joint",
-    "left_knee_joint",
-    "right_knee_joint",
-    "head_yaw_joint",
-    "left_shoulder_pitch_joint",
-    "right_shoulder_pitch_joint",
-    "left_ankle_pitch_joint",
-    "right_ankle_pitch_joint",
-    "head_pitch_joint",
-    "left_shoulder_roll_joint",
-    "right_shoulder_roll_joint",
-    "left_ankle_roll_joint",
-    "right_ankle_roll_joint",
-    "left_shoulder_yaw_joint",
-    "right_shoulder_yaw_joint",
-    "left_elbow_pitch_joint",
-    "right_elbow_pitch_joint",
-    "left_elbow_yaw_joint",
-    "right_elbow_yaw_joint",
-    "left_wist_roll_joint",
-    "right_wist_roll_joint",
-)
-MIRAX_BODIES = (
-    "base_link",
-    "left_hip_roll_link",
-    "left_knee_link",
-    "left_ankle_roll_link",
-    "right_hip_roll_link",
-    "right_knee_link",
-    "right_ankle_roll_link",
-    "torso_pitch_link",
-    "left_shoulder_roll_link",
-    "left_elbow_pitch_link",
-    "left_wist_roll_link",
-    "right_shoulder_roll_link",
-    "right_elbow_pitch_link",
-    "right_wist_roll_link",
-    "head_pitch_link",
-)
-# 没有 body_names 的旧动作按这个整机顺序存了 30 个刚体，跟踪刚体从里面按下标取。
-MIRAX_ALL_BODIES = (
-    "base_link",
-    "left_hip_pitch_link",
-    "right_hip_pitch_link",
-    "waist_yaw_link",
-    "left_hip_roll_link",
-    "right_hip_roll_link",
-    "waist_roll_link",
-    "left_hip_yaw_link",
-    "right_hip_yaw_link",
-    "torso_pitch_link",
-    "left_knee_link",
-    "right_knee_link",
-    "head_yaw_link",
-    "left_shoulder_pitch_link",
-    "right_shoulder_pitch_link",
-    "left_ankle_pitch_link",
-    "right_ankle_pitch_link",
-    "head_pitch_link",
-    "left_shoulder_roll_link",
-    "right_shoulder_roll_link",
-    "left_ankle_roll_link",
-    "right_ankle_roll_link",
-    "left_shoulder_yaw_link",
-    "right_shoulder_yaw_link",
-    "left_elbow_pitch_link",
-    "right_elbow_pitch_link",
-    "left_elbow_yaw_link",
-    "right_elbow_yaw_link",
-    "left_wist_roll_link",
-    "right_wist_roll_link",
 )
 G1_JOINTS = (
     "left_hip_pitch_joint",
@@ -298,25 +217,6 @@ A3U_GAINS = [
     GainRule(r".*_wrist_pitch_joint", 20.0, 2.0, 6.0, 0.25 * 6.0 / 20.0),
     GainRule(r".*_wrist_yaw_joint", 20.0, 2.0, 6.0, 0.25 * 6.0 / 20.0),
 ]
-MIRAX_GAINS = [
-    GainRule(r".*_hip_pitch_joint", 120.0, 8.0, 120.0, 0.35),
-    GainRule(r".*_hip_roll_joint", 120.0, 8.0, 120.0, 0.35),
-    GainRule(r".*_hip_yaw_joint", 60.0, 4.0, 60.0, 0.35),
-    GainRule(r".*_knee_joint", 120.0, 8.0, 120.0, 0.35),
-    GainRule(r".*_ankle_pitch_joint", 30.0, 3.0, 40.0, 0.25 * 40.0 / 30.0),
-    GainRule(r".*_ankle_roll_joint", 30.0, 3.0, 40.0, 0.25 * 40.0 / 30.0),
-    GainRule(r"waist_yaw_joint", 60.0, 4.0, 60.0, 0.25),
-    GainRule(r"waist_roll_joint", 30.0, 4.0, 40.0, 0.25 * 40.0 / 30.0),
-    GainRule(r"torso_pitch_joint", 60.0, 6.0, 40.0, 0.25 * 40.0 / 60.0),
-    GainRule(r".*_shoulder_pitch_joint", 20.0, 2.0, 25.0, 0.25 * 25.0 / 20.0),
-    GainRule(r".*_shoulder_roll_joint", 20.0, 2.0, 25.0, 0.25 * 25.0 / 20.0),
-    GainRule(r".*_shoulder_yaw_joint", 10.0, 1.0, 25.0, 0.25 * 25.0 / 10.0),
-    GainRule(r".*_elbow_pitch_joint", 20.0, 2.0, 25.0, 0.25 * 25.0 / 20.0),
-    GainRule(r".*_elbow_yaw_joint", 10.0, 1.0, 25.0, 0.25 * 25.0 / 10.0),
-    GainRule(r".*_wist_roll_joint", 10.0, 1.0, 25.0, 0.25 * 25.0 / 10.0),
-    GainRule(r"head_yaw_joint", 10.0, 1.0, 25.0, 0.25 * 25.0 / 10.0),
-    GainRule(r"head_pitch_joint", 10.0, 1.0, 25.0, 0.25 * 25.0 / 10.0),
-]
 
 
 @dataclass
@@ -360,31 +260,6 @@ ROBOTS = {
             A3U_JOINTS,
         ),
     ),
-    "mirax2.1": RobotSpec(
-        "mirax2.1",
-        ASSET / "mirax_description/mirax2.1/mjcf/mirax2.1.xml",
-        "base_link",
-        "torso_pitch_link",
-        MIRAX_JOINTS,
-        MIRAX_BODIES,
-        MIRAX_GAINS,
-        _defaults(
-            [
-                (r".*_hip_pitch_joint", -0.4),
-                (r".*_knee_joint", 0.56),
-                (r".*_ankle_pitch_joint", -0.28),
-                (r"left_hip_yaw_joint", -0.2),
-                (r"right_hip_yaw_joint", 0.2),
-                (r"left_shoulder_pitch_joint", 0.2),
-                (r"right_shoulder_pitch_joint", 0.2),
-                (r"left_shoulder_roll_joint", 0.2),
-                (r"right_shoulder_roll_joint", -0.2),
-                (r".*_elbow_pitch_joint", -0.8),
-            ],
-            MIRAX_JOINTS,
-        ),
-        MIRAX_ALL_BODIES,
-    ),
     "g1": RobotSpec(
         "g1",
         ASSET / "unitree_description/mjcf/g1_sim.xml",
@@ -409,7 +284,6 @@ ROBOTS = {
     ),
 }
 ROBOTS["a3"] = ROBOTS["a3u"]
-ROBOTS["mirax2_1"] = ROBOTS["mirax2.1"]
 
 
 def _csv_floats(text: str) -> np.ndarray:
@@ -926,7 +800,7 @@ class Sim2Sim:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="MuJoCo sim2sim，并显示参考动作虚影。")
-    parser.add_argument("--robot", required=True, choices=sorted(ROBOTS), help="a3u / mirax2.1 / g1")
+    parser.add_argument("--robot", required=True, choices=sorted(ROBOTS), help="a3u / g1")
     parser.add_argument("--onnx", type=Path, required=True, help="policy.onnx，或含 gmt_encoder/gmt_decoder 的目录")
     parser.add_argument("--motion", type=Path, required=True, help="一条 npz，或包含 npz 的目录")
     parser.add_argument("--ghost-alpha", type=float, default=0.45, help="参考虚影不透明度")

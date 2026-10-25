@@ -1,0 +1,864 @@
+[
+  {
+    "cell": null,
+    "code": "SIM105",
+    "end_location": {
+      "column": 13,
+      "row": 57
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/_bootstrap.py",
+    "fix": null,
+    "location": {
+      "column": 5,
+      "row": 54
+    },
+    "message": "Use `contextlib.suppress(ImportError)` instead of `try`-`except`-`pass`",
+    "name": "suppressible-exception",
+    "noqa_row": 54,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/suppressible-exception"
+  },
+  {
+    "cell": null,
+    "code": "UP035",
+    "end_location": {
+      "column": 28,
+      "row": 9
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/batch_pkl_to_npz.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "from collections.abc import Iterable",
+          "end_location": {
+            "column": 28,
+            "row": 9
+          },
+          "location": {
+            "column": 1,
+            "row": 9
+          }
+        }
+      ],
+      "message": "Import from `collections.abc`"
+    },
+    "location": {
+      "column": 1,
+      "row": 9
+    },
+    "message": "Import from `collections.abc` instead: `Iterable`",
+    "name": "deprecated-import",
+    "noqa_row": 9,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/deprecated-import"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 62,
+      "row": 18
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/batch_pkl_to_npz.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import numpy as np\nimport torch\nfrom isaaclab.app import add_launcher_args, launch_simulation\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 20
+          },
+          "location": {
+            "column": 1,
+            "row": 15
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 15
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "name": "unsorted-imports",
+    "noqa_row": 15,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "B009",
+    "end_location": {
+      "column": 73,
+      "row": 89
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/batch_pkl_to_npz.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "_core.multiarray",
+          "end_location": {
+            "column": 73,
+            "row": 89
+          },
+          "location": {
+            "column": 45,
+            "row": 89
+          }
+        }
+      ],
+      "message": "Replace `getattr` with attribute access"
+    },
+    "location": {
+      "column": 45,
+      "row": 89
+    },
+    "message": "Do not call `getattr` with a constant attribute value. It is not any safer than normal property access.",
+    "name": "get-attr-with-constant",
+    "noqa_row": 89,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/get-attr-with-constant"
+  },
+  {
+    "cell": null,
+    "code": "B009",
+    "end_location": {
+      "column": 63,
+      "row": 90
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/batch_pkl_to_npz.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "_core.umath",
+          "end_location": {
+            "column": 63,
+            "row": 90
+          },
+          "location": {
+            "column": 40,
+            "row": 90
+          }
+        }
+      ],
+      "message": "Replace `getattr` with attribute access"
+    },
+    "location": {
+      "column": 40,
+      "row": 90
+    },
+    "message": "Do not call `getattr` with a constant attribute value. It is not any safer than normal property access.",
+    "name": "get-attr-with-constant",
+    "noqa_row": 90,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/get-attr-with-constant"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 41,
+      "row": 375
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/batch_pkl_to_npz.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 376
+          },
+          "location": {
+            "column": 1,
+            "row": 375
+          }
+        }
+      ],
+      "message": "Remove unused import: `isaaclab.sim`"
+    },
+    "location": {
+      "column": 32,
+      "row": 375
+    },
+    "message": "`isaaclab.sim` imported but unused",
+    "name": "unused-import",
+    "noqa_row": 375,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 62,
+      "row": 21
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/pkl_to_npz.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import numpy as np\nfrom isaaclab.app import add_launcher_args, launch_simulation\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 23
+          },
+          "location": {
+            "column": 1,
+            "row": 19
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 19
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "name": "unsorted-imports",
+    "noqa_row": 19,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 103,
+      "row": 58
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/pkl_to_npz.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import torch\nfrom isaaclab.utils.math import axis_angle_from_quat, quat_apply, quat_conjugate, quat_mul, quat_slerp\n\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 61
+          },
+          "location": {
+            "column": 1,
+            "row": 56
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 56
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "name": "unsorted-imports",
+    "noqa_row": 56,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 135,
+      "row": 181
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/pkl_to_npz.py",
+    "fix": null,
+    "location": {
+      "column": 121,
+      "row": 181
+    },
+    "message": "Line too long (134 > 120)",
+    "name": "line-too-long",
+    "noqa_row": 181,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 41,
+      "row": 384
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/pkl_to_npz.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 385
+          },
+          "location": {
+            "column": 1,
+            "row": 384
+          }
+        }
+      ],
+      "message": "Remove unused import: `isaaclab.sim`"
+    },
+    "location": {
+      "column": 32,
+      "row": 384
+    },
+    "message": "`isaaclab.sim` imported but unused",
+    "name": "unused-import",
+    "noqa_row": 384,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 41,
+      "row": 77
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/replay_npz.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 78
+          },
+          "location": {
+            "column": 1,
+            "row": 77
+          }
+        }
+      ],
+      "message": "Remove unused import: `isaaclab.sim`"
+    },
+    "location": {
+      "column": 32,
+      "row": 77
+    },
+    "message": "`isaaclab.sim` imported but unused",
+    "name": "unused-import",
+    "noqa_row": 77,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "B905",
+    "end_location": {
+      "column": 72,
+      "row": 390
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/rsl_rl/train.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": ", strict=False",
+          "end_location": {
+            "column": 71,
+            "row": 390
+          },
+          "location": {
+            "column": 71,
+            "row": 390
+          }
+        }
+      ],
+      "message": "Add explicit value for parameter `strict=`"
+    },
+    "location": {
+      "column": 34,
+      "row": 390
+    },
+    "message": "`zip()` without an explicit `strict=` parameter",
+    "name": "zip-without-explicit-strict",
+    "noqa_row": 390,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/zip-without-explicit-strict"
+  },
+  {
+    "cell": null,
+    "code": "B905",
+    "end_location": {
+      "column": 71,
+      "row": 390
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/rsl_rl/train.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": ", strict=False",
+          "end_location": {
+            "column": 70,
+            "row": 390
+          },
+          "location": {
+            "column": 70,
+            "row": 390
+          }
+        }
+      ],
+      "message": "Add explicit value for parameter `strict=`"
+    },
+    "location": {
+      "column": 60,
+      "row": 390
+    },
+    "message": "`zip()` without an explicit `strict=` parameter",
+    "name": "zip-without-explicit-strict",
+    "noqa_row": 390,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/zip-without-explicit-strict"
+  },
+  {
+    "cell": null,
+    "code": "B905",
+    "end_location": {
+      "column": 74,
+      "row": 400
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/scripts/rsl_rl/train.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": ", strict=False",
+          "end_location": {
+            "column": 73,
+            "row": 400
+          },
+          "location": {
+            "column": 73,
+            "row": 400
+          }
+        }
+      ],
+      "message": "Add explicit value for parameter `strict=`"
+    },
+    "location": {
+      "column": 42,
+      "row": 400
+    },
+    "message": "`zip()` without an explicit `strict=` parameter",
+    "name": "zip-without-explicit-strict",
+    "noqa_row": 400,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/zip-without-explicit-strict"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 74,
+      "row": 10
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/robots/a3u.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import re\n\nimport isaaclab.sim as sim_utils\nfrom isaaclab.assets.articulation import ArticulationCfg\nfrom isaaclab_newton.sim.schemas import NewtonArticulationCfg\nfrom isaaclab_physx.sim.schemas import PhysxArticulationCfg\nfrom whole_body_tracking.assets import ASSET_DIR\nfrom whole_body_tracking.robots.actuator import ScaledImplicitActuatorCfg\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 12
+          },
+          "location": {
+            "column": 1,
+            "row": 2
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 2
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "name": "unsorted-imports",
+    "noqa_row": 2,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 41,
+      "row": 9
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/robots/actuator.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "from __future__ import annotations\n\nfrom collections.abc import Sequence\n\nimport isaaclab.utils.math as math_utils\nimport torch\nfrom isaaclab.actuators import IdealPDActuator, IdealPDActuatorCfg, ImplicitActuator, ImplicitActuatorCfg\nfrom isaaclab.utils import DelayBuffer, configclass\nfrom isaaclab.utils.types import ArticulationActions\n\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 11
+          },
+          "location": {
+            "column": 1,
+            "row": 1
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 1
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "name": "unsorted-imports",
+    "noqa_row": 1,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "SIM108",
+    "end_location": {
+      "column": 36,
+      "row": 41
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/robots/actuator.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "num_envs = self._num_envs if env_ids is None or env_ids == slice(None) else len(env_ids)",
+          "end_location": {
+            "column": 36,
+            "row": 41
+          },
+          "location": {
+            "column": 9,
+            "row": 38
+          }
+        }
+      ],
+      "message": "Replace `if`-`else`-block with `num_envs = self._num_envs if env_ids is None or env_ids == slice(None) else len(env_ids)`"
+    },
+    "location": {
+      "column": 9,
+      "row": 38
+    },
+    "message": "Use ternary operator `num_envs = self._num_envs if env_ids is None or env_ids == slice(None) else len(env_ids)` instead of `if`-`else`-block",
+    "name": "if-else-block-instead-of-if-exp",
+    "noqa_row": 38,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/if-else-block-instead-of-if-exp"
+  },
+  {
+    "cell": null,
+    "code": "SIM108",
+    "end_location": {
+      "column": 36,
+      "row": 231
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/robots/actuator.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "num_envs = self._num_envs if env_ids is None or env_ids == slice(None) else len(env_ids)",
+          "end_location": {
+            "column": 36,
+            "row": 231
+          },
+          "location": {
+            "column": 9,
+            "row": 228
+          }
+        }
+      ],
+      "message": "Replace `if`-`else`-block with `num_envs = self._num_envs if env_ids is None or env_ids == slice(None) else len(env_ids)`"
+    },
+    "location": {
+      "column": 9,
+      "row": 228
+    },
+    "message": "Use ternary operator `num_envs = self._num_envs if env_ids is None or env_ids == slice(None) else len(env_ids)` instead of `if`-`else`-block",
+    "name": "if-else-block-instead-of-if-exp",
+    "noqa_row": 228,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/if-else-block-instead-of-if-exp"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 81,
+      "row": 45
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/rsl_rl/algorithms/amp.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "from __future__ import annotations\n\nfrom typing import TYPE_CHECKING\n\nimport torch\nimport torch.optim as optim\nfrom isaaclab.utils.math import quat_apply_inverse\n\nfrom whole_body_tracking.rsl_rl.algorithms.wasserstein_discriminator import (\n    WassersteinDiscriminator,\n)\nfrom whole_body_tracking.rsl_rl.modules.normalizer import EmpiricalNormalization\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 47
+          },
+          "location": {
+            "column": 1,
+            "row": 33
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 33
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "name": "unsorted-imports",
+    "noqa_row": 33,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "UP037",
+    "end_location": {
+      "column": 40,
+      "row": 66
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/rsl_rl/algorithms/amp.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "MotionCommand",
+          "end_location": {
+            "column": 40,
+            "row": 66
+          },
+          "location": {
+            "column": 25,
+            "row": 66
+          }
+        }
+      ],
+      "message": "Remove quotes"
+    },
+    "location": {
+      "column": 25,
+      "row": 66
+    },
+    "message": "Remove quotes from type annotation",
+    "name": "quoted-annotation",
+    "noqa_row": 66,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/quoted-annotation"
+  },
+  {
+    "cell": null,
+    "code": "B905",
+    "end_location": {
+      "column": 14,
+      "row": 90
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/rsl_rl/algorithms/amp.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": ", strict=False",
+          "end_location": {
+            "column": 62,
+            "row": 89
+          },
+          "location": {
+            "column": 62,
+            "row": 89
+          }
+        }
+      ],
+      "message": "Add explicit value for parameter `strict=`"
+    },
+    "location": {
+      "column": 13,
+      "row": 87
+    },
+    "message": "`zip()` without an explicit `strict=` parameter",
+    "name": "zip-without-explicit-strict",
+    "noqa_row": 87,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/zip-without-explicit-strict"
+  },
+  {
+    "cell": null,
+    "code": "SIM300",
+    "end_location": {
+      "column": 29,
+      "row": 94
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/rsl_rl/algorithms/amp.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "self.gap >= T",
+          "end_location": {
+            "column": 29,
+            "row": 94
+          },
+          "location": {
+            "column": 16,
+            "row": 94
+          }
+        }
+      ],
+      "message": "Rewrite as `self.gap >= T`"
+    },
+    "location": {
+      "column": 16,
+      "row": 94
+    },
+    "message": "Yoda condition detected",
+    "name": "yoda-conditions",
+    "noqa_row": 94,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/yoda-conditions"
+  },
+  {
+    "cell": null,
+    "code": "UP037",
+    "end_location": {
+      "column": 37,
+      "row": 136
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/rsl_rl/algorithms/amp.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "MotionLoader",
+          "end_location": {
+            "column": 37,
+            "row": 136
+          },
+          "location": {
+            "column": 23,
+            "row": 136
+          }
+        }
+      ],
+      "message": "Remove quotes"
+    },
+    "location": {
+      "column": 23,
+      "row": 136
+    },
+    "message": "Remove quotes from type annotation",
+    "name": "quoted-annotation",
+    "noqa_row": 136,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/quoted-annotation"
+  },
+  {
+    "cell": null,
+    "code": "UP037",
+    "end_location": {
+      "column": 33,
+      "row": 273
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/rsl_rl/algorithms/amp.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "ManagerBasedRLEnv",
+          "end_location": {
+            "column": 33,
+            "row": 273
+          },
+          "location": {
+            "column": 14,
+            "row": 273
+          }
+        }
+      ],
+      "message": "Remove quotes"
+    },
+    "location": {
+      "column": 14,
+      "row": 273
+    },
+    "message": "Remove quotes from type annotation",
+    "name": "quoted-annotation",
+    "noqa_row": 273,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/quoted-annotation"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 43,
+      "row": 15
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/rsl_rl/rl_cfg.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 16
+          },
+          "location": {
+            "column": 1,
+            "row": 15
+          }
+        }
+      ],
+      "message": "Remove unused import: `.symmetry_cfg.RslRlSymmetryCfg`"
+    },
+    "location": {
+      "column": 27,
+      "row": 15
+    },
+    "message": "`.symmetry_cfg.RslRlSymmetryCfg` imported but unused",
+    "name": "unused-import",
+    "noqa_row": 15,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 104,
+      "row": 86
+    },
+    "filename": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/rsl_rl/rl_cfg.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 86
+    },
+    "message": "Line too long (124 > 120)",
+    "name": "line-too-long",
+    "noqa_row": 86,
+    "severity": "error",
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  }
+]

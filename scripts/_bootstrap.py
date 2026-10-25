@@ -17,8 +17,6 @@ _REPO_ROOT = _SCRIPTS_DIR.parent
 
 ROBOT_CANONICAL = {
     "g1": "g1",
-    "mirax2_1": "mirax2_1",
-    "mirax2.1": "mirax2_1",
     "a3u": "a3u",
     "a3": "a3u",
 }
@@ -133,7 +131,7 @@ def make_kit_sim_cfg(*, dt: float, device: str | None, physics_cfg: Any) -> Any:
 
 
 def parse_robot(value: str) -> str:
-    """Normalize CLI robot names (``mirax2.1`` → ``mirax2_1``)."""
+    """Normalize CLI robot aliases (``a3`` → ``a3u``)."""
     key = value.strip().lower()
     if key not in ROBOT_CANONICAL:
         expected = ", ".join(sorted(set(ROBOT_CANONICAL)))
@@ -161,11 +159,7 @@ def cylinder_cfg(robot: str) -> Any:
     Call only after ``launch_simulation`` has started Kit. Robot modules instantiate
     URDF spawners, which import ``pxr``.
     """
-    if robot == "mirax2_1":
-        from whole_body_tracking.robots.mirax2_1 import MIRAX2_1_CYLINDER_CFG
-
-        cfg = MIRAX2_1_CYLINDER_CFG
-    elif robot == "g1":
+    if robot == "g1":
         from whole_body_tracking.robots.g1 import G1_CYLINDER_CFG
 
         cfg = G1_CYLINDER_CFG
