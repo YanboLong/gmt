@@ -31,13 +31,16 @@ logs/rsl_rl/<experiment>/<run>/exported/
   policy.rknn          # 最新全模型，SuperMimic 同样使用这个固定名字
   gmt_encoder.rknn     # 当前任务导出 encoder ONNX 时生成
   gmt_decoder.rknn     # 当前任务导出 decoder ONNX 时生成
+  supermimic_encoder.rknn  # SuperMimic 的参考目标编码器
+  supermimic_decoder.rknn  # SuperMimic 的动作解码器
   rknn_manifest.json  # 最新成功版本的 checkpoint、源 ONNX/RKNN SHA256 和数值校验结果
   rknn_export.log     # 最近一次转换尝试的完整输出；每次覆盖
 ```
 
 每类模型仅保留最新一份 RKNN，不生成 `model_1000.rknn`、`model_2000.rknn` 等历史副本。
-SuperMimic 的周期 ONNX 仍沿用现有命名，但 RKNN 始终为 `policy.rknn`。
-PT/ONNX 的原有保留规则不变。转换器只接收本次导出的文件清单，不扫描旧 ONNX 混入本次保存。
+SuperMimic 的 ONNX 同样使用固定的 `policy.onnx`、`supermimic_encoder.onnx`、
+`supermimic_decoder.onnx`，每次成功保存替换为最新一组；PT 保留规则不变。
+转换器只接收本次导出的文件清单，不扫描旧 ONNX 混入本次保存。
 
 完整模型及各分段模型全部转换、校验成功后，才逐个原子替换对应 RKNN，再更新 manifest。
 转换失败会在训练终端发出 `[WARN] RKNN export failed`，保留之前成功的整套 RKNN 和 manifest，
@@ -56,7 +59,10 @@ SuperMimic 单独禁用 Toolkit2 2.3.2 的 `remove_reshape_after_div` 编译融�
 转换前提取 action/token 依赖的子图，去掉与策略无关的 `time_step` 和内嵌动作回放输出；
 用 ONNX Runtime 检查子图与原图一致，再在 Toolkit2 的 PC 模拟器中检查 RKNN 输出。
 维度由 ONNX 读取，支持 GMT/SONIC full、encoder、decoder 和 SuperMimic 的
-`observations[1,1720] → actions[1,29]`，不再固定为某一台机器人的维度。
+`observations[1,1720] → actions[1,29]`。SuperMimic split 使用
+`cmd_flat[1,730] → motion_token[1,32]` 和
+`proprio_flat[1,990] + motion_token[1,32] → actions[1,29]`，均包含对应归一化层。
+转换器按文件中的实际接口读取维度。
 
 默认使用 5 组可复现的合成输入：全零和 4 组不同尺度的随机输入。普通输出比较阈值沿用
 `atol=0.02, rtol=0.02`；SONIC `encoded_tokens` 使用 `atol=0.0625, rtol=0`。

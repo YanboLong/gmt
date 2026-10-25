@@ -16,12 +16,16 @@ class SuperMimicCfg:
     load_run: str = ".*"
     load_checkpoint: str = "model_[0-9]+.pt"
     log_interval: int = 1
+    motion_stats_interval: int = 200  # Vector environment steps, as in GMT; 0 disables the table.
     episode_buffer_size: int = 100
     algorithm_revision: int = 4
     explicit_integration: bool = False
-    # Retained for reading revision-3 actor checkpoints; revision 4 uses the
-    # vibed output-standard-deviation loss with TrackingMath.error_floor.
+    # Fixed nominal scales for online prediction diagnostics, in delta layout order.
+    # These GMT values are explicit: the paper does not publish its nominal constants.
+    # Optimizer loss still uses output std with TrackingMath.error_floor (revision 4).
     world_error_scales: tuple[float, ...] = (0.05, 0.1, 0.5, 1.0, 0.1, 2.0)
+    world_diagnostic_interval: int = 50  # Iterations; 0 disables the additional online forward passes.
+    world_diagnostic_envs: int = 256
     world_hidden: tuple[int, ...] = (2048, 2048, 2048)
     encoder_hidden: tuple[int, ...] = (2048, 1024, 512, 256)
     decoder_hidden: tuple[int, ...] = (2048, 1024, 512, 256)
@@ -37,7 +41,7 @@ class SuperMimicCfg:
     critic_epochs: int = 5
     critic_minibatches: int = 4
     replay_steps: int = 1000
-    replay_device: str = "cpu"  # Compact replay; CUDA storage is optional.
+    replay_device: str = "gpu"  # Use the simulation device; "cuda" is a legacy alias, "cpu" opts out.
     warmup_steps: int = 64
     world_only_iterations: int = 500
     compile_kernels: bool = False
@@ -89,6 +93,7 @@ class SuperMimicCfg:
             "warmup_steps",
             "log_interval",
             "episode_buffer_size",
+            "world_diagnostic_envs",
         ):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be positive")
@@ -109,7 +114,11 @@ class SuperMimicCfg:
             raise ValueError("critic minibatches exceed imagined samples")
         if self.world_only_iterations < 0:
             raise ValueError("world_only_iterations must be nonnegative")
-        if self.replay_device not in {"cpu", "cuda"} or self.amp_dtype not in {"none", "bf16"}:
+        if self.motion_stats_interval < 0:
+            raise ValueError("motion_stats_interval must be nonnegative")
+        if self.world_diagnostic_interval < 0:
+            raise ValueError("world_diagnostic_interval must be nonnegative")
+        if self.replay_device not in {"cpu", "gpu", "cuda"} or self.amp_dtype not in {"none", "bf16"}:
             raise ValueError("Invalid replay device or AMP dtype")
         if self.compile_backend not in {"inductor", "aot_eager", "eager"}:
             raise ValueError("Unsupported compile backend")

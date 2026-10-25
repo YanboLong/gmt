@@ -163,7 +163,8 @@ bootstrap 保留该梯度，完整 critic 训练特征在 actor backward 后以 
 
 保留 H=32、策略 batch=4096、世界模型 batch=2048、完整网络、奖励、归一化顺序和优化器
 语义。revision 4 checkpoint 格式保持兼容。动作库和 ReferenceBank 已共享同一份张量，
-默认 replay 位于 CPU；这两部分没有额外整份 GPU 副本，因此没有改动共享 GMT 数据加载器。
+当时默认 replay 位于 CPU；这两部分没有额外整份 GPU 副本，因此没有改动共享 GMT 数据加载器。
+2026-10-25 起 replay 默认改为训练 GPU，下面的历史显存测量仍对应 CPU replay。
 
 同一 RTX 4090 上，两次独立算法更新的最大 PyTorch allocated 显存由 **18.28 GiB 降至
 16.05 GiB**，减少约 2.23 GiB（12.2%）。对照使用相同随机种子、输入、默认网络和 batch，
@@ -258,21 +259,45 @@ GMT 现有任务常见的 `Metrics/motion/*`、`Episode_Termination/*` 命名：
   不是 PPO tracking-error sampler。熵除以 log(合法 bin 数/动作数)，单类别熵为 0；top1 bin 是
   全局索引除以原始 bin 总数。return 统计只包含访问过的合法 bin，不把初始化占位值当观测；
   尚未访问时不输出。片尾修正后另有剩余参考时长、短片尾概率和合法 bin 比例，见前文。
-- `Train/episode_normalized_return` 是 episode 回报除以其实际步数及单步奖励上限后再平均，
-  只用于对照参考仓库的训练指标，不能作为完整动作成功率。主 `Train/mean_reward` 仍是累计回报。
-- 世界模型记录训练 batch 的一步和窗口末步 NSE（`WorldModel/train_nse_1step` 与
-  `WorldModel/train_nse_<window>step`，默认 8），及 world/actor/critic 梯度范数；
+- `Train/episode_normalized_return` 按论文 §4 / Fig. 4(b,c) 的训练 episode 口径：
+  每个 episode 的未折扣累计奖励除以 `0.1 * planned_steps`，再对最近 100 个结束 episode 等权平均。
+  `0.1 = dt * (1+1+1+1+0.5+0.5)`；惩罚保留，结果不裁剪到 `[0,1]`。
+  `planned_steps` 在 episode 首步、自动重置之前固定，为参考剩余有效步数与时间上限剩余步数的最小值。
+  提前跌倒不会缩短分母，未完成部分相当于零奖励。`Train/mean_episode_planned_length` 同时记录这个分母长度。
+  例如计划 500 步、100 步跌倒、每步 0.08，归一化回报为 0.16，旧口径为 0.8。
+  训练使用随机起点、自适应采样及探索；论文也明确区分训练回报与完整动作 checkpoint 评估。
+  完整动作评估仍用 `evaluation.py` 的 `mean_normalized_return`，每个 clip 从首帧执行一次，
+  分母固定为 `0.1 * (frames-1)`。训练 episode 失败比例不是论文 Appendix F 的唯一失败动作数。
+  主 `Train/mean_reward` 仍是累计回报。
+- `WorldModel/online_prediction_nse_1step` 和 `online_prediction_nse_<window>step` 对应论文 Fig. 3(c)
+  描述的在线预测测量方式：最新采集的连续轨迹、真实执行动作、从真实起点自回归，只比较物理状态，
+  以固定标称尺度归一化后取平方均值。报告第 1 步与第 k 步（默认 8），不是 8 步误差平均。
+  终止那一步计入，跨 reset 后的步不计入；无完整窗口时不输出伪造的末步误差。
+  每 `agent.world_diagnostic_interval=50` 轮、最多 `agent.world_diagnostic_envs=256` 个环境，
+  在本轮世界模型优化前测量；普通训练日志仍每轮输出。设 interval 为 0 可关闭额外诊断。
+  这些轨迹来自在线 replay，不宣称独立 held-out 验证集。诊断不消费训练采样随机数。
+  **论文没有公布标称尺度数值**，GMT 明确采用 `agent.world_error_scales=(0.05,0.1,0.5,1.0,0.1,2.0)`，
+  依次为根部位置 m、旋转 rad、线速度 m/s、角速度 rad/s、关节位置 rad、关节速度 rad/s。
+  因此可比较定义和本次训练趋势，不能声称与论文 0.007–0.011 数值直接等价。
+- 优化 batch 的一步和末步误差改名为 `WorldModel/train_scaled_mse_1step` 与
+  `WorldModel/train_scaled_mse_<window>step`，明确它们按动态 output std/error floor 缩放，
+  不再冒充论文的固定标称误差。世界模型和 critic 的主 Loss 日志分别按 Eq. 1 / Eq. 3
+  对时间求和、对窗口/rollout 求平均；旧的每步缩放另记 `Loss/world_per_step`、`Loss/critic_per_step`。
+  这只调整统计值，保留优化器损失与梯度的现有实现。`Train/imagined_steps` 记录累计想象步数，
+  每次 policy 更新增加 `imagination_batch_size * horizon`，不把 critic 重复训练计作新想象数据。
+  world/actor/critic 梯度范数和
   `Critic/value_mean, target_mean`、`Imagination/undiscounted_return, continuation_mean` 和
   `Imagination_Reward/<八项>` 补齐想象诊断。想象分项是带 clip mask 的单步均值，不是实际 episode 回报。
   `Train/policy_updates, world_updates, replay_transitions` 与显存、保存耗时写入 TensorBoard/CSV。
 
 本地是解析软终止，没有可训练终止 head，因此不填 `term_bce/term_acc`；没有 PPO 的熵项或
-push curriculum，也不填对应假零。世界模型 NSE 复用训练前向，未额外冒充独立验证集误差，
-不等同参考的额外 online replay 前向；独立 benchmark 和手掌评估也不会伪装成训练指标。
+push curriculum，也不填对应假零。固定尺度在线误差与训练 batch 误差分别命名；
+独立 benchmark 和推扰评估不伪装成训练指标。每个新训练目录保存 `metrics_protocol.json`，
+记录公式、尺度、窗口和统计人群；旧日志不回写，旧 checkpoint 可按现有 resume 流程在新目录继续。
 旧 `Tracking/*` 两项保留供已有面板使用。新增诊断不改奖励权重、终止阈值、策略目标或 checkpoint 格式；
 当时的 revision 3 checkpoint 可在同版本恢复；当前 revision 4 不兼容其完整训练恢复。
 
-验证：85 项 CPU 测试通过；通过标准 `scripts/train.py` 完成三次 8-env GPU 冒烟测试：
+此前诊断链路验证（2026-10-23）：85 项 CPU 测试通过；通过标准 `scripts/train.py` 完成三次 8-env GPU 冒烟测试：
 4 轮短 episode（实际记录 time_out）、24 轮编译/BF16 正常时长 episode（实际记录 fallen/root_height），
 以及从第 24 轮 checkpoint 恢复到第 26 轮。逐项校验 1432 个 CSV/TensorBoard 诊断值一致、
 全部数值有限、实际/想象奖励各分项和等于各自总值、MPJPE 单位换算一致。恢复测试未完成新的
@@ -436,8 +461,9 @@ actor 的 motion encoder 和 decoder 均为 `2048/1024/512/256`，32 维 tanh la
 - 参考关闭自碰撞，`use_mujoco_contacts=True`，每次 20ms 仿真调用有 4 个子步；本地开启自碰撞，
   沿用 GMT 的 `use_mujoco_contacts=False`，`sim.dt=5ms`、decimation=4、Newton `num_substeps=2`。
   即使都称 Newton MJWarp、控制频率都为 50Hz，碰撞行为和计算量也不同。
-- 参考 replay 常驻 GPU，默认 BF16 并启用 `torch.compile`；本地 replay 默认 CPU（约 3.67GiB），
-  BF16/compile 是可选项。当前实际训练已启用两项加速，但仍使用 CPU replay。
+- 参考 replay 常驻 GPU，默认 BF16 并启用 `torch.compile`；本地从 2026-10-25 起 replay 默认
+  为 `gpu`，跟随仿真设备，兼容旧的 `cuda` 写法。BF16/compile 仍为可选项；启用 compile 时，
+  critic 训练的批量输入特征也编译，各块在 actor backward 后计算。此前记录的训练使用 CPU replay。
 - 本地按 Gym task 通过 `scripts/train.py --task Tracking-Flat-A3U-SuperMimic-v0` 选择独立训练器，
   增加 `--check`、资产/关节/观测契约检查、恢复时 replay 预填充及逐阶段计时。
 - 两边 6D 姿态分量排列不同（参考逐行展平前两列，本地先第一列后第二列），还有关节顺序和模型输入
@@ -1194,9 +1220,11 @@ NPZ 内各刚体的独立速度通道。仓库示例的根速度与位置有限�
    默认 Newton 使用连续摩擦；PhysX 材质接口使用 64 桶。Newton MJWarp 对相同 priority 的接触面取
    最大摩擦，因此仅在 SuperMimic 内把地面摩擦设为随机范围下限 0.3，使实际接触系数等于记录的机器人
    系数，而不是被原地面 1.0 抬高。播放/评估显式把机器人与地面均设为 1.0；PhysX 保持地面 1.0 与 multiply。
-3. 紧凑回放每条 transition 为 962 字节，4096 环境 × 1000 步约 3.67 GiB（仅回放张量），默认保存在 CPU。
-   可用 `--replay_device cuda` 放到仿真 GPU；显存预算还需加上动作库、仿真、网络、优化器和反传图。
-   `agent.compile_kernels=true` 可编译世界模型 loss、想象单步和批量 FK 奖励；
+3. 当前回放每条 transition 为 1078 字节，4096 环境 × 1000 步约 4.11 GiB（仅回放张量），默认保存在训练 GPU。
+   `agent.replay_device=gpu` 跟随仿真设备（例如 `cuda:1`），旧的 `agent.replay_device=cuda` 含义相同。
+   `agent.replay_device=cpu` 可显式使用 CPU；显存预算还需加上动作库、仿真、网络、优化器和反传图。
+   `agent.compile_kernels=true` 可编译世界模型 loss、想象单步、批量 FK 奖励和 critic 训练输入特征；
+   critic 特征仍在 actor backward 后分块构造，末端 bootstrap 保留原有梯度路径。
    `agent.amp_dtype=bf16` 只将 CUDA MLP 置于 BF16 autocast，几何保持 FP32，CPU 自动回退 FP32。
    两项默认关闭；本次实际训练已启用，耗时记录见上文，不宣称达到论文速度。
 4. 复位采用参考帧、无额外初始姿态/速度扰动；关节仍由 GMT 复位代码裁到软限制内。
@@ -1239,6 +1267,20 @@ python scripts/supermimic/evaluate.py --check --num_envs 2
 
 以下为通用操作说明；本次实际训练配置与进度见前文。
 
+2026-10-25 性能改动已通过标准入口冒烟：`data/`、4096 环境、1000 步 GPU replay、
+世界模型 batch=2048、想象 batch=4096、H=32、Inductor + BF16。测试共 8 轮，
+仅为快速覆盖策略阶段将 `agent.world_only_iterations=1`；默认预热配置没有改动。
+7 次策略更新的 loss/梯度均有限，PT、ONNX、RKNN 和 TensorBoard 日志正常生成。
+结果已移入独立冒烟目录，避免默认恢复时选到测试权重：
+`logs/rsl_rl/a3u_flat_supermimic_smoke/2026-10-25_00-28-52_gpu_replay_critic_compile_smoke/`。
+
+RTX 4090 上，第 3–8 轮（排除首次编译）平均 **0.624 s/iter**，范围 0.566–0.691 s；
+采集、世界模型更新、策略/critic 更新分别平均 0.228、0.136、0.260 s。
+PyTorch allocated 峰值 15.66 GiB，reserved 峰值 18.24 GiB；这些不包含框架外的 CUDA 分配。
+这是短时冒烟数据，并非长期训练吞吐基准。独立 critic 特征测试使用 9×4096 个状态，
+按 32768+4096 分块：eager/compiled 最大绝对误差 3.58e-7，无梯度训练特征的构造耗时
+从 23.1 ms 降至 3.6 ms（预热后各测 10 次，包含 goal 与拼接）；该比例仅适用于此计算段。
+
 最短命令如下，使用任务默认的单条示例动作 `example/a3/CGC_Sideways_Posture_00122.npz`，
 默认并行环境数为 4096。示例路径相对于代码仓库定位，不依赖调用者的工作目录。
 
@@ -1255,7 +1297,7 @@ python scripts/train.py \
   --task Tracking-Flat-A3U-SuperMimic-v0 \
   --motion_file data/bones-seed \
   --num_envs 4096 --viz none --logger tensorboard --run_name bones_retargeted \
-  agent.compile_kernels=true agent.amp_dtype=bf16
+  agent.replay_device=gpu agent.compile_kernels=true agent.amp_dtype=bf16
 ```
 
 若显存不足，可先检查较小配置；它会改变论文批量设置，需在实验记录中标注：
@@ -1271,20 +1313,37 @@ python scripts/train.py --task Tracking-Flat-A3U-SuperMimic-v0 --check \
 
 ```bash
 python scripts/train.py --task Tracking-Flat-A3U-SuperMimic-v0 --check \
-  --num_envs 2 agent.replay_device=cuda \
+  --num_envs 2 agent.replay_device=gpu \
   agent.compile_kernels=true agent.amp_dtype=bf16
 ```
 
 当前训练输出位于 `logs/rsl_rl/a3u_flat_supermimic/<时间戳>_<名称>/`，包含直接写入的
 TensorBoard events、`params/env.yaml`、`params/agent.yaml`、`robot_layout.json`、
 `supermimic_contract.json`、诊断 `metrics.csv` 和 `model_<iteration>.pt` 检查点。
-每次保存检查点，自动在 CPU 上导出 `exported/model_<iteration>.onnx` 和同名 `.manifest.json`；
-通过 ONNX 检查及三组 PyTorch/ONNX Runtime 数值对照后才发布模型。输入为 `observations[1,1720]`，
-输出为 `actions[1,29]`，包含归一化层，保持 a3_deploy 的 SuperMimic 输入契约。
+每次保存检查点，自动在 CPU 上导出以下固定文件，ONNX 和 RKNN 各只保留最新一组：
+
+```text
+exported/
+  policy.onnx                 policy.rknn
+  supermimic_encoder.onnx     supermimic_encoder.rknn
+  supermimic_decoder.onnx     supermimic_decoder.rknn
+  policy.manifest.json        rknn_manifest.json
+  rknn_export.log
+```
+
+完整策略输入为 `observations[1,1720]`，输出为 `actions[1,29]`。
+split encoder 接收 `cmd_flat[1,730]`，包含目标归一化、encoder 和 `tanh`，输出 `motion_token[1,32]`；
+split decoder 接收 `proprio_flat[1,990]` 和 `motion_token[1,32]`，包含历史归一化及 decoder，输出原始 action。
+`observations = concat(proprio_flat, cmd_flat)`；历史按从旧到新排列，输入均为未归一化的策略特征。
+通过三组 PyTorch/ONNX Runtime 数值对照，以及完整模型与拆分串联的对照后，才发布整套 ONNX。
+manifest 记录各图的接口、SHA256、源 PT 和验证误差。RKNN 用仓库现有 Toolkit2 转换器逐图校验后发布，
+某个 RKNN 转换失败时保留此前成功的整套 RKNN，版本以 `rknn_manifest.json` 为准。
+下一次成功导出会清理同一 `exported/` 内带 SuperMimic provenance 的旧 `model_<iteration>.onnx`
+及对应 manifest；PT 检查点和其他 run 不受影响。
 导出模型不添加动作裁剪；部署配置使用 `normalization.clip_scales.clip_actions: .inf`，通过公共输出通路执行原始策略动作的缩放和偏置。
 YAML 与 GMT、SONIC 共用 `PolicyFile`、`control`、`normalization` 结构及按身体部位分列的数组排版；关节顺序和训练参数保持一致。
-正常完成时还生成 `exported/policy.onnx`、`exported/policy.manifest.json`，以及原有
-TorchScript `exported/policy.pt` 和 `exported/policy.json`。`config.json` 与 `model_final.pt` 保留。
+正常完成时还生成原有 TorchScript `exported/policy.pt` 和 `exported/policy.json`。
+`config.json` 与 `model_final.pt` 保留。
 已运行的 Python 进程不会热加载这一修改；旧检查点可通过现有导出入口单独转换，不需要动作文件：
 
 ```bash
@@ -1305,11 +1364,20 @@ tensorboard --logdir /home/yanbo/work/code/crc/gmt/logs/rsl_rl/a3u_flat_supermim
 记录优化状态。预热阶段没有 actor/critic loss。`export_tensorboard.py` 仅供旧 v2 CSV 的历史回填，
 不参与当前训练；旧 `experiment.py` 分阶段 supervisor 也不用于当前训练。
 
-终端采用 GMT 的分块日志格式，显示采集/学习耗时、训练阶段、实际更新的网络损失、累计
+终端按类别分块，同类指标每行最多 3 项，显示采集/学习耗时、训练阶段、网络损失、累计
 episode 回报及分项、失败率、跟踪误差、总步数和耗时。默认每轮输出，并每轮记录
 TensorBoard，与 GMT 其他任务保持一致。前 500 轮仅更新世界模型，第 501 轮开始更新 actor/critic；
 因此预热阶段的回报不代表策略学习效果。ETA 在策略阶段开始后按本次进程的策略迭代耗时估算，
 避免用较快的预热速度推算整个训练。运行中的 Python 进程不会自动使用修改后的日志代码。
+
+动作表沿用 GMT 的默认间隔，每 200 个向量环境采样步输出最差 100 条已观测动作
+（`agent.motion_stats_interval=200`；设为 0 关闭表格；默认 UTD 下约每 80 个 iteration 一次）。
+按真实采集的 root-relative MPJPE 降序排列，同时显示完整相对文件名、动作时长、根部 XY 误差、
+关节 RMS、失败率、平均 episode 秒数、采样概率和累计完成 episode 数。
+误差与完成轨迹统计按报告窗口求均值后做 EMA 0.2，首个有效窗口直接采用实测值；
+没有完成 episode 时相应列为 `-`，未观测的动作不参与排名。终止帧归入重置前的动作。
+表格以外，`motion_stats.csv` 保存所有已观测动作的最新排序和完整路径，统计随 PT 恢复。
+旧 PT 缺少这些诊断时从恢复后重新积累，不改变采样或训练算法。
 
 注意旧 PPO 日志的 `Episode_Reward/*` 经 Isaac Lab RewardManager 除以最大 episode 秒数；
 这里的同名分项是累计回报，分项之和等于 `Train/mean_reward`，直接对比两者的分项数值前

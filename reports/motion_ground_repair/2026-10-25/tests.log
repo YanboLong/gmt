@@ -1,0 +1,24 @@
+test_invalid_arrays (test_motion_data.MotionDataTest.test_invalid_arrays) ... ok
+test_invalid_metadata (test_motion_data.MotionDataTest.test_invalid_metadata) ... ok
+test_large_yaw_wxyz_is_not_classified_as_xyzw (test_motion_data.MotionDataTest.test_large_yaw_wxyz_is_not_classified_as_xyzw) ... ok
+test_legacy_indexes (test_motion_data.MotionDataTest.test_legacy_indexes) ... ok
+test_missing_body_name (test_motion_data.MotionDataTest.test_missing_body_name) ... ok
+test_named_axes_are_independent (test_motion_data.MotionDataTest.test_named_axes_are_independent) ... ok
+test_wxyz_conversion (test_motion_data.MotionDataTest.test_wxyz_conversion) ... ok
+test_penetration_depth_and_tolerance (test_motion_data_audit.ClassificationTest.test_penetration_depth_and_tolerance) ... ok
+test_span_boundaries (test_motion_data_audit.ClassificationTest.test_span_boundaries) ... ok
+test_static_support_review_requires_sustained_imbalance (test_motion_data_audit.ClassificationTest.test_static_support_review_requires_sustained_imbalance) ... ok
+test_stationary_suspension_and_short_flight (test_motion_data_audit.ClassificationTest.test_stationary_suspension_and_short_flight) ... ok
+test_true_ballistic_jump_is_not_missing_support (test_motion_data_audit.ClassificationTest.test_true_ballistic_jump_is_not_missing_support) ... ok
+test_random_fk_against_independent_mujoco_engine (test_motion_data_audit.GeometryTest.test_random_fk_against_independent_mujoco_engine) ... ok
+test_training_asset_zero_pose_matches_usd (test_motion_data_audit.GeometryTest.test_training_asset_zero_pose_matches_usd) ... ok
+test_clear_trajectory_needs_no_lift (test_motion_ground_repair.GroundRepairTest.test_clear_trajectory_needs_no_lift) ... ok
+test_contact_point_jacobian_against_finite_differences (test_motion_ground_repair.GroundRepairTest.test_contact_point_jacobian_against_finite_differences) ... ok
+test_smooth_lift_resolves_penetration_with_bounded_added_speed (test_motion_ground_repair.GroundRepairTest.test_smooth_lift_resolves_penetration_with_bounded_added_speed) ... ok
+test_surface_projection_matches_independent_audit_method (test_motion_ground_repair.GroundRepairTest.test_surface_projection_matches_independent_audit_method) ... ok
+test_world_angular_velocity (test_motion_ground_repair.GroundRepairTest.test_world_angular_velocity) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.925s
+
+OK

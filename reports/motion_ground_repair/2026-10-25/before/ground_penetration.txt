@@ -1,0 +1,17 @@
+bones-seed/220727/sit_on_heels_start_003__A040.npz
+bones-seed/221012/kneeling_start_001o__A053.npz
+bones-seed/230118/kneeling_start_001__A122_M.npz
+bones-seed/230529/kneeling_start_R_002__A407_M.npz
+bones-seed/230713/dejection_R_001__A431.npz
+bones-seed/231024/kick_back_001__A492.npz
+bones-seed/231114/medium_big_light_two_hands_pick_up_behind_low_R_001__A508.npz
+bones-seed/231117/small_heavy_two_hands_right_side_low_to_behind_low_R_002__A522.npz
+lafan1/obstacles2_subject2.npz
+lafan1/obstacles3_subject4.npz
+lafan1/obstacles4_subject3.npz
+lafan1/obstacles4_subject4.npz
+lafan1/obstacles5_subject2.npz
+lafan1/obstacles5_subject3.npz
+lafan1/obstacles5_subject4.npz
+lafan1/obstacles6_subject1.npz
+lafan1/obstacles6_subject4.npz

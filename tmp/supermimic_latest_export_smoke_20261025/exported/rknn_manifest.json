@@ -1,0 +1,175 @@
+{
+  "checkpoint": "/home/yanbo/work/code/crc/gmt/tmp/supermimic_latest_export_smoke_20261025/model_45000.pt",
+  "models": {
+    "policy.rknn": {
+      "source": "/home/yanbo/work/code/crc/gmt/tmp/supermimic_latest_export_smoke_20261025/exported/policy.onnx",
+      "source_sha256": "4ddafe62da9ae35a2dcedcc4bf7addc39758eb81ab77a9b71ef412525bd19009",
+      "rknn_sha256": "8b043429ded03c2fa671dfec41a01ed0e9cceca20dd700535c15a39fe5bdc08d",
+      "toolkit_version": "2.3.2",
+      "target_platform": "rk3588",
+      "do_quantization": false,
+      "compiler_options": {
+        "target_platform": "rk3588",
+        "disable_rules": [
+          "remove_reshape_after_div"
+        ]
+      },
+      "validation": "synthetic_smoke_only",
+      "validation_cases": 5,
+      "comparisons": [
+        {
+          "passed": true,
+          "max_absolute_error": 0.002521514892578125,
+          "mean_absolute_error": 0.0005480919498950243
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.002593815326690674,
+          "mean_absolute_error": 0.0006333124474622309
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.002755880355834961,
+          "mean_absolute_error": 0.0007402883493341506
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.008259415626525879,
+          "mean_absolute_error": 0.0015625671949237585
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.009899258613586426,
+          "mean_absolute_error": 0.0024992108810693026
+        }
+      ],
+      "atol": 0.02,
+      "rtol": 0.02,
+      "inputs": {
+        "observations": [
+          1,
+          1720
+        ]
+      },
+      "output": "actions",
+      "output_shape": [
+        1,
+        29
+      ],
+      "elapsed_s": 1.3134448550408706
+    },
+    "supermimic_encoder.rknn": {
+      "source": "/home/yanbo/work/code/crc/gmt/tmp/supermimic_latest_export_smoke_20261025/exported/supermimic_encoder.onnx",
+      "source_sha256": "bb8e31c804a63fc17ed019a313fc67c1378c1a2750ebaef2e2d9ada71d65a163",
+      "rknn_sha256": "840a601a1b5026c729a5f7c36b8414084a3626c34ab888c2bae36b4383247272",
+      "toolkit_version": "2.3.2",
+      "target_platform": "rk3588",
+      "do_quantization": false,
+      "compiler_options": {
+        "target_platform": "rk3588"
+      },
+      "validation": "synthetic_smoke_only",
+      "validation_cases": 5,
+      "comparisons": [
+        {
+          "passed": true,
+          "max_absolute_error": 0.0006622672080993652,
+          "mean_absolute_error": 0.000173110980540514
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.0005698204040527344,
+          "mean_absolute_error": 0.0001931007718667388
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.0006881067529320717,
+          "mean_absolute_error": 0.000306488509522751
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.0015668272972106934,
+          "mean_absolute_error": 0.0003480819286778569
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.0016618072986602783,
+          "mean_absolute_error": 0.00023117451928555965
+        }
+      ],
+      "atol": 0.02,
+      "rtol": 0.02,
+      "inputs": {
+        "cmd_flat": [
+          1,
+          730
+        ]
+      },
+      "output": "motion_token",
+      "output_shape": [
+        1,
+        32
+      ],
+      "elapsed_s": 0.5196780590340495
+    },
+    "supermimic_decoder.rknn": {
+      "source": "/home/yanbo/work/code/crc/gmt/tmp/supermimic_latest_export_smoke_20261025/exported/supermimic_decoder.onnx",
+      "source_sha256": "3201e7062bc5ac38192868a4fbe8eab497e4a86e492a38ac4bf595e3d52bf191",
+      "rknn_sha256": "9a9f2920d227a9ee69e7c1fbbf937a7d793392be9f206002807245962282449c",
+      "toolkit_version": "2.3.2",
+      "target_platform": "rk3588",
+      "do_quantization": false,
+      "compiler_options": {
+        "target_platform": "rk3588"
+      },
+      "validation": "synthetic_smoke_only",
+      "validation_cases": 5,
+      "comparisons": [
+        {
+          "passed": true,
+          "max_absolute_error": 0.0018813610076904297,
+          "mean_absolute_error": 0.0005357219488359988
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.0015535354614257812,
+          "mean_absolute_error": 0.0005495088407769799
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.0025224685668945312,
+          "mean_absolute_error": 0.0005719932960346341
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.005795955657958984,
+          "mean_absolute_error": 0.0014971938217058778
+        },
+        {
+          "passed": true,
+          "max_absolute_error": 0.015127182006835938,
+          "mean_absolute_error": 0.003925894387066364
+        }
+      ],
+      "atol": 0.02,
+      "rtol": 0.02,
+      "inputs": {
+        "proprio_flat": [
+          1,
+          990
+        ],
+        "motion_token": [
+          1,
+          32
+        ]
+      },
+      "output": "actions",
+      "output_shape": [
+        1,
+        29
+      ],
+      "elapsed_s": 0.6054829909699038
+    }
+  },
+  "elapsed_s": 5.205806266982108
+}

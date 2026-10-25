@@ -18,7 +18,7 @@ import numpy as np
 import torch
 import yaml
 from whole_body_tracking.robots.a3u import A3U_CFG
-from whole_body_tracking.supermimic.exporter import export_actor_onnx, export_checkpoint, load_actor
+from whole_body_tracking.supermimic.exporter import export_checkpoint, load_actor
 from whole_body_tracking.supermimic.reference import ReferenceBank, motion_velocity_modes
 from whole_body_tracking.utils.helpers import as_xyzw_quats
 from whole_body_tracking.utils.motion_data import load_motion_arrays
@@ -34,7 +34,8 @@ def export(checkpoint, motion, deploy_root, output, align_heading=False):
     if cfg["history_length"] != 10 or cfg["future_frames"] != 10:
         raise ValueError("a3_deploy v2 currently requires history_length=future_frames=10")
     onnx_file = output / "policy.onnx"
-    onnx_error = export_actor_onnx(actor, onnx_file)
+    onnx_manifest = export_checkpoint(checkpoint, onnx_file)
+    onnx_error = onnx_manifest["onnx_max_abs_error"]
     contract = payload["contract"]
     names = contract["joint_names"]
     robot_file = deploy_root / "config/a3_ultra/robot-default-param.yaml"
@@ -113,7 +114,7 @@ def export(checkpoint, motion, deploy_root, output, align_heading=False):
         contract="supermimic_v2",
         graph="full",
         engine="onnx",
-        models={"full": str(onnx_file)},
+        models={role: str(output / info["file"]) for role, info in onnx_manifest["models"].items()},
         history=10,
         window=11,
         anchor="pelvis_link",
@@ -162,7 +163,9 @@ if __name__ == "__main__":
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--motion_file", type=Path)
     parser.add_argument(
-        "--onnx_only", action="store_true", help="Export policy.onnx and provenance without motion/config"
+        "--onnx_only",
+        action="store_true",
+        help="Export latest full/encoder/decoder ONNX and provenance without motion/config",
     )
     parser.add_argument("--deploy_root", type=Path, default=Path("/home/yanbo/work/code/archon/a3_deploy"))
     parser.add_argument("--output", type=Path, required=True)

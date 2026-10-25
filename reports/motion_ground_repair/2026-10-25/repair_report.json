@@ -1,0 +1,1204 @@
+[
+  {
+    "input_sha256": "6953576a81d4083ac0dad41e7cc2c6a25c06467376ba22911ca06a42334cd37a",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/220727/sit_on_heels_start_003__A040.npz",
+    "frames": 233,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.20313666056273447,
+    "before_penetrating_frames": 121,
+    "before_frames_below_5mm": 121,
+    "before_interpolated_min_clearance_m": -0.20311689087514181,
+    "modified": true,
+    "method": "leg_ik_and_root_height",
+    "output_sha256": "8d4097f505b96a2ea253ae027efe102806ab3d55f6b42e8feeb52cf87f08cab9",
+    "after_min_clearance_m": 0.0020034425733636008,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0020000147044821337,
+    "max_root_lift_m": 0.1857416331768036,
+    "max_joint_delta_deg": 19.097809976002612,
+    "max_added_root_speed_m_s": 0.4170522093772888,
+    "max_added_joint_speed_rad_s": 1.0516628623008728,
+    "mean_original_foot_contact_displacement_m": 0.0005612444625757168,
+    "max_original_foot_contact_displacement_m": 0.005375608093692089,
+    "solver_log": [
+      {
+        "iteration": 0,
+        "max_change": 0.18000000000000008,
+        "min_clearance": 0.0033931563318366775
+      },
+      {
+        "iteration": 1,
+        "max_change": 0.18000000000000002,
+        "min_clearance": 0.0020002393051815615
+      },
+      {
+        "iteration": 2,
+        "max_change": 0.10010795365141126,
+        "min_clearance": 0.002000111230208601
+      },
+      {
+        "iteration": 3,
+        "max_change": 0.011457831424486031,
+        "min_clearance": 0.0020000108263434346
+      },
+      {
+        "iteration": 4,
+        "max_change": 0.0075963533233287805,
+        "min_clearance": 0.0020000001929463274
+      },
+      {
+        "iteration": 5,
+        "max_change": 0.0051963002471961395,
+        "min_clearance": 0.001999999998224644
+      },
+      {
+        "iteration": 6,
+        "max_change": 0.00361029420938469,
+        "min_clearance": 0.002000000001718738
+      },
+      {
+        "iteration": 7,
+        "max_change": 0.002533811413117343,
+        "min_clearance": 0.0020000000005733765
+      },
+      {
+        "iteration": 8,
+        "max_change": 0.001785790532601389,
+        "min_clearance": 0.0020000000002446394
+      },
+      {
+        "iteration": 9,
+        "max_change": 0.0012620821347558847,
+        "min_clearance": 0.002000000000114688
+      },
+      {
+        "iteration": 10,
+        "max_change": 0.0008933479680421769,
+        "min_clearance": 0.002000000000055846
+      },
+      {
+        "iteration": 11,
+        "max_change": 0.0006330938776416967,
+        "min_clearance": 0.0020000000000280904
+      },
+      {
+        "iteration": 12,
+        "max_change": 0.0004490585290521515,
+        "min_clearance": 0.0020000000000141016
+      },
+      {
+        "iteration": 13,
+        "max_change": 0.00031873281135372244,
+        "min_clearance": 0.002000000000007107
+      },
+      {
+        "iteration": 14,
+        "max_change": 0.00022634169615202981,
+        "min_clearance": 0.0020000000000036655
+      },
+      {
+        "iteration": 15,
+        "max_change": 0.00016079029372156883,
+        "min_clearance": 0.0020000000000017226
+      },
+      {
+        "iteration": 16,
+        "max_change": 0.0001142537369590857,
+        "min_clearance": 0.002000000000000779
+      },
+      {
+        "iteration": 17,
+        "max_change": 8.1201700298697e-05,
+        "min_clearance": 0.002000000000000224
+      },
+      {
+        "iteration": 18,
+        "max_change": 5.7719290618846175e-05,
+        "min_clearance": 0.002000000000000113
+      },
+      {
+        "iteration": 19,
+        "max_change": 4.103185782636243e-05,
+        "min_clearance": 0.0019999999999999463
+      }
+    ],
+    "elapsed_s": 38.63155287900008,
+    "file": "bones-seed/220727/sit_on_heels_start_003__A040.npz"
+  },
+  {
+    "input_sha256": "352bae9a4ef6b09412848326ef52d13e27c265c0a8921a6bcfb1057a79e39d8e",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/221012/kneeling_start_001o__A053.npz",
+    "frames": 209,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.10762610791047927,
+    "before_penetrating_frames": 144,
+    "before_frames_below_5mm": 144,
+    "before_interpolated_min_clearance_m": -0.10762782192303283,
+    "modified": true,
+    "method": "leg_ik_and_root_height",
+    "output_sha256": "586a9c07e68d8d5079de2ca4bddc212054893648e5219767d429ba57f7be74d8",
+    "after_min_clearance_m": 0.0020007736024791334,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.001999998857535601,
+    "max_root_lift_m": 0.10937780141830444,
+    "max_joint_delta_deg": 16.206768485254635,
+    "max_added_root_speed_m_s": 0.26369690895080566,
+    "max_added_joint_speed_rad_s": 0.7510602474212646,
+    "mean_original_foot_contact_displacement_m": 0.00045347833453775004,
+    "max_original_foot_contact_displacement_m": 0.005526643789312193,
+    "solver_log": [
+      {
+        "iteration": 0,
+        "max_change": 0.18000000000000005,
+        "min_clearance": 0.0021398134052603712
+      },
+      {
+        "iteration": 1,
+        "max_change": 0.1737875848686211,
+        "min_clearance": 0.002000592061795925
+      },
+      {
+        "iteration": 2,
+        "max_change": 0.01654400476539572,
+        "min_clearance": 0.0020000030346534747
+      },
+      {
+        "iteration": 3,
+        "max_change": 0.006052650939344109,
+        "min_clearance": 0.002000004913102593
+      },
+      {
+        "iteration": 4,
+        "max_change": 0.0034217627895788555,
+        "min_clearance": 0.002000001047232469
+      },
+      {
+        "iteration": 5,
+        "max_change": 0.0020978490882860683,
+        "min_clearance": 0.002000000146465508
+      },
+      {
+        "iteration": 6,
+        "max_change": 0.001289843869156218,
+        "min_clearance": 0.0020000000198797663
+      },
+      {
+        "iteration": 7,
+        "max_change": 0.000795784047500081,
+        "min_clearance": 0.0020000000027861065
+      },
+      {
+        "iteration": 8,
+        "max_change": 0.0004925329732232142,
+        "min_clearance": 0.0020000000003752016
+      },
+      {
+        "iteration": 9,
+        "max_change": 0.0003056644333515428,
+        "min_clearance": 0.0020000000000499063
+      },
+      {
+        "iteration": 10,
+        "max_change": 0.0001901106704682541,
+        "min_clearance": 0.0020000000000057194
+      },
+      {
+        "iteration": 11,
+        "max_change": 0.00011844778183648166,
+        "min_clearance": 0.002000000000000335
+      },
+      {
+        "iteration": 12,
+        "max_change": 7.389998570244555e-05,
+        "min_clearance": 0.0020000000000000573
+      },
+      {
+        "iteration": 13,
+        "max_change": 4.615589326962752e-05,
+        "min_clearance": 0.0020000000000000018
+      },
+      {
+        "iteration": 14,
+        "max_change": 2.885163107832836e-05,
+        "min_clearance": 0.0020000000000000018
+      },
+      {
+        "iteration": 15,
+        "max_change": 1.8046430256948853e-05,
+        "min_clearance": 0.0019999999999998908
+      }
+    ],
+    "elapsed_s": 53.08885492198169,
+    "file": "bones-seed/221012/kneeling_start_001o__A053.npz"
+  },
+  {
+    "input_sha256": "693a647951232f69037cb12ec934270cfdfaca688fe393b0df50f491f126de16",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/230118/kneeling_start_001__A122_M.npz",
+    "frames": 203,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.12116930575393708,
+    "before_penetrating_frames": 109,
+    "before_frames_below_5mm": 108,
+    "before_interpolated_min_clearance_m": -0.12112028982424689,
+    "modified": true,
+    "method": "leg_ik_and_root_height",
+    "output_sha256": "1a1d7091beb23bbb5feef1b7f2f55c538df76a8ce337921731f2175263a36a7e",
+    "after_min_clearance_m": 0.0020000261443857137,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.001999993353743401,
+    "max_root_lift_m": 0.12347221374511719,
+    "max_joint_delta_deg": 17.613732812763903,
+    "max_added_root_speed_m_s": 0.36614537239074707,
+    "max_added_joint_speed_rad_s": 0.837552547454834,
+    "mean_original_foot_contact_displacement_m": 0.0004430411501799486,
+    "max_original_foot_contact_displacement_m": 0.0047273869834015166,
+    "solver_log": [
+      {
+        "iteration": 0,
+        "max_change": 0.18000000000000005,
+        "min_clearance": 0.0023656329962277872
+      },
+      {
+        "iteration": 1,
+        "max_change": 0.16252856095314866,
+        "min_clearance": 0.0020148686696083717
+      },
+      {
+        "iteration": 2,
+        "max_change": 0.04882686503855149,
+        "min_clearance": 0.0020000037328296583
+      },
+      {
+        "iteration": 3,
+        "max_change": 0.018343375030544472,
+        "min_clearance": 0.002000000006955771
+      },
+      {
+        "iteration": 4,
+        "max_change": 0.006421677583105696,
+        "min_clearance": 0.0020000000004397056
+      },
+      {
+        "iteration": 5,
+        "max_change": 0.0019380075641012434,
+        "min_clearance": 0.002000000001029234
+      },
+      {
+        "iteration": 6,
+        "max_change": 0.001102274135727735,
+        "min_clearance": 0.0020000000000031104
+      },
+      {
+        "iteration": 7,
+        "max_change": 0.0006067511273151749,
+        "min_clearance": 0.0020000000000253704
+      },
+      {
+        "iteration": 8,
+        "max_change": 0.0003305883794009895,
+        "min_clearance": 0.0020000000000178764
+      },
+      {
+        "iteration": 9,
+        "max_change": 0.00017918512946173137,
+        "min_clearance": 0.002000000000002944
+      },
+      {
+        "iteration": 10,
+        "max_change": 9.687707029057413e-05,
+        "min_clearance": 0.0020000000000000018
+      },
+      {
+        "iteration": 11,
+        "max_change": 5.232247967995596e-05,
+        "min_clearance": 0.0019999999999998352
+      },
+      {
+        "iteration": 12,
+        "max_change": 2.824663639607039e-05,
+        "min_clearance": 0.0019999999999997797
+      },
+      {
+        "iteration": 13,
+        "max_change": 1.5246386791456512e-05,
+        "min_clearance": 0.0019999999999998352
+      }
+    ],
+    "elapsed_s": 40.599373268079944,
+    "file": "bones-seed/230118/kneeling_start_001__A122_M.npz"
+  },
+  {
+    "input_sha256": "b30fd4456741dc2fecba2ab1126d988ce2a3081931b69f3b2affa08845b02bd5",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/230529/kneeling_start_R_002__A407_M.npz",
+    "frames": 204,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.08012853087042204,
+    "before_penetrating_frames": 139,
+    "before_frames_below_5mm": 139,
+    "before_interpolated_min_clearance_m": -0.08012547489134347,
+    "modified": true,
+    "method": "leg_ik_and_root_height",
+    "output_sha256": "fb4de204ec174670a8bef33c99de8940e3e5e6598056a8f90662c01e901aff80",
+    "after_min_clearance_m": 0.002000355551292188,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.00199998040502819,
+    "max_root_lift_m": 0.07907015085220337,
+    "max_joint_delta_deg": 10.299290060786417,
+    "max_added_root_speed_m_s": 0.20273178815841675,
+    "max_added_joint_speed_rad_s": 0.6759881973266602,
+    "mean_original_foot_contact_displacement_m": 0.0002735520672088647,
+    "max_original_foot_contact_displacement_m": 0.0038119369466978682,
+    "solver_log": [
+      {
+        "iteration": 0,
+        "max_change": 0.174452084445287,
+        "min_clearance": 0.0020488785865198644
+      },
+      {
+        "iteration": 1,
+        "max_change": 0.024664900211047912,
+        "min_clearance": 0.0020003656639071
+      },
+      {
+        "iteration": 2,
+        "max_change": 0.005298224648977841,
+        "min_clearance": 0.002000001547226904
+      },
+      {
+        "iteration": 3,
+        "max_change": 0.002484250691303279,
+        "min_clearance": 0.002000000733215934
+      },
+      {
+        "iteration": 4,
+        "max_change": 0.0011556940549038996,
+        "min_clearance": 0.002000000059827034
+      },
+      {
+        "iteration": 5,
+        "max_change": 0.0005360638581557789,
+        "min_clearance": 0.002000000001180946
+      },
+      {
+        "iteration": 6,
+        "max_change": 0.00024839022514166337,
+        "min_clearance": 0.0020000000000282014
+      },
+      {
+        "iteration": 7,
+        "max_change": 0.00011503338897735083,
+        "min_clearance": 0.00200000000000089
+      },
+      {
+        "iteration": 8,
+        "max_change": 5.3256704493506724e-05,
+        "min_clearance": 0.0019999999999999463
+      },
+      {
+        "iteration": 9,
+        "max_change": 2.465071836789401e-05,
+        "min_clearance": 0.0019999999999998908
+      },
+      {
+        "iteration": 10,
+        "max_change": 1.1408196253392955e-05,
+        "min_clearance": 0.0019999999999997797
+      }
+    ],
+    "elapsed_s": 31.158762392937206,
+    "file": "bones-seed/230529/kneeling_start_R_002__A407_M.npz"
+  },
+  {
+    "input_sha256": "d46bec1978574c5c911970ecc2d5f57aa689e8da238daf4840a40a43d339fb7b",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/230713/dejection_R_001__A431.npz",
+    "frames": 735,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.16613921529023773,
+    "before_penetrating_frames": 420,
+    "before_frames_below_5mm": 419,
+    "before_interpolated_min_clearance_m": -0.16607451497644876,
+    "modified": true,
+    "method": "leg_ik_and_root_height",
+    "output_sha256": "017a873c4f2d67cbad02ea615cb31f627522ca6eb22d6acd5ad372039617c591",
+    "after_min_clearance_m": 0.002000076277122731,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999783642580815,
+    "max_root_lift_m": 0.15038174390792847,
+    "max_joint_delta_deg": 21.952829049067944,
+    "max_added_root_speed_m_s": 0.44159144163131714,
+    "max_added_joint_speed_rad_s": 1.0793566703796387,
+    "mean_original_foot_contact_displacement_m": 0.0013347518141456605,
+    "max_original_foot_contact_displacement_m": 0.01895897757564953,
+    "solver_log": [
+      {
+        "iteration": 0,
+        "max_change": 0.18000027245134426,
+        "min_clearance": 0.0030474560805588413
+      },
+      {
+        "iteration": 1,
+        "max_change": 0.18000000000000002,
+        "min_clearance": 0.0020097217634652
+      },
+      {
+        "iteration": 2,
+        "max_change": 0.09344337537534755,
+        "min_clearance": 0.0020000161085776957
+      },
+      {
+        "iteration": 3,
+        "max_change": 0.030320957633216752,
+        "min_clearance": 0.0020000016583864855
+      },
+      {
+        "iteration": 4,
+        "max_change": 0.011102227490234344,
+        "min_clearance": 0.002000000040129568
+      },
+      {
+        "iteration": 5,
+        "max_change": 0.004927527405135142,
+        "min_clearance": 0.002000000023925197
+      },
+      {
+        "iteration": 6,
+        "max_change": 0.0021741722725173718,
+        "min_clearance": 0.002000000000860036
+      },
+      {
+        "iteration": 7,
+        "max_change": 0.000958306311397851,
+        "min_clearance": 0.002000000000144442
+      },
+      {
+        "iteration": 8,
+        "max_change": 0.0004228322267427233,
+        "min_clearance": 0.002000000000033364
+      },
+      {
+        "iteration": 9,
+        "max_change": 0.00018692654120961924,
+        "min_clearance": 0.002000000000007607
+      },
+      {
+        "iteration": 10,
+        "max_change": 8.276720868631571e-05,
+        "min_clearance": 0.0020000000000009455
+      },
+      {
+        "iteration": 11,
+        "max_change": 3.669958274937074e-05,
+        "min_clearance": 0.0020000000000000018
+      },
+      {
+        "iteration": 12,
+        "max_change": 1.629242353382021e-05,
+        "min_clearance": 0.0020000000000000573
+      }
+    ],
+    "elapsed_s": 55.353760920930654,
+    "file": "bones-seed/230713/dejection_R_001__A431.npz"
+  },
+  {
+    "input_sha256": "5374de1d87f47fcb7b2cbfce9f5f9d75ba2a58bb9920b6229fb1ac1a7bd26bd7",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/231024/kick_back_001__A492.npz",
+    "frames": 498,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.0055198836213158076,
+    "before_penetrating_frames": 80,
+    "before_frames_below_5mm": 20,
+    "before_interpolated_min_clearance_m": -0.005520378819968974,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "5f95166776b1a8c446f70929bef79b6237415fa920d7075aba516a813b2e21fb",
+    "after_min_clearance_m": 0.0019999810988997058,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999784526805314,
+    "max_root_lift_m": 0.00757145881652832,
+    "max_joint_delta_deg": 0.0,
+    "max_added_root_speed_m_s": 0.024022161960601807,
+    "max_added_joint_speed_rad_s": 0.0,
+    "mean_original_foot_contact_displacement_m": 0.0013015006863793814,
+    "max_original_foot_contact_displacement_m": 0.00757145881652832,
+    "solver_log": [],
+    "elapsed_s": 0.11787851108238101,
+    "file": "bones-seed/231024/kick_back_001__A492.npz"
+  },
+  {
+    "input_sha256": "f27ec593a96e0bf5d7e873a1e668db033dbf539f7467d3246f20febb6fc0f12b",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/231114/medium_big_light_two_hands_pick_up_behind_low_R_001__A508.npz",
+    "frames": 385,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.14760097150138785,
+    "before_penetrating_frames": 53,
+    "before_frames_below_5mm": 53,
+    "before_interpolated_min_clearance_m": -0.14756622822551857,
+    "modified": true,
+    "method": "leg_ik_and_root_height",
+    "output_sha256": "0a30b483c1e3282e7cb4070b2ae9af352d1d4e8e6d19985b45e43f20dc8e03bc",
+    "after_min_clearance_m": 0.002009665722916276,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.001999986160084344,
+    "max_root_lift_m": 0.11558958888053894,
+    "max_joint_delta_deg": 17.34515611422066,
+    "max_added_root_speed_m_s": 0.36349594593048096,
+    "max_added_joint_speed_rad_s": 0.9308904409408569,
+    "mean_original_foot_contact_displacement_m": 0.00021985093960450475,
+    "max_original_foot_contact_displacement_m": 0.003104082339439909,
+    "solver_log": [
+      {
+        "iteration": 0,
+        "max_change": 0.18000000000000008,
+        "min_clearance": 0.0007721713829292598
+      },
+      {
+        "iteration": 1,
+        "max_change": 0.1546222648007645,
+        "min_clearance": 0.002107179098910783
+      },
+      {
+        "iteration": 2,
+        "max_change": 0.045964396688984624,
+        "min_clearance": 0.0020159046915923517
+      },
+      {
+        "iteration": 3,
+        "max_change": 0.031796254439549025,
+        "min_clearance": 0.0020137850267274437
+      },
+      {
+        "iteration": 4,
+        "max_change": 0.02690928315803734,
+        "min_clearance": 0.0020153292085367536
+      },
+      {
+        "iteration": 5,
+        "max_change": 0.024367778987621352,
+        "min_clearance": 0.0020141743248990873
+      },
+      {
+        "iteration": 6,
+        "max_change": 0.02227557635142511,
+        "min_clearance": 0.0020123183368449538
+      },
+      {
+        "iteration": 7,
+        "max_change": 0.020262007967312257,
+        "min_clearance": 0.002010421965464193
+      },
+      {
+        "iteration": 8,
+        "max_change": 0.018258574552926746,
+        "min_clearance": 0.0020086543543329505
+      },
+      {
+        "iteration": 9,
+        "max_change": 0.01627563723676398,
+        "min_clearance": 0.002007056116721362
+      },
+      {
+        "iteration": 10,
+        "max_change": 0.014347467364086763,
+        "min_clearance": 0.0020056475290750053
+      },
+      {
+        "iteration": 11,
+        "max_change": 0.01251226431561614,
+        "min_clearance": 0.0020044310186413394
+      },
+      {
+        "iteration": 12,
+        "max_change": 0.010802768093098963,
+        "min_clearance": 0.002003408810747731
+      },
+      {
+        "iteration": 13,
+        "max_change": 0.009242210459184719,
+        "min_clearance": 0.0020025730333665392
+      },
+      {
+        "iteration": 14,
+        "max_change": 0.007844094559220138,
+        "min_clearance": 0.0020019078196249485
+      },
+      {
+        "iteration": 15,
+        "max_change": 0.006612086521547933,
+        "min_clearance": 0.002001391642464878
+      },
+      {
+        "iteration": 16,
+        "max_change": 0.00553967886470344,
+        "min_clearance": 0.002001000316881385
+      },
+      {
+        "iteration": 17,
+        "max_change": 0.004617123006470797,
+        "min_clearance": 0.002000709749333862
+      },
+      {
+        "iteration": 18,
+        "max_change": 0.0038314187257391663,
+        "min_clearance": 0.0020004979086551966
+      },
+      {
+        "iteration": 19,
+        "max_change": 0.0031678116414358415,
+        "min_clearance": 0.002000345899799527
+      }
+    ],
+    "elapsed_s": 14.525190514978021,
+    "file": "bones-seed/231114/medium_big_light_two_hands_pick_up_behind_low_R_001__A508.npz"
+  },
+  {
+    "input_sha256": "e39f9d1e465246a1c652925ac919b30e87d1c786a114d3965f58faa393ce0c45",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/231117/small_heavy_two_hands_right_side_low_to_behind_low_R_002__A522.npz",
+    "frames": 449,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.17328167009799428,
+    "before_penetrating_frames": 73,
+    "before_frames_below_5mm": 72,
+    "before_interpolated_min_clearance_m": -0.17323764012801227,
+    "modified": true,
+    "method": "leg_ik_and_root_height",
+    "output_sha256": "0d6bf00b7028c74ac513a5e638626647d888503a4761d2a1cf100d6c1eaa88b2",
+    "after_min_clearance_m": 0.0020061470999154785,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999983760594087,
+    "max_root_lift_m": 0.15849390625953674,
+    "max_joint_delta_deg": 25.055039498385206,
+    "max_added_root_speed_m_s": 0.47324299812316895,
+    "max_added_joint_speed_rad_s": 1.3779759407043457,
+    "mean_original_foot_contact_displacement_m": 0.00026494233859192305,
+    "max_original_foot_contact_displacement_m": 0.0037243440651897773,
+    "solver_log": [
+      {
+        "iteration": 0,
+        "max_change": 0.18000000000000008,
+        "min_clearance": 5.163828833619488e-05
+      },
+      {
+        "iteration": 1,
+        "max_change": 0.18000000000000022,
+        "min_clearance": 0.0020199509961681406
+      },
+      {
+        "iteration": 2,
+        "max_change": 0.1536676126916428,
+        "min_clearance": 0.00200844675182682
+      },
+      {
+        "iteration": 3,
+        "max_change": 0.022865642842560395,
+        "min_clearance": 0.0019823742796277882
+      },
+      {
+        "iteration": 4,
+        "max_change": 0.010717620477979223,
+        "min_clearance": 0.0019999208166828486
+      },
+      {
+        "iteration": 5,
+        "max_change": 0.00842619855978613,
+        "min_clearance": 0.0019999158107439907
+      },
+      {
+        "iteration": 6,
+        "max_change": 0.007712085978431232,
+        "min_clearance": 0.001999957188666468
+      },
+      {
+        "iteration": 7,
+        "max_change": 0.006496437697616875,
+        "min_clearance": 0.0019999822372302467
+      },
+      {
+        "iteration": 8,
+        "max_change": 0.005441642881883438,
+        "min_clearance": 0.0019999933273596587
+      },
+      {
+        "iteration": 9,
+        "max_change": 0.0048007874506990345,
+        "min_clearance": 0.001999993399811148
+      },
+      {
+        "iteration": 10,
+        "max_change": 0.004299791502599654,
+        "min_clearance": 0.0019999935099300203
+      },
+      {
+        "iteration": 11,
+        "max_change": 0.003735114049881444,
+        "min_clearance": 0.0019999960178802706
+      },
+      {
+        "iteration": 12,
+        "max_change": 0.003243336518893608,
+        "min_clearance": 0.001999997497855302
+      },
+      {
+        "iteration": 13,
+        "max_change": 0.0028561722231755238,
+        "min_clearance": 0.0019999980434152465
+      },
+      {
+        "iteration": 14,
+        "max_change": 0.002514290880399478,
+        "min_clearance": 0.001999998511132986
+      },
+      {
+        "iteration": 15,
+        "max_change": 0.0021716503632757678,
+        "min_clearance": 0.001999999045198292
+      },
+      {
+        "iteration": 16,
+        "max_change": 0.0016711788671518873,
+        "min_clearance": 0.001999999778495673
+      },
+      {
+        "iteration": 17,
+        "max_change": 0.0012924892168443142,
+        "min_clearance": 0.0019999997533753644
+      },
+      {
+        "iteration": 18,
+        "max_change": 0.001026229148066951,
+        "min_clearance": 0.0019999998947166364
+      },
+      {
+        "iteration": 19,
+        "max_change": 0.0008755779578353551,
+        "min_clearance": 0.0019999999315265943
+      }
+    ],
+    "elapsed_s": 40.43069969397038,
+    "file": "bones-seed/231117/small_heavy_two_hands_right_side_low_to_behind_low_R_002__A522.npz"
+  },
+  {
+    "input_sha256": "6f9017feb892c256a4fda500ea0dd41ca1bc3bc758769dcc00f20c7db902a508",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles1_subject1.npz",
+    "frames": 8984,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.0027529790851242575,
+    "before_penetrating_frames": 18,
+    "before_frames_below_5mm": 0,
+    "before_interpolated_min_clearance_m": -0.002682380831205991,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "696d2d2e010f4a502a9f48df5db9e11ce698c5438620f3e780b75e444c4197a3",
+    "after_min_clearance_m": 0.001999942675846647,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999671951879266,
+    "max_root_lift_m": 0.004752993583679199,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.01596212387084961,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0001811826612411919,
+    "max_original_foot_contact_displacement_m": 0.004752993583679185,
+    "solver_log": [],
+    "elapsed_s": 2.0918277190066874,
+    "file": "lafan1/obstacles1_subject1.npz"
+  },
+  {
+    "input_sha256": "44ce410d0df76d8b3a122e5cec0bd561fef7d0ad4f664b9bcdf295946df28469",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles1_subject2.npz",
+    "frames": 8984,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.003912361247342344,
+    "before_penetrating_frames": 188,
+    "before_frames_below_5mm": 0,
+    "before_interpolated_min_clearance_m": -0.004523901671801098,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "f19f83cba3b4cbcd1f19610af899949ba12bb95f244853c264c5412099f99b3c",
+    "after_min_clearance_m": 0.0019999437255337205,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999491219579585,
+    "max_root_lift_m": 0.006557881832122803,
+    "max_joint_delta_deg": 1.3660378340025502e-05,
+    "max_added_root_speed_m_s": 0.022004544734954834,
+    "max_added_joint_speed_rad_s": 5.9604644775390625e-06,
+    "mean_original_foot_contact_displacement_m": 0.000994623452178152,
+    "max_original_foot_contact_displacement_m": 0.006557881832122844,
+    "solver_log": [],
+    "elapsed_s": 2.1662824540399015,
+    "file": "lafan1/obstacles1_subject2.npz"
+  },
+  {
+    "input_sha256": "9ec25185cc38a1f13b3ba186858c8b72163b1748d3aa3b2cebab4ad113134d69",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles1_subject5.npz",
+    "frames": 8984,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.0019362961697548114,
+    "before_penetrating_frames": 41,
+    "before_frames_below_5mm": 0,
+    "before_interpolated_min_clearance_m": -0.0019410512223147353,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "5e8b1155787662f65290b4461d29ca07b88cb5ba5f0d543039e8171c4c5d5b3d",
+    "after_min_clearance_m": 0.001999974616243849,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999564769341976,
+    "max_root_lift_m": 0.004069685935974121,
+    "max_joint_delta_deg": 1.3660378340025502e-05,
+    "max_added_root_speed_m_s": 0.013661384582519531,
+    "max_added_joint_speed_rad_s": 5.9604644775390625e-06,
+    "mean_original_foot_contact_displacement_m": 0.0004074044855374366,
+    "max_original_foot_contact_displacement_m": 0.004069685935974135,
+    "solver_log": [],
+    "elapsed_s": 2.1313432769384235,
+    "file": "lafan1/obstacles1_subject5.npz"
+  },
+  {
+    "input_sha256": "26c7e66ef0180e8437669f3f903f95bf1f27f79c808025588445563149c81f5b",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles2_subject1.npz",
+    "frames": 12204,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.004207518802111787,
+    "before_penetrating_frames": 32,
+    "before_frames_below_5mm": 0,
+    "before_interpolated_min_clearance_m": -0.004341560105370665,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "c24fbd21d6d25ac37c1288369318e89b6d81abd2788e0f78fac3b08ce37291ed",
+    "after_min_clearance_m": 0.0019999476964528834,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999616361935646,
+    "max_root_lift_m": 0.0063741207122802734,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.021409988403320312,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0001434785734705912,
+    "max_original_foot_contact_displacement_m": 0.006374120712280315,
+    "solver_log": [],
+    "elapsed_s": 2.8498958110576496,
+    "file": "lafan1/obstacles2_subject1.npz"
+  },
+  {
+    "input_sha256": "48d64cc1c8c1e8cfdaca3ab0572f748209cdd5e53dbaab0d171d3987dd771551",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles2_subject2.npz",
+    "frames": 12204,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.005932705388036114,
+    "before_penetrating_frames": 394,
+    "before_frames_below_5mm": 3,
+    "before_interpolated_min_clearance_m": -0.007252252687319771,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "29bfa6387bffb04ef81039379a543ec1931efefab46c684abf6aad7668cd1b1c",
+    "after_min_clearance_m": 0.0019999588509377053,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999494908164994,
+    "max_root_lift_m": 0.009266138076782227,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.03114640712738037,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0007857292811788253,
+    "max_original_foot_contact_displacement_m": 0.00926613807678224,
+    "solver_log": [],
+    "elapsed_s": 2.81095848698169,
+    "file": "lafan1/obstacles2_subject2.npz"
+  },
+  {
+    "input_sha256": "c3f6a2558e2e9ed8a907836c22eb067d2bcee770be84f21af517a5efe7a7bfce",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles2_subject5.npz",
+    "frames": 12204,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.0041017411363516165,
+    "before_penetrating_frames": 118,
+    "before_frames_below_5mm": 0,
+    "before_interpolated_min_clearance_m": -0.004762413237243884,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "e4529eebae5d583bf2e1677a4f949dc49c34a55977b5011d57d0e1ce83c1bd69",
+    "after_min_clearance_m": 0.001999944532078607,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.001999965950906915,
+    "max_root_lift_m": 0.006804943084716797,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.02282261848449707,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.000571443049363947,
+    "max_original_foot_contact_displacement_m": 0.006804943084716825,
+    "solver_log": [],
+    "elapsed_s": 2.8327467809431255,
+    "file": "lafan1/obstacles2_subject5.npz"
+  },
+  {
+    "input_sha256": "4dfbd9bf2795011967ec94cf8fd2e6d19716243a67c67f68984d7c639005e95b",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles3_subject3.npz",
+    "frames": 6554,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.004611757475185288,
+    "before_penetrating_frames": 166,
+    "before_frames_below_5mm": 0,
+    "before_interpolated_min_clearance_m": -0.004560215931175046,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "90e3e4087367bbf35885631320fcb5a72f9d1240de5cc83a44d6a93b22f78861",
+    "after_min_clearance_m": 0.0019999813191409616,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999561909603975,
+    "max_root_lift_m": 0.006612062454223633,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.02217888832092285,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0006419222196499194,
+    "max_original_foot_contact_displacement_m": 0.006612062454223702,
+    "solver_log": [],
+    "elapsed_s": 1.5318047309992835,
+    "file": "lafan1/obstacles3_subject3.npz"
+  },
+  {
+    "input_sha256": "f6f90ec0d2afb60576f860f35e02249289a48c873dcbb6672bc638ba5c39253a",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles3_subject4.npz",
+    "frames": 6554,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.005257185350707433,
+    "before_penetrating_frames": 267,
+    "before_frames_below_5mm": 4,
+    "before_interpolated_min_clearance_m": -0.007336979926287568,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "f080abbf4f669adf663bc977123101533d839ebef7b38ca0b714828033be4751",
+    "after_min_clearance_m": 0.0019999646885422856,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.001999955908670567,
+    "max_root_lift_m": 0.00951075553894043,
+    "max_joint_delta_deg": 8.537736462515939e-06,
+    "max_added_root_speed_m_s": 0.031182169914245605,
+    "max_added_joint_speed_rad_s": 3.725290298461914e-06,
+    "mean_original_foot_contact_displacement_m": 0.0015230568559646298,
+    "max_original_foot_contact_displacement_m": 0.009510755538940485,
+    "solver_log": [],
+    "elapsed_s": 1.5238261179765686,
+    "file": "lafan1/obstacles3_subject4.npz"
+  },
+  {
+    "input_sha256": "abd0a9889a6f6af65d9495ab328a9e636d32b8fa504eb716c1810f01905eb64a",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles4_subject2.npz",
+    "frames": 12334,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.004160572094390483,
+    "before_penetrating_frames": 173,
+    "before_frames_below_5mm": 0,
+    "before_interpolated_min_clearance_m": -0.0043635034123539335,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "76a443433204589154b9202ab3c3a3c22af0e2784c455fd6110cb7934fd38f50",
+    "after_min_clearance_m": 0.001999951284217788,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999511825152527,
+    "max_root_lift_m": 0.0065582990646362305,
+    "max_joint_delta_deg": 1.3660378340025502e-05,
+    "max_added_root_speed_m_s": 0.02205371856689453,
+    "max_added_joint_speed_rad_s": 5.9604644775390625e-06,
+    "mean_original_foot_contact_displacement_m": 0.0006207841573509297,
+    "max_original_foot_contact_displacement_m": 0.0065582990646362305,
+    "solver_log": [],
+    "elapsed_s": 3.051924127037637,
+    "file": "lafan1/obstacles4_subject2.npz"
+  },
+  {
+    "input_sha256": "e1e85bd713e515377af26d0b458c2a10468d37650cd5dd31413f30fe211d3399",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles4_subject3.npz",
+    "frames": 12334,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.014611307468875456,
+    "before_penetrating_frames": 1710,
+    "before_frames_below_5mm": 319,
+    "before_interpolated_min_clearance_m": -0.013552411415964999,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "59e59bc0c5765feeabe719971979e50728e71b2b92f5b166bf4c6c13dd1f4d87",
+    "after_min_clearance_m": 0.0019999459727615826,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999466901976376,
+    "max_root_lift_m": 0.016611337661743164,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.05576014518737793,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0016057901081200283,
+    "max_original_foot_contact_displacement_m": 0.016611337661743178,
+    "solver_log": [],
+    "elapsed_s": 3.176497759995982,
+    "file": "lafan1/obstacles4_subject3.npz"
+  },
+  {
+    "input_sha256": "41b4c3719b639776f12b3378ab9c35cf16b978b13efdd44d09a48a144ddac195",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles4_subject4.npz",
+    "frames": 12334,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.010863593433409618,
+    "before_penetrating_frames": 326,
+    "before_frames_below_5mm": 38,
+    "before_interpolated_min_clearance_m": -0.010859479829753826,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "8a1e0b61d02955cadce0f39e84ba3b0f52022f5291b91a39d88dae45939c61b1",
+    "after_min_clearance_m": 0.0019999494538758544,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999597111420575,
+    "max_root_lift_m": 0.012874782085418701,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.04217028617858887,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0007693039688417843,
+    "max_original_foot_contact_displacement_m": 0.012874782085418632,
+    "solver_log": [],
+    "elapsed_s": 3.1047925009625033,
+    "file": "lafan1/obstacles4_subject4.npz"
+  },
+  {
+    "input_sha256": "5a79e3587d0c0376b11bbf20056c96b0571deaf951d2067bb2fd21aa36ef2f6a",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles5_subject2.npz",
+    "frames": 12309,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.01517387952581363,
+    "before_penetrating_frames": 3374,
+    "before_frames_below_5mm": 1949,
+    "before_interpolated_min_clearance_m": -0.015195724193185906,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "b5b3b561c567b162c9a13f88cb1c831bd4deb3ad9d8df3fb123c53a1ea673936",
+    "after_min_clearance_m": 0.0019999734913554723,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999587388381673,
+    "max_root_lift_m": 0.017461061477661133,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.054332613945007324,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0032635019903247625,
+    "max_original_foot_contact_displacement_m": 0.016826806866194376,
+    "solver_log": [],
+    "elapsed_s": 3.1168130569858477,
+    "file": "lafan1/obstacles5_subject2.npz"
+  },
+  {
+    "input_sha256": "78a7b6d8af4c016ac73f5f04af7c514e74b15abf2c45eaeb24f067298513d681",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles5_subject3.npz",
+    "frames": 12309,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.015013885399770915,
+    "before_penetrating_frames": 1047,
+    "before_frames_below_5mm": 286,
+    "before_interpolated_min_clearance_m": -0.014866147258272039,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "1f5d9fd9a40814f8e02e9a0ca9623138032a4ebd16f08215a1f19dad053229e7",
+    "after_min_clearance_m": 0.0019999437430925776,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.001999944903056605,
+    "max_root_lift_m": 0.017028212547302246,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.04793405532836914,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0014530549316434324,
+    "max_original_foot_contact_displacement_m": 0.01702821254730219,
+    "solver_log": [],
+    "elapsed_s": 2.918764971080236,
+    "file": "lafan1/obstacles5_subject3.npz"
+  },
+  {
+    "input_sha256": "7b180f152e9bb540fd73776fb67caa39383ef86a919f03fdb416cb995e98d36c",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles5_subject4.npz",
+    "frames": 12309,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.03276430774423961,
+    "before_penetrating_frames": 2298,
+    "before_frames_below_5mm": 902,
+    "before_interpolated_min_clearance_m": -0.03263992442557932,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "afc86deba4da74e51597f415383b6707598caaac41de767153a879601803f8f7",
+    "after_min_clearance_m": 0.001999948395568399,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.001999951076454329,
+    "max_root_lift_m": 0.034775495529174805,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.09136348962783813,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0018497377261037667,
+    "max_original_foot_contact_displacement_m": 0.03477549552917476,
+    "solver_log": [],
+    "elapsed_s": 2.8897776550147682,
+    "file": "lafan1/obstacles5_subject4.npz"
+  },
+  {
+    "input_sha256": "ba60b5f93a9fd742d7fba7a3eee5f167d5d04fafb3913123dd4a44592672b8fb",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles6_subject1.npz",
+    "frames": 12584,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.015041982644409313,
+    "before_penetrating_frames": 977,
+    "before_frames_below_5mm": 423,
+    "before_interpolated_min_clearance_m": -0.01502165726238465,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "acd77f0f72173f91b9a8f9ecda1711d3172dad3afe91b401762765a05f4bbd38",
+    "after_min_clearance_m": 0.001999949797606343,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.001999977361578989,
+    "max_root_lift_m": 0.017378687858581543,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.0580810010433197,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0010036296597571376,
+    "max_original_foot_contact_displacement_m": 0.01737868785858153,
+    "solver_log": [],
+    "elapsed_s": 3.0389568869723007,
+    "file": "lafan1/obstacles6_subject1.npz"
+  },
+  {
+    "input_sha256": "bc22a7233e2d850bb8a74be67f6e10a9eaa8c21c1d9a5abc11b96c493001d704",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles6_subject4.npz",
+    "frames": 12584,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.01530612067200704,
+    "before_penetrating_frames": 3242,
+    "before_frames_below_5mm": 1537,
+    "before_interpolated_min_clearance_m": -0.015128526522103572,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "edf922d296cbde34311f890a8d8253739c47700411de3efe9b3a87b57430b43d",
+    "after_min_clearance_m": 0.001999961140304124,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.0019999606861160063,
+    "max_root_lift_m": 0.01735079288482666,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.05612820386886597,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0036813876718349934,
+    "max_original_foot_contact_displacement_m": 0.017350792884826716,
+    "solver_log": [],
+    "elapsed_s": 2.962348446948454,
+    "file": "lafan1/obstacles6_subject4.npz"
+  },
+  {
+    "input_sha256": "12872e5ed79f7957fdc0ddbb28c824aaaf5bfcab3a66e4c283180163c83431c3",
+    "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles6_subject5.npz",
+    "frames": 12584,
+    "fps": 50.0,
+    "before_min_clearance_m": -0.004846213141145805,
+    "before_penetrating_frames": 310,
+    "before_frames_below_5mm": 0,
+    "before_interpolated_min_clearance_m": -0.004892992202039453,
+    "modified": true,
+    "method": "smooth_root_height",
+    "output_sha256": "e1a47a313cdb2c65c1679ec5f6202fdd4c68f7642089aec1f0ac947e0ed34fd4",
+    "after_min_clearance_m": 0.0019999759389159183,
+    "after_penetrating_frames": 0,
+    "interpolated_min_clearance_m": 0.001999970617694219,
+    "max_root_lift_m": 0.0069928765296936035,
+    "max_joint_delta_deg": 0.0001502641617402805,
+    "max_added_root_speed_m_s": 0.023402273654937744,
+    "max_added_joint_speed_rad_s": 6.556510925292969e-05,
+    "mean_original_foot_contact_displacement_m": 0.0008807166239504805,
+    "max_original_foot_contact_displacement_m": 0.0069928765296936035,
+    "solver_log": [],
+    "elapsed_s": 2.940126799978316,
+    "file": "lafan1/obstacles6_subject5.npz"
+  }
+]

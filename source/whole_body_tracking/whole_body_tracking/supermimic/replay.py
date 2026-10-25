@@ -82,3 +82,19 @@ class ReplayBuffer:
         for key in ("state", "context", "motion", "frame"):
             batch[f"history_{key}"] = self.data[key][indexes, env[:, None]].to(device)
         return batch
+
+    def latest_windows(self, count, window, device, env_offset=0):
+        """Newest policy rollout windows, without sampling RNG or crossing resets.
+
+        This is an online diagnostic batch, not an independent held-out dataset.
+        Rotating environment IDs avoids always measuring the same subset.
+        """
+        if len(self) < window:
+            raise ValueError(f"Need {window} replay steps, have {len(self)}")
+        env = (torch.arange(min(count, self.num_envs), device=self.device) + env_offset) % self.num_envs
+        index = torch.arange(self.total - window, self.total, device=self.device) % self.capacity
+        batch = {key: value[index[None, :], env[:, None]].to(device) for key, value in self.data.items()}
+        boundary = batch["terminated"] | batch["truncated"]
+        valid = torch.cat((torch.ones_like(boundary[:, :1]), ~boundary[:, :-1]), dim=1)
+        batch["valid"] = valid.long().cumprod(1).bool()
+        return batch

@@ -1,0 +1,2900 @@
+{
+  "status": "complete",
+  "created_at": "2026-10-25T03:45:09.272535+08:00",
+  "source_root": "/home/yanbo/work/code/crc/gmt/data",
+  "destination_root": "/home/yanbo/work/code/crc/gmt/tmp/data_filter",
+  "audit_csv": "/home/yanbo/work/code/crc/gmt/reports/motion_data_audit/2026-10-25/all_motions.csv",
+  "audit_csv_sha256": "11d428fba3d0d9f0065fe04db797f38ae9ca0fc35355a9afc13754d0d63be086",
+  "selection": "Union of ground_penetration, support_required (including borderline), support_review. Filename-only flags excluded.",
+  "duration_convention": "Sum of (frames - 1) / fps per complete motion; complete files moved, not only flagged segments.",
+  "selected_count": 180,
+  "selected_duration_s": 16965.82,
+  "source_groups": {
+    "bones-seed": 108,
+    "lafan1": 69,
+    "xsens": 3
+  },
+  "files": [
+    {
+      "relative_path": "bones-seed/210531/walk_forward_exaggerated_impro_003__A001_M.npz",
+      "sha256": "46d80c39e158df26373b13ed187cd9c6ad72a2f47904fef82859eae632354dbb",
+      "frames": 1576,
+      "fps": 50.0,
+      "duration_s": 31.5,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210531/walk_forward_exaggerated_impro_003__A001_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210531/walk_forward_hips_amplified_impro_001__A001_M.npz",
+      "sha256": "42ab1173b06382d3384c911b8e8b1da821002201d0cff22d28484d3423890824",
+      "frames": 1553,
+      "fps": 50.0,
+      "duration_s": 31.04,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210531/walk_forward_hips_amplified_impro_001__A001_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210531/walk_forward_weakend_sick_impro_001__A001_M.npz",
+      "sha256": "4dfb61a355783cb1e75e8cdafa1954743cb0cd34f77e7a2a5d1e1f66907e526d",
+      "frames": 2830,
+      "fps": 50.0,
+      "duration_s": 56.58,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210531/walk_forward_weakend_sick_impro_001__A001_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/choreography1_injured_L_leg_001__A008_M.npz",
+      "sha256": "19044a045a4d99172c9bf90c1312a617c57fdea6770fafd26d30a63338059e63",
+      "frames": 5853,
+      "fps": 50.0,
+      "duration_s": 117.04,
+      "reasons": [
+        "support_required",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/choreography1_injured_L_leg_001__A008_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/dancecards1_AB_normal_001__A005_M.npz",
+      "sha256": "46250ad43c6243cbef47853decd1571cc78901015939b071edd748558e7bd45c",
+      "frames": 4886,
+      "fps": 50.0,
+      "duration_s": 97.7,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/dancecards1_AB_normal_001__A005_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/dancecards1_CD_normal_002__A008.npz",
+      "sha256": "44a2411e77b3ce3c9fe37eebbfb41d1bf2e28a960673c3fbaccb11e1bfb922ce",
+      "frames": 6814,
+      "fps": 50.0,
+      "duration_s": 136.26,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/dancecards1_CD_normal_002__A008.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/having_a_sit_injured_L_leg_001__A006_M.npz",
+      "sha256": "cab3781bc5b3b39b84dd752538a83d590092a25c81fee27ae5b974cb6a9f93b9",
+      "frames": 2009,
+      "fps": 50.0,
+      "duration_s": 40.16,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/having_a_sit_injured_L_leg_001__A006_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/having_a_sit_injured_R_leg_001__A006_M.npz",
+      "sha256": "1ec23131d0faf8bc83e90578ff55e2dcf284ec06ec19612295ed26edce02ea46",
+      "frames": 1839,
+      "fps": 50.0,
+      "duration_s": 36.76,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/having_a_sit_injured_R_leg_001__A006_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/having_a_sit_injured_torso_001__A005_M.npz",
+      "sha256": "a6ca7aee9a2da943fdcdbef7294e524f567fb2e0153b31b3c02350fa8f7050d7",
+      "frames": 2009,
+      "fps": 50.0,
+      "duration_s": 40.16,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/having_a_sit_injured_torso_001__A005_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/having_a_sit_normal_002__A006_M.npz",
+      "sha256": "1094f6e3fe5832fae0e0a08d155e8479d5a93aa378b1d888afd35f2bcdd3049d",
+      "frames": 895,
+      "fps": 50.0,
+      "duration_s": 17.88,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/having_a_sit_normal_002__A006_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/having_a_sit_relax_001__A005_M.npz",
+      "sha256": "1f9a53fe341f4d704d9ed082ece72a4bd4964cdd32a0348df97c68706a1c2304",
+      "frames": 1031,
+      "fps": 50.0,
+      "duration_s": 20.6,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/having_a_sit_relax_001__A005_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/having_a_sit_table_injured_L_leg_001__A006.npz",
+      "sha256": "84edfe98a17010d40010fda723bc78988cd24cb918763c4aae143a57bc308e6d",
+      "frames": 1953,
+      "fps": 50.0,
+      "duration_s": 39.04,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/having_a_sit_table_injured_L_leg_001__A006.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/having_a_sit_table_injured_R_leg_001__A005_M.npz",
+      "sha256": "55d1d06edb6d8787a4821ad6a984ef34f2e48385c69289065ce014a32a93c2eb",
+      "frames": 1381,
+      "fps": 50.0,
+      "duration_s": 27.6,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/having_a_sit_table_injured_R_leg_001__A005_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/having_a_sit_table_relax_001__A006_M.npz",
+      "sha256": "ba479b1b78750e9ad592256b63a2b5de8f08afb400a179bc2ae4defd65494a5d",
+      "frames": 983,
+      "fps": 50.0,
+      "duration_s": 19.64,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/having_a_sit_table_relax_001__A006_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/210707/walk_fast_forward_grab_normal_002__A005_M.npz",
+      "sha256": "42fbccb54b142c1cf416f5da85a953b70bf219fc7cde2e071909e02b724a2ded",
+      "frames": 567,
+      "fps": 50.0,
+      "duration_s": 11.32,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/210707/walk_fast_forward_grab_normal_002__A005_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/211117/Relaxed_walk_forward_005__A057_M.npz",
+      "sha256": "4c996bd2b328b582dbde6f974da61e66b5d25de654e28832aa30558987ee5577",
+      "frames": 713,
+      "fps": 50.0,
+      "duration_s": 14.24,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/211117/Relaxed_walk_forward_005__A057_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/220705/Turn_Start_Walk_0000_001__A018.npz",
+      "sha256": "9b86b442c3f0e9bfa437ac05865d9f5f37e8e0da99946ed88240c7435a9c00c4",
+      "frames": 3913,
+      "fps": 50.0,
+      "duration_s": 78.24,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/220705/Turn_Start_Walk_0000_001__A018.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/220705/Turn_Start_Walk_0090_003__A018.npz",
+      "sha256": "3f4eff8a69d5e0b154427159f82b82b8e63ab93cf059aac79316094b06cd144e",
+      "frames": 5788,
+      "fps": 50.0,
+      "duration_s": 115.74,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/220705/Turn_Start_Walk_0090_003__A018.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/220727/sit_on_heels_start_003__A040.npz",
+      "sha256": "8d4097f505b96a2ea253ae027efe102806ab3d55f6b42e8feeb52cf87f08cab9",
+      "frames": 233,
+      "fps": 50.0,
+      "duration_s": 4.64,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/bones-seed/220727/sit_on_heels_start_003__A040.npz",
+      "current_status": "filtered",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00",
+      "filtered_again_at": "2026-10-25T04:13:18.667175+08:00",
+      "original_sha256": "6953576a81d4083ac0dad41e7cc2c6a25c06467376ba22911ca06a42334cd37a",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/220727/sit_on_heels_start_003__A040.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.20313666056273447,
+        "after_min_clearance_m": 0.0020034425733636008,
+        "method": "leg_ik_and_root_height"
+      }
+    },
+    {
+      "relative_path": "bones-seed/221012/kneeling_start_001o__A053.npz",
+      "sha256": "586a9c07e68d8d5079de2ca4bddc212054893648e5219767d429ba57f7be74d8",
+      "frames": 209,
+      "fps": 50.0,
+      "duration_s": 4.16,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/bones-seed/221012/kneeling_start_001o__A053.npz",
+      "current_status": "filtered",
+      "original_sha256": "352bae9a4ef6b09412848326ef52d13e27c265c0a8921a6bcfb1057a79e39d8e",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/221012/kneeling_start_001o__A053.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.10762610791047927,
+        "after_min_clearance_m": 0.0020007736024791334,
+        "method": "leg_ik_and_root_height"
+      }
+    },
+    {
+      "relative_path": "bones-seed/221012/sit_on_chair_loop_R_003__A053.npz",
+      "sha256": "6e0b5571f0c42b47e1f9c7158126b54f5b8a7d0c458f1d7fe496bc566ed6748b",
+      "frames": 283,
+      "fps": 50.0,
+      "duration_s": 5.64,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/221012/sit_on_chair_loop_R_003__A053.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/221117/reaching_down_R_002__A068_M.npz",
+      "sha256": "974c8b4fbbff044c63aef7329f8c6a0f36085d7d01831ab5115ad811e635f1f8",
+      "frames": 350,
+      "fps": 50.0,
+      "duration_s": 6.98,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/221117/reaching_down_R_002__A068_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230118/kneeling_start_001__A122_M.npz",
+      "sha256": "1a1d7091beb23bbb5feef1b7f2f55c538df76a8ce337921731f2175263a36a7e",
+      "frames": 203,
+      "fps": 50.0,
+      "duration_s": 4.04,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/bones-seed/230118/kneeling_start_001__A122_M.npz",
+      "current_status": "filtered",
+      "original_sha256": "693a647951232f69037cb12ec934270cfdfaca688fe393b0df50f491f126de16",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/230118/kneeling_start_001__A122_M.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.12116930575393708,
+        "after_min_clearance_m": 0.0020000261443857137,
+        "method": "leg_ik_and_root_height"
+      }
+    },
+    {
+      "relative_path": "bones-seed/230215/crouch_ff_loop_225_R_003__A194_M.npz",
+      "sha256": "1937271746cf4effc0e86d34c77971d5d0bc0a9168a7095bb8e19b16e0071f50",
+      "frames": 481,
+      "fps": 50.0,
+      "duration_s": 9.6,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230215/crouch_ff_loop_225_R_003__A194_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230215/crouch_ff_loop_270_R_003__A198_M.npz",
+      "sha256": "cfb8daab27f215c1d037a474153214568391d532c2064f4b33731cee82cfca4e",
+      "frames": 282,
+      "fps": 50.0,
+      "duration_s": 5.62,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230215/crouch_ff_loop_270_R_003__A198_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230413/dance_hiphop_snake_walk_R_fast_002__A320.npz",
+      "sha256": "ea8a59e237ce0ea98c79945ab94f4f1f9430d48ee8afc1f6bd83b7a093916cc8",
+      "frames": 246,
+      "fps": 50.0,
+      "duration_s": 4.9,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230413/dance_hiphop_snake_walk_R_fast_002__A320.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230413/dance_vouge_the_duck_walk_180_R_fast_001__A319_M.npz",
+      "sha256": "74214be2fe1f4511907e228e080f8463625b057ccde76c350e26e334c47f271f",
+      "frames": 236,
+      "fps": 50.0,
+      "duration_s": 4.7,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230413/dance_vouge_the_duck_walk_180_R_fast_001__A319_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230414/dance_basic_turn_v1_180_R_loop_002__A322.npz",
+      "sha256": "679edb049af82386a138d0e1c41d77dff53580a00ee60867aea39fa40662c1f3",
+      "frames": 639,
+      "fps": 50.0,
+      "duration_s": 12.76,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230414/dance_basic_turn_v1_180_R_loop_002__A322.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230414/dance_vouge_go_up_4_step_R_001__A325.npz",
+      "sha256": "f850e5a38b5b819f222c7189c788ed98734446cdfdfc73856567845d66ada8b4",
+      "frames": 184,
+      "fps": 50.0,
+      "duration_s": 3.66,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230414/dance_vouge_go_up_4_step_R_001__A325.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230420/side_lift_360_R_005__A342.npz",
+      "sha256": "a80917bd56dacaca02a4c7e3453218cfb0187ff83497a0ca5268f09c932299e6",
+      "frames": 606,
+      "fps": 50.0,
+      "duration_s": 12.1,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230420/side_lift_360_R_005__A342.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230425/get_rid_of_bug_3_001__A350.npz",
+      "sha256": "0d0ede992ffaf22d36927528625936e81511bb85f314a0099813f23e97c4dc2a",
+      "frames": 324,
+      "fps": 50.0,
+      "duration_s": 6.46,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230425/get_rid_of_bug_3_001__A350.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230509/forward_lunge_R_002__A361.npz",
+      "sha256": "0609c14de8b904c0f4f8acb835d2ba9eb71c3e51bc5f418a8223bc5d8c865b2f",
+      "frames": 407,
+      "fps": 50.0,
+      "duration_s": 8.12,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230509/forward_lunge_R_002__A361.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230529/kneeling_start_R_002__A407_M.npz",
+      "sha256": "fb4de204ec174670a8bef33c99de8940e3e5e6598056a8f90662c01e901aff80",
+      "frames": 204,
+      "fps": 50.0,
+      "duration_s": 4.06,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/bones-seed/230529/kneeling_start_R_002__A407_M.npz",
+      "current_status": "filtered",
+      "original_sha256": "b30fd4456741dc2fecba2ab1126d988ce2a3081931b69f3b2affa08845b02bd5",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/230529/kneeling_start_R_002__A407_M.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.08012853087042204,
+        "after_min_clearance_m": 0.002000355551292188,
+        "method": "leg_ik_and_root_height"
+      }
+    },
+    {
+      "relative_path": "bones-seed/230530/body_search_003__A412.npz",
+      "sha256": "412578c06ab1cf15d24119bd460ea8f0aa057aadd82c9e78ef24177ed8754328",
+      "frames": 1017,
+      "fps": 50.0,
+      "duration_s": 20.32,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230530/body_search_003__A412.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230530/walking_on_edge_180_R_002__A411_M.npz",
+      "sha256": "f52cc8c02bf6d6ca4715129670a4044cd5ed20ea43b234f6c3705c5fb53f3e96",
+      "frames": 575,
+      "fps": 50.0,
+      "duration_s": 11.48,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230530/walking_on_edge_180_R_002__A411_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230530/walking_on_edge_ff_270_R_003__A412_M.npz",
+      "sha256": "a16b7709a47a7b2814e37e92e53b5a293596659f84e4cff47b3c07e2543a4911",
+      "frames": 876,
+      "fps": 50.0,
+      "duration_s": 17.5,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230530/walking_on_edge_ff_270_R_003__A412_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230530/walking_on_edge_turn_360_R_001__A411.npz",
+      "sha256": "86e00a2ce401fca88a96d5389e2216521550244e9abf4b272004c00f618e3deb",
+      "frames": 639,
+      "fps": 50.0,
+      "duration_s": 12.76,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230530/walking_on_edge_turn_360_R_001__A411.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230711/sitting_bench_talking_180_R_002__A425_M.npz",
+      "sha256": "082d48097532389597ebcfacb118e78c74322d781d4e64dd2819a21ee01ba8dc",
+      "frames": 776,
+      "fps": 50.0,
+      "duration_s": 15.5,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230711/sitting_bench_talking_180_R_002__A425_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230711/sitting_bench_talking_270_R_001__A425_M.npz",
+      "sha256": "f53109daf8e5d91cd4706347c902a6cd8c749444465c3dbb43f4f5bf332714e7",
+      "frames": 832,
+      "fps": 50.0,
+      "duration_s": 16.62,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230711/sitting_bench_talking_270_R_001__A425_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230711/smoking_cigarette_sitting_R_002__A425_M.npz",
+      "sha256": "e7d57e942407d77a8e50f736ec79b0a9e15c1256c002ac39329a86387065cf11",
+      "frames": 1455,
+      "fps": 50.0,
+      "duration_s": 29.08,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230711/smoking_cigarette_sitting_R_002__A425_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230713/dejection_R_001__A431.npz",
+      "sha256": "017a873c4f2d67cbad02ea615cb31f627522ca6eb22d6acd5ad372039617c591",
+      "frames": 735,
+      "fps": 50.0,
+      "duration_s": 14.68,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/bones-seed/230713/dejection_R_001__A431.npz",
+      "current_status": "filtered",
+      "original_sha256": "d46bec1978574c5c911970ecc2d5f57aa689e8da238daf4840a40a43d339fb7b",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/230713/dejection_R_001__A431.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.16613921529023773,
+        "after_min_clearance_m": 0.002000076277122731,
+        "method": "leg_ik_and_root_height"
+      }
+    },
+    {
+      "relative_path": "bones-seed/230713/my_lord_R_002__A429_M.npz",
+      "sha256": "b5000838faa3f088c3fc26755dcbc744dccd73e071e4049676c22e7771070fd8",
+      "frames": 490,
+      "fps": 50.0,
+      "duration_s": 9.78,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230713/my_lord_R_002__A429_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230713/panic_run_away_180_R_001__A429.npz",
+      "sha256": "8c6a85e8c58d8489b6c5fc990fec3c1a3fa3e8c4639ebcdb1273a942be8e444a",
+      "frames": 298,
+      "fps": 50.0,
+      "duration_s": 5.94,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230713/panic_run_away_180_R_001__A429.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230713/prayer_R_001__A429_M.npz",
+      "sha256": "69cd81cf527da5ec91d046f0533e34e20fb09231e280a0a753046b9a4b709d78",
+      "frames": 306,
+      "fps": 50.0,
+      "duration_s": 6.1,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230713/prayer_R_001__A429_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230906/walk_arc_cw_stop_R_very_fast_002__A449.npz",
+      "sha256": "49897dbeaf020831eaf534b9c06484d60dfa085b8b133604961318fe09c061be",
+      "frames": 269,
+      "fps": 50.0,
+      "duration_s": 5.36,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230906/walk_arc_cw_stop_R_very_fast_002__A449.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/230906/walk_ff_stop_180_R_fast_001__A449.npz",
+      "sha256": "b022e40e26d74fa856a29be67c5ceebb80346d3a8b01a4aee5e691e4788cad29",
+      "frames": 291,
+      "fps": 50.0,
+      "duration_s": 5.8,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/230906/walk_ff_stop_180_R_fast_001__A449.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231004/pick_up_little_value_bill_R_003__A458.npz",
+      "sha256": "2b89d3ea8a55d1cfb434357a25bd2c788b0d7e3c8fe25c1d02c208b5243a54f3",
+      "frames": 622,
+      "fps": 50.0,
+      "duration_s": 12.42,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231004/pick_up_little_value_bill_R_003__A458.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231004/pick_up_little_value_coin_R_001__A458.npz",
+      "sha256": "9b9ef7535b1707058ee6b31700b22cd2a9786063429065a986547b1e0adfe0e5",
+      "frames": 534,
+      "fps": 50.0,
+      "duration_s": 10.66,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231004/pick_up_little_value_coin_R_001__A458.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231005/bump_into_small_obstacle_sit_360_R_001__A461.npz",
+      "sha256": "2b008fe61679e749c88a333edd856fd9281b9d084a2ed2bff053a3a33c7e5015",
+      "frames": 493,
+      "fps": 50.0,
+      "duration_s": 9.84,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231005/bump_into_small_obstacle_sit_360_R_001__A461.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231005/look_over_fence_180_R_001__A463.npz",
+      "sha256": "f5075dbba2bec54e651047da715122608d0dff50d5024097ebeb2d01f2bee1de",
+      "frames": 359,
+      "fps": 50.0,
+      "duration_s": 7.16,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231005/look_over_fence_180_R_001__A463.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231006/dance_pirouette_opt_2_001__A466.npz",
+      "sha256": "68a7b7ee050130dabe2ed4198d2dc1c585a6e309dd4cc0c6f48f402afb2f2bde",
+      "frames": 467,
+      "fps": 50.0,
+      "duration_s": 9.32,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231006/dance_pirouette_opt_2_001__A466.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231018/high_vertical_handle_vertical_lever_over_front_003__A480.npz",
+      "sha256": "cdc562dac3ce7819a2e1b8da0bb4ad2bdc767cd4b1a5af66b98f5f87fcccfe58",
+      "frames": 313,
+      "fps": 50.0,
+      "duration_s": 6.24,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231018/high_vertical_handle_vertical_lever_over_front_003__A480.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231019/low_big_valve_under_ccw_001__A486_M.npz",
+      "sha256": "c0c2be00bc2353866fbc3637ab12fcc5d0585b3100ce7ed0937ef6fa366c980f",
+      "frames": 371,
+      "fps": 50.0,
+      "duration_s": 7.4,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231019/low_big_valve_under_ccw_001__A486_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231019/low_button_push_002__A487.npz",
+      "sha256": "6e25bdad9caf9d21a91e79da67bb33fb031cdb56161a30810524b0cfff6d66ef",
+      "frames": 285,
+      "fps": 50.0,
+      "duration_s": 5.68,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231019/low_button_push_002__A487.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231024/clap_walk_180_ff_sit_down_R_001__A492.npz",
+      "sha256": "62bba11004c4d738b435453e1b5e548efd0e7d54cc08bbbf31638388246176d8",
+      "frames": 355,
+      "fps": 50.0,
+      "duration_s": 7.08,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231024/clap_walk_180_ff_sit_down_R_001__A492.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231024/crouch_walk_forward_and_back_turn_360_to_idle_R_002__A494.npz",
+      "sha256": "1feb61bde87ff7732eb7edf525d9a9aae1d28e905465d562712e9e9f0c7ec4c1",
+      "frames": 954,
+      "fps": 50.0,
+      "duration_s": 19.06,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231024/crouch_walk_forward_and_back_turn_360_to_idle_R_002__A494.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231024/kick_back_001__A492.npz",
+      "sha256": "5f95166776b1a8c446f70929bef79b6237415fa920d7075aba516a813b2e21fb",
+      "frames": 498,
+      "fps": 50.0,
+      "duration_s": 9.94,
+      "reasons": [
+        "ground_penetration",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/bones-seed/231024/kick_back_001__A492.npz",
+      "current_status": "filtered",
+      "original_sha256": "5374de1d87f47fcb7b2cbfce9f5f9d75ba2a58bb9920b6229fb1ac1a7bd26bd7",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/231024/kick_back_001__A492.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.0055198836213158076,
+        "after_min_clearance_m": 0.0019999810988997058,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "bones-seed/231024/victory_von_doom_001__A492.npz",
+      "sha256": "4426024bd8bb96d911f106f2bc42876753169d5f2717d6a08e9b973ceef1c80a",
+      "frames": 515,
+      "fps": 50.0,
+      "duration_s": 10.28,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231024/victory_von_doom_001__A492.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231110/watering_plants_high_R_001__A502.npz",
+      "sha256": "017636ba80439c352df266a70db93610717a321b54d964da484e0e3a5f9c850e",
+      "frames": 863,
+      "fps": 50.0,
+      "duration_s": 17.24,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231110/watering_plants_high_R_001__A502.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231113/medium_big_heavy_two_hands_put_down_behind_low_R_001__A506.npz",
+      "sha256": "b5f35598c72633e4a848105455e135a9e31f1df09bfb06e0954980c61ec2b607",
+      "frames": 539,
+      "fps": 50.0,
+      "duration_s": 10.76,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231113/medium_big_heavy_two_hands_put_down_behind_low_R_001__A506.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231113/medium_heavy_two_hands_put_down_behind_low_R_001__A506_M.npz",
+      "sha256": "aa2e1341dd7bfac2e0dd30f738e121ab1ca314d43e34a95122bd536acc847776",
+      "frames": 257,
+      "fps": 50.0,
+      "duration_s": 5.12,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231113/medium_heavy_two_hands_put_down_behind_low_R_001__A506_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231113/medium_light_two_hands_pick_up_behind_low_R_001__A505.npz",
+      "sha256": "69c762f1ba9143e3dbaabfb253d5f9507e4501eb757a2a8f46eda702fc0d4878",
+      "frames": 349,
+      "fps": 50.0,
+      "duration_s": 6.96,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231113/medium_light_two_hands_pick_up_behind_low_R_001__A505.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231113/small_heavy_two_hands_put_down_behind_low_R_002__A506.npz",
+      "sha256": "749ca77edd4ec78d4c024f1f4ec034370812f7e55ed2cb4505f3631f4c26dd18",
+      "frames": 339,
+      "fps": 50.0,
+      "duration_s": 6.76,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231113/small_heavy_two_hands_put_down_behind_low_R_002__A506.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231113/small_light_two_hands_put_down_behind_low_R_001__A507_M.npz",
+      "sha256": "fd19c913e97a315ff58a281db47ec8b28616a5536d7570ae655a419b7f349792",
+      "frames": 208,
+      "fps": 50.0,
+      "duration_s": 4.14,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231113/small_light_two_hands_put_down_behind_low_R_001__A507_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231114/medium_big_light_two_hands_pick_up_behind_low_R_001__A508.npz",
+      "sha256": "0a30b483c1e3282e7cb4070b2ae9af352d1d4e8e6d19985b45e43f20dc8e03bc",
+      "frames": 385,
+      "fps": 50.0,
+      "duration_s": 7.68,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/bones-seed/231114/medium_big_light_two_hands_pick_up_behind_low_R_001__A508.npz",
+      "current_status": "filtered",
+      "original_sha256": "f27ec593a96e0bf5d7e873a1e668db033dbf539f7467d3246f20febb6fc0f12b",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/231114/medium_big_light_two_hands_pick_up_behind_low_R_001__A508.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.14760097150138785,
+        "after_min_clearance_m": 0.002009665722916276,
+        "method": "leg_ik_and_root_height"
+      }
+    },
+    {
+      "relative_path": "bones-seed/231114/medium_big_light_two_hands_pick_up_front_low_R_002__A509.npz",
+      "sha256": "2b31252f0ebd7e9b4b1f538f80303e2a4963a3c9f6f006cb6c60c922b6bf85d6",
+      "frames": 365,
+      "fps": 50.0,
+      "duration_s": 7.28,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231114/medium_big_light_two_hands_pick_up_front_low_R_002__A509.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/crutch_idle_long_loop_R_001__A518.npz",
+      "sha256": "94c06e657914e56a167aa10234e0abbcbec9666dc1b1af00000c67caffaa8ce6",
+      "frames": 1400,
+      "fps": 50.0,
+      "duration_s": 27.98,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/crutch_idle_long_loop_R_001__A518.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/crutch_idle_turn_270_R_fast_001__A518.npz",
+      "sha256": "47801a40e5e4979f9ce325d7c06e99e3df6325d799e438055545e26965d55096",
+      "frames": 175,
+      "fps": 50.0,
+      "duration_s": 3.48,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/crutch_idle_turn_270_R_fast_001__A518.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/crutch_sit_down_R_003__A518.npz",
+      "sha256": "a4583407c74c9f402f22716e461470ddd298b79577578079b3b0e3fc53605f57",
+      "frames": 333,
+      "fps": 50.0,
+      "duration_s": 6.64,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/crutch_sit_down_R_003__A518.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/crutch_sit_down_R_slow_001__A519_M.npz",
+      "sha256": "fc83eed2bf3420bf713b891cd3644cc72866934335c6e3912ddd3674322d9b3a",
+      "frames": 558,
+      "fps": 50.0,
+      "duration_s": 11.14,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/crutch_sit_down_R_slow_001__A519_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/crutch_walk_ff_start_180_R_slow_001__A519_M.npz",
+      "sha256": "57b5634da6783e91ac11d21452f82f450aed206dd2d8a0351c142c4a709d20d9",
+      "frames": 945,
+      "fps": 50.0,
+      "duration_s": 18.88,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/crutch_walk_ff_start_180_R_slow_001__A519_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/crutches_sit_down_R_slow_001__A519_M.npz",
+      "sha256": "f2022f96a2d3104ef91a44ef2eb9423571016d8298b0d68d0215ebeaa9fc45d2",
+      "frames": 1517,
+      "fps": 50.0,
+      "duration_s": 30.32,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/crutches_sit_down_R_slow_001__A519_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/crutches_turn_walk_270_R_slow_001__A517.npz",
+      "sha256": "118e56fbadd879af5976b79f3ab221318def2efc7d9b9d7f71e63ab78aeea969",
+      "frames": 1207,
+      "fps": 50.0,
+      "duration_s": 24.12,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/crutches_turn_walk_270_R_slow_001__A517.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/crutches_turn_walk_360_R_slow_001__A519.npz",
+      "sha256": "6ea48a9f93a46d256f6012fef4773101293dc797ea7df88048ca542d34295b1c",
+      "frames": 1243,
+      "fps": 50.0,
+      "duration_s": 24.84,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/crutches_turn_walk_360_R_slow_001__A519.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/crutches_walk_arc_cw_stop_R_slow_001__A518.npz",
+      "sha256": "7f7a248a2bf520ca415ff489a212a7369b42c41ac07b3cf106945526b61e9a5d",
+      "frames": 954,
+      "fps": 50.0,
+      "duration_s": 19.06,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/crutches_walk_arc_cw_stop_R_slow_001__A518.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/crutches_walk_turn_270_R_slow_001__A517.npz",
+      "sha256": "4b48853c25ec0d23e1ec444a0a2a040363fd3ac885f0ed6619235c0293e66c7b",
+      "frames": 1185,
+      "fps": 50.0,
+      "duration_s": 23.68,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/crutches_walk_turn_270_R_slow_001__A517.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/small_light_one_hand_behind_low_to_behind_low_R_001__A519.npz",
+      "sha256": "5191585a3670f9cdd19b8936b28a8a184f13193bba1843456cb41d1fed2334d7",
+      "frames": 219,
+      "fps": 50.0,
+      "duration_s": 4.36,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/small_light_one_hand_behind_low_to_behind_low_R_001__A519.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/small_light_one_hand_front_low_to_behind_low_R_001__A517.npz",
+      "sha256": "b5a6d8363057104286acf64f897902e496941e2bc1cda1eb80767834ef59e29b",
+      "frames": 261,
+      "fps": 50.0,
+      "duration_s": 5.2,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/small_light_one_hand_front_low_to_behind_low_R_001__A517.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/small_light_one_hand_front_medium_to_front_low_R_001__A517.npz",
+      "sha256": "d8d2d0ed116d53924c8ec317ae47329d5a385feaca6eecb24f2ea7df74b67e6f",
+      "frames": 247,
+      "fps": 50.0,
+      "duration_s": 4.92,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/small_light_one_hand_front_medium_to_front_low_R_001__A517.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231116/small_light_two_hands_behind_low_to_behind_low_R_001__A518_M.npz",
+      "sha256": "d3b3ecfb69d4e21bacac7c297e0eef67c338f781d60d2088795f2da068d87849",
+      "frames": 221,
+      "fps": 50.0,
+      "duration_s": 4.4,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231116/small_light_two_hands_behind_low_to_behind_low_R_001__A518_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/big_light_two_hands_behind_low_to_behind_medium_R_001__A522_M.npz",
+      "sha256": "fd654f0f853db1fb867b5307beb3f76d295c7556b525a28b94dfb9e2c9018c2f",
+      "frames": 296,
+      "fps": 50.0,
+      "duration_s": 5.9,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/big_light_two_hands_behind_low_to_behind_medium_R_001__A522_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/big_light_two_hands_behind_low_to_right_side_low_R_001__A522.npz",
+      "sha256": "4fbd293e325c44fe55ee08e726e903ecc0d2cec6385c46b500e9d7d44813ebe6",
+      "frames": 329,
+      "fps": 50.0,
+      "duration_s": 6.56,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/big_light_two_hands_behind_low_to_right_side_low_R_001__A522.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/medium_big_heavy_one_hand_put_down_front_high_R_001__A522.npz",
+      "sha256": "5c8dd5074f6714973bad155ca0e1f677f617e87d69466e8709e617f619a2f266",
+      "frames": 295,
+      "fps": 50.0,
+      "duration_s": 5.88,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/medium_big_heavy_one_hand_put_down_front_high_R_001__A522.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/medium_big_heavy_one_hand_put_down_right_side_high_R_001__A521.npz",
+      "sha256": "be2873eca869bc27ee07e50e94cf134911d7570367679de9b42bed330b10b96c",
+      "frames": 294,
+      "fps": 50.0,
+      "duration_s": 5.86,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/medium_big_heavy_one_hand_put_down_right_side_high_R_001__A521.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/medium_heavy_one_hand_behind_low_to_front_low_R_001__A523_M.npz",
+      "sha256": "be762285438992cb4e4a95f2be6984f599684ec6775deda4f67002c87b74d96a",
+      "frames": 246,
+      "fps": 50.0,
+      "duration_s": 4.9,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/medium_heavy_one_hand_behind_low_to_front_low_R_001__A523_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/medium_heavy_one_hand_front_low_to_behind_low_R_001__A523.npz",
+      "sha256": "065c60467b48a850fc845c469824e1c7e65fbd48ffcb9a0beaffa6e6b7ee5855",
+      "frames": 269,
+      "fps": 50.0,
+      "duration_s": 5.36,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/medium_heavy_one_hand_front_low_to_behind_low_R_001__A523.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/medium_heavy_two_hands_behind_medium_to_behind_low_R_001__A522_M.npz",
+      "sha256": "dc4f03442bbc26eaee3d807b1e9a8b0e2864926b1487b781da0f1d02917a9b42",
+      "frames": 259,
+      "fps": 50.0,
+      "duration_s": 5.16,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/medium_heavy_two_hands_behind_medium_to_behind_low_R_001__A522_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/medium_heavy_two_hands_behind_medium_to_behind_medium_R_001__A522.npz",
+      "sha256": "3f0b4f38aa48a5d9db16987ee47865023ca223830ff94636c2887d120c299368",
+      "frames": 254,
+      "fps": 50.0,
+      "duration_s": 5.06,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/medium_heavy_two_hands_behind_medium_to_behind_medium_R_001__A522.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/small_heavy_one_hand_behind_low_to_behind_low_R_001__A523.npz",
+      "sha256": "707f67dbcbb6849ebf3ddc7f8c5d72da889e6b6a87a6e780327d07c6399d1d85",
+      "frames": 403,
+      "fps": 50.0,
+      "duration_s": 8.04,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/small_heavy_one_hand_behind_low_to_behind_low_R_001__A523.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/small_heavy_one_hand_front_low_to_right_side_low_R_001__A521.npz",
+      "sha256": "9de6fb8790b124971852985466fd9310ac7426334e2c8aff5d2933dee7f76978",
+      "frames": 323,
+      "fps": 50.0,
+      "duration_s": 6.44,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/small_heavy_one_hand_front_low_to_right_side_low_R_001__A521.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/small_heavy_one_hand_right_side_high_to_right_side_low_R_001__A521_M.npz",
+      "sha256": "264a8c543dfd8e68b0a29a97bde069dd488129426a5a620929826140d105dd98",
+      "frames": 313,
+      "fps": 50.0,
+      "duration_s": 6.24,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/small_heavy_one_hand_right_side_high_to_right_side_low_R_001__A521_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/small_heavy_two_hands_behind_medium_to_behind_low_R_001__A521.npz",
+      "sha256": "0f864e3980ebaf3e2850c551526e9469623946b5742616a39c6762ce38162b3a",
+      "frames": 384,
+      "fps": 50.0,
+      "duration_s": 7.66,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/small_heavy_two_hands_behind_medium_to_behind_low_R_001__A521.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/small_heavy_two_hands_right_side_low_to_behind_low_R_002__A522.npz",
+      "sha256": "0d6bf00b7028c74ac513a5e638626647d888503a4761d2a1cf100d6c1eaa88b2",
+      "frames": 449,
+      "fps": 50.0,
+      "duration_s": 8.96,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/bones-seed/231117/small_heavy_two_hands_right_side_low_to_behind_low_R_002__A522.npz",
+      "current_status": "filtered",
+      "original_sha256": "e39f9d1e465246a1c652925ac919b30e87d1c786a114d3965f58faa393ce0c45",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/bones-seed/231117/small_heavy_two_hands_right_side_low_to_behind_low_R_002__A522.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.17328167009799428,
+        "after_min_clearance_m": 0.0020061470999154785,
+        "method": "leg_ik_and_root_height"
+      }
+    },
+    {
+      "relative_path": "bones-seed/231117/small_heavy_two_hands_right_side_low_to_right_side_high_R_001__A521_M.npz",
+      "sha256": "fcf76b98764e0bb1114b5efc0f0f8924463459e13010323fe1c531a224f197ec",
+      "frames": 335,
+      "fps": 50.0,
+      "duration_s": 6.68,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/small_heavy_two_hands_right_side_low_to_right_side_high_R_001__A521_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231117/small_heavy_two_hands_right_side_low_to_right_side_low_R_001__A522.npz",
+      "sha256": "4ddeb314e9392725958bdf5b750ba1ec4573fb57ad34ec02b7aa989be511bac2",
+      "frames": 439,
+      "fps": 50.0,
+      "duration_s": 8.76,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231117/small_heavy_two_hands_right_side_low_to_right_side_low_R_001__A522.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231120/big_heavy_one_hand_behind_high_to_front_high_R_001__A527.npz",
+      "sha256": "6db07c5399c598097e7f9bd1e67ba68eae6deb9c24d7e1b3ea77ed6cf2636d6a",
+      "frames": 686,
+      "fps": 50.0,
+      "duration_s": 13.7,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231120/big_heavy_one_hand_behind_high_to_front_high_R_001__A527.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231120/big_heavy_one_hand_front_high_to_behind_high_R_001__A526.npz",
+      "sha256": "713c750f60831e17d093362db89f357d2f3fe738800e6e9f32f648fbaae333e9",
+      "frames": 641,
+      "fps": 50.0,
+      "duration_s": 12.8,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231120/big_heavy_one_hand_front_high_to_behind_high_R_001__A526.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231120/big_heavy_one_hand_right_side_high_to_front_high_R_001__A527.npz",
+      "sha256": "08a66db805b6a73a5b3537006def76540ea77c32d9c3c2c8577ae11d91865e12",
+      "frames": 436,
+      "fps": 50.0,
+      "duration_s": 8.7,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231120/big_heavy_one_hand_right_side_high_to_front_high_R_001__A527.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231120/big_light_one_hand_behind_high_to_right_side_high_R_001__A527.npz",
+      "sha256": "ca10b64ee1fcb6939067ddae2e7af9d152e0d3c33c0d258c427b0cf11a343358",
+      "frames": 504,
+      "fps": 50.0,
+      "duration_s": 10.06,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231120/big_light_one_hand_behind_high_to_right_side_high_R_001__A527.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231120/big_light_one_hand_right_side_high_to_behind_high_R_001__A527.npz",
+      "sha256": "2a71cce0e32797df79b3148146fa184ed1bbde163114334bef6c4c2315d70d7b",
+      "frames": 512,
+      "fps": 50.0,
+      "duration_s": 10.22,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231120/big_light_one_hand_right_side_high_to_behind_high_R_001__A527.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231120/big_light_one_hand_right_side_high_to_right_side_high_R_001__A527.npz",
+      "sha256": "418352a6b573d936503fe3611ef923ff6ca079846bdad9d6faaff9cbeec309e4",
+      "frames": 486,
+      "fps": 50.0,
+      "duration_s": 9.7,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231120/big_light_one_hand_right_side_high_to_right_side_high_R_001__A527.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231120/big_light_two_hands_behind_high_to_front_high_R_001__A524.npz",
+      "sha256": "35faae7ce07ff967fa1e4406ea5c4607d8ad04f8f184e82fc5531c09e123f62c",
+      "frames": 642,
+      "fps": 50.0,
+      "duration_s": 12.82,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231120/big_light_two_hands_behind_high_to_front_high_R_001__A524.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/231120/big_light_two_hands_front_high_to_behind_high_R_002__A524.npz",
+      "sha256": "13d0bf546c09fb34ce71e2e7e71fe1a2bf7c7fa363c4d953e2d190ba9c5f07e3",
+      "frames": 588,
+      "fps": 50.0,
+      "duration_s": 11.74,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/231120/big_light_two_hands_front_high_to_behind_high_R_002__A524.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/240327/jump_and_sit_R_004__A533_M.npz",
+      "sha256": "96e2b260677c3aefebda2d1b775bb6bd8f96248fa64fd4f9d414d9c16393fd74",
+      "frames": 407,
+      "fps": 50.0,
+      "duration_s": 8.12,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/240327/jump_and_sit_R_004__A533_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/240327/touch_toes_standing_R_001__A533.npz",
+      "sha256": "8258ee642b8f37e8962bd7d47ae4fd54cbcf8d8f9dd90778eb9cb459a5d644a0",
+      "frames": 182,
+      "fps": 50.0,
+      "duration_s": 3.62,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/240327/touch_toes_standing_R_001__A533.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/240527/neutral_dancecard_go_turn_jog_001__A536_M.npz",
+      "sha256": "b6af04715bcf67461b5660ff6730db697d38e147a6271f280f3c4ac87c138d52",
+      "frames": 2203,
+      "fps": 50.0,
+      "duration_s": 44.04,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/240527/neutral_dancecard_go_turn_jog_001__A536_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T04:12:16.279613+08:00"
+    },
+    {
+      "relative_path": "bones-seed/240528/neutral_dancecard_object_interact_003__A540_M.npz",
+      "sha256": "74ec0807ee1e4fce5ac244e9b7fe46d88e76faa75d3a71ed0e6cdef15278c00e",
+      "frames": 6575,
+      "fps": 50.0,
+      "duration_s": 131.48,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/240528/neutral_dancecard_object_interact_003__A540_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "bones-seed/240529/injured_leg_walk_ff_180_R_002__A542_M.npz",
+      "sha256": "d3394c759ac90fbf1a1ad61d176d58568b1e131a7b0da69ece28b949d5e7d050",
+      "frames": 840,
+      "fps": 50.0,
+      "duration_s": 16.78,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/bones-seed/240529/injured_leg_walk_ff_180_R_002__A542_M.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:59:25.711588+08:00"
+    },
+    {
+      "relative_path": "lafan1/aiming1_subject1.npz",
+      "sha256": "1fc76e05f69063e1874df1bf1dff6a90e929552ea75853958c475c840c4d8838",
+      "frames": 11972,
+      "fps": 50.0,
+      "duration_s": 239.42,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/aiming1_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/aiming1_subject4.npz",
+      "sha256": "7ad8b93d17e4d5fda651e28a18b26978744cf0b7dfa1b6ec1245713319b00b99",
+      "frames": 11972,
+      "fps": 50.0,
+      "duration_s": 239.42,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/aiming1_subject4.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/aiming2_subject2.npz",
+      "sha256": "0021848a1005bad383aae1a2db33ed1d93148b888b726e30d85edf1de5d4fde7",
+      "frames": 15285,
+      "fps": 50.0,
+      "duration_s": 305.68,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/aiming2_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/aiming2_subject3.npz",
+      "sha256": "a001214e4c8ccca2b1303cef81640d1390cb7eba631109824d348be3a401485f",
+      "frames": 15285,
+      "fps": 50.0,
+      "duration_s": 305.68,
+      "reasons": [
+        "ground_penetration",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/aiming2_subject3.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/aiming2_subject5.npz",
+      "sha256": "8ab3e9e8d0cc63e3675401c77d528bfefc0898bd1f097d87c08d8dae786c8cd8",
+      "frames": 15285,
+      "fps": 50.0,
+      "duration_s": 305.68,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/aiming2_subject5.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/dance1_subject1.npz",
+      "sha256": "e61ee69671c367e4953d96a7db52d84a0f722dfd41452a8f33574f3e29641e3e",
+      "frames": 6574,
+      "fps": 50.0,
+      "duration_s": 131.46,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/dance1_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/dance1_subject2.npz",
+      "sha256": "2d87f03bc24be64e49222dcc97b7cb112cb795cb976209895744c0c74dadfdfa",
+      "frames": 6574,
+      "fps": 50.0,
+      "duration_s": 131.46,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/dance1_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/dance1_subject3.npz",
+      "sha256": "ae78da68408582bd0d77ffa037a49e9d657f0af476d76b2be942527692c5b8a3",
+      "frames": 6574,
+      "fps": 50.0,
+      "duration_s": 131.46,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/dance1_subject3.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/dance2_subject1.npz",
+      "sha256": "5b0d8ae52fb3cdd709376cf3ef2d8d4259053d74d094f84843688ce79921c0ba",
+      "frames": 11284,
+      "fps": 50.0,
+      "duration_s": 225.66,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/dance2_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/dance2_subject2.npz",
+      "sha256": "f9706c83f5fd836c6aa025f5d48d4b4491699b7bfb2e55f8a3316e008ea4e5f1",
+      "frames": 11284,
+      "fps": 50.0,
+      "duration_s": 225.66,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/dance2_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/dance2_subject4.npz",
+      "sha256": "a23efa941426df36a82aa20a3669c8387b5b506de260b82675c80aadf8c9a038",
+      "frames": 11284,
+      "fps": 50.0,
+      "duration_s": 225.66,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/dance2_subject4.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/dance2_subject5.npz",
+      "sha256": "47f7ca0ff66b12020cf76653297c4369adac06afa15ebe008030dcdd57d6fb8e",
+      "frames": 11284,
+      "fps": 50.0,
+      "duration_s": 225.66,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/dance2_subject5.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/fallAndGetUp1_subject1.npz",
+      "sha256": "d990c37f93ddd6aa5e5bdeb980e45d2dd9e3d0336d7b8cce04529315a19602c5",
+      "frames": 8410,
+      "fps": 50.0,
+      "duration_s": 168.18,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/fallAndGetUp1_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/fallAndGetUp1_subject4.npz",
+      "sha256": "43e3597d5627ad08714c985e07f9f1b17997f4001a9cf28524c9c972a7efee39",
+      "frames": 8410,
+      "fps": 50.0,
+      "duration_s": 168.18,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/fallAndGetUp1_subject4.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/fallAndGetUp1_subject5.npz",
+      "sha256": "c7b9aa8845da2eea75c1151139a4fdd346c4441bab2c74b63e435ab62d504233",
+      "frames": 8410,
+      "fps": 50.0,
+      "duration_s": 168.18,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/fallAndGetUp1_subject5.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/fallAndGetUp2_subject2.npz",
+      "sha256": "99864cf537f5bdfa4a5755c4a9d38e79c01c65533fddd4e5a4c2ef1454d16396",
+      "frames": 8195,
+      "fps": 50.0,
+      "duration_s": 163.88,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/fallAndGetUp2_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/fallAndGetUp2_subject3.npz",
+      "sha256": "f3bee14105200c69ccc71d1a36b4a855c8e37f89dc5bccf83f75dc0150ecda48",
+      "frames": 8195,
+      "fps": 50.0,
+      "duration_s": 163.88,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/fallAndGetUp2_subject3.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/fallAndGetUp3_subject1.npz",
+      "sha256": "a7ddf76ac0cd8746fe1d90c6d5c205d4513309e92fb883f0bdc1c19e8da42ec3",
+      "frames": 5109,
+      "fps": 50.0,
+      "duration_s": 102.16,
+      "reasons": [
+        "ground_penetration",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/fallAndGetUp3_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/fight1_subject2.npz",
+      "sha256": "5c21941f19d921690b9d2e11618037ccf5e99a854e5ace3293b2378a49f0b340",
+      "frames": 12244,
+      "fps": 50.0,
+      "duration_s": 244.86,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/fight1_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/fight1_subject3.npz",
+      "sha256": "fc9f34a898c9ee73264edc0b406d7329409a7cced12ceac149995aab827699e7",
+      "frames": 12244,
+      "fps": 50.0,
+      "duration_s": 244.86,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/fight1_subject3.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/fightAndSports1_subject1.npz",
+      "sha256": "6677965171f895591f7fa7cec5d830f0dcfef77c0ebbc711cc9e506f581b3c7a",
+      "frames": 12257,
+      "fps": 50.0,
+      "duration_s": 245.12,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/fightAndSports1_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/fightAndSports1_subject4.npz",
+      "sha256": "41191b734e0b81c868573befb78b14d441e1e3904858d4b0b83e28e8e670a656",
+      "frames": 12257,
+      "fps": 50.0,
+      "duration_s": 245.12,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/fightAndSports1_subject4.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/ground1_subject1.npz",
+      "sha256": "6c6fd3ceb8e4223b41527344d73dbda24be0614e044a4f34828f4e72a2bffc88",
+      "frames": 7902,
+      "fps": 50.0,
+      "duration_s": 158.02,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/ground1_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/ground1_subject4.npz",
+      "sha256": "4d2e3ae4bcb5a5c0d297c8d20e380698999ff5e1a6846bebaea5080a8696aafa",
+      "frames": 7902,
+      "fps": 50.0,
+      "duration_s": 158.02,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/ground1_subject4.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/ground1_subject5.npz",
+      "sha256": "9bcc5652362b5c5faab8741c769f962e2cf36077d0f08696420e0cb483b904cb",
+      "frames": 7902,
+      "fps": 50.0,
+      "duration_s": 158.02,
+      "reasons": [
+        "ground_penetration",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/ground1_subject5.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/ground2_subject2.npz",
+      "sha256": "7e8cd4d4b9219155be125dfa85d22a907b558cd51d0169c987119697e136a4e3",
+      "frames": 9249,
+      "fps": 50.0,
+      "duration_s": 184.96,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/ground2_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/ground2_subject3.npz",
+      "sha256": "1100efc1ce295ea39c7fbbdc568d130c5acd023e9f0ae7995dda6d916e3a77c1",
+      "frames": 9249,
+      "fps": 50.0,
+      "duration_s": 184.96,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/ground2_subject3.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/jumps1_subject2.npz",
+      "sha256": "e2ef092fce2e6939e23c41f8a477fb18d505d9ce2c4d28b441672250575b12fe",
+      "frames": 12222,
+      "fps": 50.0,
+      "duration_s": 244.42,
+      "reasons": [
+        "ground_penetration",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/jumps1_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/jumps1_subject5.npz",
+      "sha256": "e6694bd7c694d7e119b2722d06df4967f6b84ec5b743e12dcafd9323582e4900",
+      "frames": 12222,
+      "fps": 50.0,
+      "duration_s": 244.42,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/jumps1_subject5.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/multipleActions1_subject1.npz",
+      "sha256": "4437e3f672cda56febed064ee64518ae719cc1d29ce9b04619817578f37e0a74",
+      "frames": 7644,
+      "fps": 50.0,
+      "duration_s": 152.86,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/multipleActions1_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/multipleActions1_subject2.npz",
+      "sha256": "35c7ddd059a34a596f66923007fef19c08e980340a1a079a33581275b4791362",
+      "frames": 7644,
+      "fps": 50.0,
+      "duration_s": 152.86,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/multipleActions1_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/multipleActions1_subject3.npz",
+      "sha256": "d1c53407516b490f8cda5faf97990eb12555f75a828ab5abbb6b80d19f571991",
+      "frames": 7644,
+      "fps": 50.0,
+      "duration_s": 152.86,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/multipleActions1_subject3.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/multipleActions1_subject4.npz",
+      "sha256": "2834fc1b0711bae1479c0bc2088e55c36a23dbd87397a390a0b978be70695805",
+      "frames": 7644,
+      "fps": 50.0,
+      "duration_s": 152.86,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/multipleActions1_subject4.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/obstacles1_subject1.npz",
+      "sha256": "696d2d2e010f4a502a9f48df5db9e11ce698c5438620f3e780b75e444c4197a3",
+      "frames": 8984,
+      "fps": 50.0,
+      "duration_s": 179.66,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles1_subject1.npz",
+      "current_status": "filtered",
+      "original_sha256": "6f9017feb892c256a4fda500ea0dd41ca1bc3bc758769dcc00f20c7db902a508",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles1_subject1.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.0027529790851242575,
+        "after_min_clearance_m": 0.001999942675846647,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles1_subject2.npz",
+      "sha256": "f19f83cba3b4cbcd1f19610af899949ba12bb95f244853c264c5412099f99b3c",
+      "frames": 8984,
+      "fps": 50.0,
+      "duration_s": 179.66,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles1_subject2.npz",
+      "current_status": "filtered",
+      "original_sha256": "44ce410d0df76d8b3a122e5cec0bd561fef7d0ad4f664b9bcdf295946df28469",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles1_subject2.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.003912361247342344,
+        "after_min_clearance_m": 0.0019999437255337205,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles1_subject5.npz",
+      "sha256": "5e8b1155787662f65290b4461d29ca07b88cb5ba5f0d543039e8171c4c5d5b3d",
+      "frames": 8984,
+      "fps": 50.0,
+      "duration_s": 179.66,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles1_subject5.npz",
+      "current_status": "filtered",
+      "original_sha256": "9ec25185cc38a1f13b3ba186858c8b72163b1748d3aa3b2cebab4ad113134d69",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles1_subject5.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.0019362961697548114,
+        "after_min_clearance_m": 0.001999974616243849,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles2_subject1.npz",
+      "sha256": "c24fbd21d6d25ac37c1288369318e89b6d81abd2788e0f78fac3b08ce37291ed",
+      "frames": 12204,
+      "fps": 50.0,
+      "duration_s": 244.06,
+      "reasons": [
+        "support_required",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles2_subject1.npz",
+      "current_status": "filtered",
+      "original_sha256": "26c7e66ef0180e8437669f3f903f95bf1f27f79c808025588445563149c81f5b",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles2_subject1.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.004207518802111787,
+        "after_min_clearance_m": 0.0019999476964528834,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles2_subject2.npz",
+      "sha256": "29bfa6387bffb04ef81039379a543ec1931efefab46c684abf6aad7668cd1b1c",
+      "frames": 12204,
+      "fps": 50.0,
+      "duration_s": 244.06,
+      "reasons": [
+        "ground_penetration",
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles2_subject2.npz",
+      "current_status": "filtered",
+      "original_sha256": "48d64cc1c8c1e8cfdaca3ab0572f748209cdd5e53dbaab0d171d3987dd771551",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles2_subject2.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.005932705388036114,
+        "after_min_clearance_m": 0.0019999588509377053,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles2_subject5.npz",
+      "sha256": "e4529eebae5d583bf2e1677a4f949dc49c34a55977b5011d57d0e1ce83c1bd69",
+      "frames": 12204,
+      "fps": 50.0,
+      "duration_s": 244.06,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles2_subject5.npz",
+      "current_status": "filtered",
+      "original_sha256": "c3f6a2558e2e9ed8a907836c22eb067d2bcee770be84f21af517a5efe7a7bfce",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles2_subject5.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.0041017411363516165,
+        "after_min_clearance_m": 0.001999944532078607,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles3_subject3.npz",
+      "sha256": "90e3e4087367bbf35885631320fcb5a72f9d1240de5cc83a44d6a93b22f78861",
+      "frames": 6554,
+      "fps": 50.0,
+      "duration_s": 131.06,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles3_subject3.npz",
+      "current_status": "filtered",
+      "original_sha256": "4dfbd9bf2795011967ec94cf8fd2e6d19716243a67c67f68984d7c639005e95b",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles3_subject3.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.004611757475185288,
+        "after_min_clearance_m": 0.0019999813191409616,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles3_subject4.npz",
+      "sha256": "f080abbf4f669adf663bc977123101533d839ebef7b38ca0b714828033be4751",
+      "frames": 6554,
+      "fps": 50.0,
+      "duration_s": 131.06,
+      "reasons": [
+        "ground_penetration",
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles3_subject4.npz",
+      "current_status": "filtered",
+      "original_sha256": "f6f90ec0d2afb60576f860f35e02249289a48c873dcbb6672bc638ba5c39253a",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles3_subject4.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.005257185350707433,
+        "after_min_clearance_m": 0.0019999646885422856,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles4_subject2.npz",
+      "sha256": "76a443433204589154b9202ab3c3a3c22af0e2784c455fd6110cb7934fd38f50",
+      "frames": 12334,
+      "fps": 50.0,
+      "duration_s": 246.66,
+      "reasons": [
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles4_subject2.npz",
+      "current_status": "filtered",
+      "original_sha256": "abd0a9889a6f6af65d9495ab328a9e636d32b8fa504eb716c1810f01905eb64a",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles4_subject2.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.004160572094390483,
+        "after_min_clearance_m": 0.001999951284217788,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles4_subject3.npz",
+      "sha256": "59e59bc0c5765feeabe719971979e50728e71b2b92f5b166bf4c6c13dd1f4d87",
+      "frames": 12334,
+      "fps": 50.0,
+      "duration_s": 246.66,
+      "reasons": [
+        "ground_penetration",
+        "support_required",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles4_subject3.npz",
+      "current_status": "filtered",
+      "original_sha256": "e1e85bd713e515377af26d0b458c2a10468d37650cd5dd31413f30fe211d3399",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles4_subject3.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.014611307468875456,
+        "after_min_clearance_m": 0.0019999459727615826,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles4_subject4.npz",
+      "sha256": "8a1e0b61d02955cadce0f39e84ba3b0f52022f5291b91a39d88dae45939c61b1",
+      "frames": 12334,
+      "fps": 50.0,
+      "duration_s": 246.66,
+      "reasons": [
+        "ground_penetration",
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles4_subject4.npz",
+      "current_status": "filtered",
+      "original_sha256": "41b4c3719b639776f12b3378ab9c35cf16b978b13efdd44d09a48a144ddac195",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles4_subject4.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.010863593433409618,
+        "after_min_clearance_m": 0.0019999494538758544,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles5_subject2.npz",
+      "sha256": "b5b3b561c567b162c9a13f88cb1c831bd4deb3ad9d8df3fb123c53a1ea673936",
+      "frames": 12309,
+      "fps": 50.0,
+      "duration_s": 246.16,
+      "reasons": [
+        "ground_penetration",
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles5_subject2.npz",
+      "current_status": "filtered",
+      "original_sha256": "5a79e3587d0c0376b11bbf20056c96b0571deaf951d2067bb2fd21aa36ef2f6a",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles5_subject2.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.01517387952581363,
+        "after_min_clearance_m": 0.0019999734913554723,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles5_subject3.npz",
+      "sha256": "1f5d9fd9a40814f8e02e9a0ca9623138032a4ebd16f08215a1f19dad053229e7",
+      "frames": 12309,
+      "fps": 50.0,
+      "duration_s": 246.16,
+      "reasons": [
+        "ground_penetration",
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles5_subject3.npz",
+      "current_status": "filtered",
+      "original_sha256": "78a7b6d8af4c016ac73f5f04af7c514e74b15abf2c45eaeb24f067298513d681",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles5_subject3.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.015013885399770915,
+        "after_min_clearance_m": 0.0019999437430925776,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles5_subject4.npz",
+      "sha256": "afc86deba4da74e51597f415383b6707598caaac41de767153a879601803f8f7",
+      "frames": 12309,
+      "fps": 50.0,
+      "duration_s": 246.16,
+      "reasons": [
+        "ground_penetration",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles5_subject4.npz",
+      "current_status": "filtered",
+      "original_sha256": "7b180f152e9bb540fd73776fb67caa39383ef86a919f03fdb416cb995e98d36c",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles5_subject4.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.03276430774423961,
+        "after_min_clearance_m": 0.001999948395568399,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles6_subject1.npz",
+      "sha256": "acd77f0f72173f91b9a8f9ecda1711d3172dad3afe91b401762765a05f4bbd38",
+      "frames": 12584,
+      "fps": 50.0,
+      "duration_s": 251.66,
+      "reasons": [
+        "ground_penetration",
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles6_subject1.npz",
+      "current_status": "filtered",
+      "original_sha256": "ba60b5f93a9fd742d7fba7a3eee5f167d5d04fafb3913123dd4a44592672b8fb",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles6_subject1.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.015041982644409313,
+        "after_min_clearance_m": 0.001999949797606343,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles6_subject4.npz",
+      "sha256": "edf922d296cbde34311f890a8d8253739c47700411de3efe9b3a87b57430b43d",
+      "frames": 12584,
+      "fps": 50.0,
+      "duration_s": 251.66,
+      "reasons": [
+        "ground_penetration",
+        "support_required"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles6_subject4.npz",
+      "current_status": "filtered",
+      "original_sha256": "bc22a7233e2d850bb8a74be67f6e10a9eaa8c21c1d9a5abc11b96c493001d704",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles6_subject4.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.01530612067200704,
+        "after_min_clearance_m": 0.001999961140304124,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/obstacles6_subject5.npz",
+      "sha256": "e1a47a313cdb2c65c1679ec5f6202fdd4c68f7642089aec1f0ac947e0ed34fd4",
+      "frames": 12584,
+      "fps": 50.0,
+      "duration_s": 251.66,
+      "reasons": [
+        "support_required",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/tmp/data_filter/lafan1/obstacles6_subject5.npz",
+      "current_status": "filtered",
+      "original_sha256": "12872e5ed79f7957fdc0ddbb28c824aaaf5bfcab3a66e4c283180163c83431c3",
+      "ground_repair": {
+        "applied_at": "2026-10-25T04:36:49.054256+08:00",
+        "backup": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original/lafan1/obstacles6_subject5.npz",
+        "report": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25/repair_report.json",
+        "before_min_clearance_m": -0.004846213141145805,
+        "after_min_clearance_m": 0.0019999759389159183,
+        "method": "smooth_root_height"
+      }
+    },
+    {
+      "relative_path": "lafan1/push1_subject2.npz",
+      "sha256": "ae917cabb8f36dccc34e45be72c2d8035deaa39fa796fb9bee4194e1f2a15b83",
+      "frames": 5109,
+      "fps": 50.0,
+      "duration_s": 102.16,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/push1_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/pushAndFall1_subject1.npz",
+      "sha256": "ea027d0724b803a80baba5fdbcd7bb9fd94df274b85a1c866b1bd1d0b3ac0f74",
+      "frames": 8264,
+      "fps": 50.0,
+      "duration_s": 165.26,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/pushAndFall1_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/pushAndFall1_subject4.npz",
+      "sha256": "3f025f67a76a73af135938d5683550943bd87c8e45c5d3831c2a8648a796eb62",
+      "frames": 8264,
+      "fps": 50.0,
+      "duration_s": 165.26,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/pushAndFall1_subject4.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/pushAndStumble1_subject2.npz",
+      "sha256": "78e83a1882d2a78acbf136a3ba28f3b03f088323111bbd9afae53ddec6bdf799",
+      "frames": 11334,
+      "fps": 50.0,
+      "duration_s": 226.66,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/pushAndStumble1_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/pushAndStumble1_subject3.npz",
+      "sha256": "65cfd7301b714d36be6a45f3fa6d65182b29a9229b316ad5480a1e860a469ecb",
+      "frames": 11334,
+      "fps": 50.0,
+      "duration_s": 226.66,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/pushAndStumble1_subject3.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/pushAndStumble1_subject5.npz",
+      "sha256": "545ddc000ddb44a944f59b5721cacd284051a1151f60af2519a2fe5008b7281e",
+      "frames": 11334,
+      "fps": 50.0,
+      "duration_s": 226.66,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/pushAndStumble1_subject5.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/run1_subject2.npz",
+      "sha256": "d8c637f95758ce8dc107eb6fed47d320207cdf5fc64212e9ff338e208cad4dcc",
+      "frames": 11890,
+      "fps": 50.0,
+      "duration_s": 237.78,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/run1_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/run1_subject5.npz",
+      "sha256": "842bd77a423160ac1476d8fb60244bbe7a03740833653ef24bad50e4ecf7cac6",
+      "frames": 11890,
+      "fps": 50.0,
+      "duration_s": 237.78,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/run1_subject5.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/run2_subject4.npz",
+      "sha256": "f6d05c24eb99f2d614c5248d62c883c33a8f094cb7230b0f0f2cec4a0ef523ec",
+      "frames": 12240,
+      "fps": 50.0,
+      "duration_s": 244.78,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/run2_subject4.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/sprint1_subject4.npz",
+      "sha256": "4a1c674aa491979b6b0500cacd0e652059ae06478dad31a84fe52c30366c1dba",
+      "frames": 13655,
+      "fps": 50.0,
+      "duration_s": 273.08,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/sprint1_subject4.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/walk1_subject1.npz",
+      "sha256": "0edc400f1413685bc72c18443ece7cc0323e087797fbfa5f2305a2f49700c013",
+      "frames": 13065,
+      "fps": 50.0,
+      "duration_s": 261.28,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/walk1_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/walk1_subject2.npz",
+      "sha256": "1ee2480866fba5fc94e410097f70b17fa6b5d0da42dbe27e1d5cc4bd6c60f45e",
+      "frames": 13065,
+      "fps": 50.0,
+      "duration_s": 261.28,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/walk1_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/walk2_subject3.npz",
+      "sha256": "fb6794fbfde5dce64b0e0193bbf3d3536320a4108ad1a660e8092bf5f41ddd06",
+      "frames": 11909,
+      "fps": 50.0,
+      "duration_s": 238.16,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/walk2_subject3.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/walk3_subject1.npz",
+      "sha256": "c7168c87e3522522db049d10d7e994a90d266f29b79eaf97977def6dd474288f",
+      "frames": 12330,
+      "fps": 50.0,
+      "duration_s": 246.58,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/walk3_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/walk3_subject2.npz",
+      "sha256": "9707574d93b67350350f875912d2dc7197e428bc6a99c44ded992692c8686b5a",
+      "frames": 12330,
+      "fps": 50.0,
+      "duration_s": 246.58,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/walk3_subject2.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/walk3_subject3.npz",
+      "sha256": "aa28ab538152dfde2c1895f63a9cd0866c1c3c0caf799d8601548fe2888313cf",
+      "frames": 12330,
+      "fps": 50.0,
+      "duration_s": 246.58,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/walk3_subject3.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/walk3_subject4.npz",
+      "sha256": "0cfc15f6a0d03178673b77c1fd7debc1a5a3808655f4f36c4463f9e5a54aca5e",
+      "frames": 12330,
+      "fps": 50.0,
+      "duration_s": 246.58,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/walk3_subject4.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/walk3_subject5.npz",
+      "sha256": "36e5379ed1b326a1632da5596669745b2700d7619e0f5fe430b965ec8d5ce6c8",
+      "frames": 12330,
+      "fps": 50.0,
+      "duration_s": 246.58,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/walk3_subject5.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "lafan1/walk4_subject1.npz",
+      "sha256": "0d56510de93e3e2d8f4618efcd371e47090a1d05285bbf4719f3843b2a2f4856",
+      "frames": 8195,
+      "fps": 50.0,
+      "duration_s": 163.88,
+      "reasons": [
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/lafan1/walk4_subject1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:51:39.412676+08:00"
+    },
+    {
+      "relative_path": "xsens/kneel_down.npz",
+      "sha256": "061f2befc26870db15d7007ff1b10206a5cc5a94fc3ac4affbf96918489df698",
+      "frames": 15978,
+      "fps": 50.0,
+      "duration_s": 319.54,
+      "reasons": [
+        "support_required",
+        "support_review"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/xsens/kneel_down.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:54:54.970989+08:00"
+    },
+    {
+      "relative_path": "xsens/walklong1.npz",
+      "sha256": "bd37f3309f014ed15db86aa1dd192144b5a6678ddf6c63139c6eb40748895886",
+      "frames": 1676,
+      "fps": 50.0,
+      "duration_s": 33.5,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/xsens/walklong1.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:54:54.970989+08:00"
+    },
+    {
+      "relative_path": "xsens/walklong8.npz",
+      "sha256": "1bb8ec7315d37312d2542acb17a342d13c07eddb43fdb8775db66d96b8e509bd",
+      "frames": 2489,
+      "fps": 50.0,
+      "duration_s": 49.76,
+      "reasons": [
+        "ground_penetration"
+      ],
+      "current_location": "/home/yanbo/work/code/crc/gmt/data/xsens/walklong8.npz",
+      "current_status": "restored",
+      "restored_at": "2026-10-25T03:54:54.970989+08:00"
+    }
+  ],
+  "completed_at": "2026-10-25T03:45:09.696566+08:00",
+  "verified_sha256_count": 180,
+  "remaining_count": 3648,
+  "remaining_duration_s": 36491.44,
+  "restoration_history": [
+    {
+      "completed_at": "2026-10-25T03:51:39.412676+08:00",
+      "reason": "Explicit user-selected restoration",
+      "files": [
+        "lafan1/aiming1_subject1.npz",
+        "lafan1/aiming1_subject4.npz",
+        "lafan1/aiming2_subject2.npz",
+        "lafan1/aiming2_subject3.npz",
+        "lafan1/aiming2_subject5.npz",
+        "lafan1/dance1_subject1.npz",
+        "lafan1/dance1_subject2.npz",
+        "lafan1/dance1_subject3.npz",
+        "lafan1/dance2_subject1.npz",
+        "lafan1/dance2_subject2.npz",
+        "lafan1/dance2_subject4.npz",
+        "lafan1/dance2_subject5.npz",
+        "lafan1/fallAndGetUp1_subject1.npz",
+        "lafan1/fallAndGetUp1_subject4.npz",
+        "lafan1/fallAndGetUp1_subject5.npz",
+        "lafan1/fallAndGetUp2_subject2.npz",
+        "lafan1/fallAndGetUp2_subject3.npz",
+        "lafan1/fallAndGetUp3_subject1.npz",
+        "lafan1/fight1_subject2.npz",
+        "lafan1/fight1_subject3.npz",
+        "lafan1/fightAndSports1_subject1.npz",
+        "lafan1/fightAndSports1_subject4.npz",
+        "lafan1/ground1_subject1.npz",
+        "lafan1/ground1_subject4.npz",
+        "lafan1/ground1_subject5.npz",
+        "lafan1/ground2_subject2.npz",
+        "lafan1/ground2_subject3.npz",
+        "lafan1/jumps1_subject2.npz",
+        "lafan1/jumps1_subject5.npz",
+        "lafan1/multipleActions1_subject1.npz",
+        "lafan1/multipleActions1_subject2.npz",
+        "lafan1/multipleActions1_subject3.npz",
+        "lafan1/multipleActions1_subject4.npz",
+        "lafan1/push1_subject2.npz",
+        "lafan1/pushAndFall1_subject1.npz",
+        "lafan1/pushAndFall1_subject4.npz",
+        "lafan1/pushAndStumble1_subject2.npz",
+        "lafan1/pushAndStumble1_subject3.npz",
+        "lafan1/pushAndStumble1_subject5.npz",
+        "lafan1/run1_subject2.npz",
+        "lafan1/run1_subject5.npz",
+        "lafan1/run2_subject4.npz",
+        "lafan1/sprint1_subject4.npz",
+        "lafan1/walk1_subject1.npz",
+        "lafan1/walk1_subject2.npz",
+        "lafan1/walk2_subject3.npz",
+        "lafan1/walk3_subject1.npz",
+        "lafan1/walk3_subject2.npz",
+        "lafan1/walk3_subject3.npz",
+        "lafan1/walk3_subject4.npz",
+        "lafan1/walk3_subject5.npz",
+        "lafan1/walk4_subject1.npz"
+      ],
+      "restored_count": 52,
+      "verified_sha256_count": 52
+    },
+    {
+      "completed_at": "2026-10-25T03:54:54.970989+08:00",
+      "reason": "Explicit user-selected restoration",
+      "files": [
+        "xsens/kneel_down.npz",
+        "xsens/walklong1.npz",
+        "xsens/walklong8.npz"
+      ],
+      "restored_count": 3,
+      "verified_sha256_count": 3
+    },
+    {
+      "completed_at": "2026-10-25T03:59:25.711588+08:00",
+      "reason": "User requested restoring filtered bones-seed motions except the two named motions and all previously detected ground penetration motions (>5 mm).",
+      "files": [
+        "bones-seed/210531/walk_forward_exaggerated_impro_003__A001_M.npz",
+        "bones-seed/210531/walk_forward_hips_amplified_impro_001__A001_M.npz",
+        "bones-seed/210531/walk_forward_weakend_sick_impro_001__A001_M.npz",
+        "bones-seed/210707/choreography1_injured_L_leg_001__A008_M.npz",
+        "bones-seed/210707/dancecards1_AB_normal_001__A005_M.npz",
+        "bones-seed/210707/dancecards1_CD_normal_002__A008.npz",
+        "bones-seed/210707/having_a_sit_injured_L_leg_001__A006_M.npz",
+        "bones-seed/210707/having_a_sit_injured_R_leg_001__A006_M.npz",
+        "bones-seed/210707/having_a_sit_injured_torso_001__A005_M.npz",
+        "bones-seed/210707/having_a_sit_normal_002__A006_M.npz",
+        "bones-seed/210707/having_a_sit_relax_001__A005_M.npz",
+        "bones-seed/210707/having_a_sit_table_injured_L_leg_001__A006.npz",
+        "bones-seed/210707/having_a_sit_table_injured_R_leg_001__A005_M.npz",
+        "bones-seed/210707/having_a_sit_table_relax_001__A006_M.npz",
+        "bones-seed/210707/walk_fast_forward_grab_normal_002__A005_M.npz",
+        "bones-seed/221012/sit_on_chair_loop_R_003__A053.npz",
+        "bones-seed/221117/reaching_down_R_002__A068_M.npz",
+        "bones-seed/230420/side_lift_360_R_005__A342.npz",
+        "bones-seed/230425/get_rid_of_bug_3_001__A350.npz",
+        "bones-seed/230530/walking_on_edge_180_R_002__A411_M.npz",
+        "bones-seed/230530/walking_on_edge_ff_270_R_003__A412_M.npz",
+        "bones-seed/230530/walking_on_edge_turn_360_R_001__A411.npz",
+        "bones-seed/230711/sitting_bench_talking_180_R_002__A425_M.npz",
+        "bones-seed/230711/sitting_bench_talking_270_R_001__A425_M.npz",
+        "bones-seed/230711/smoking_cigarette_sitting_R_002__A425_M.npz",
+        "bones-seed/231005/bump_into_small_obstacle_sit_360_R_001__A461.npz",
+        "bones-seed/231005/look_over_fence_180_R_001__A463.npz",
+        "bones-seed/231006/dance_pirouette_opt_2_001__A466.npz",
+        "bones-seed/231018/high_vertical_handle_vertical_lever_over_front_003__A480.npz",
+        "bones-seed/231024/clap_walk_180_ff_sit_down_R_001__A492.npz",
+        "bones-seed/231024/victory_von_doom_001__A492.npz",
+        "bones-seed/231110/watering_plants_high_R_001__A502.npz",
+        "bones-seed/231116/crutch_idle_long_loop_R_001__A518.npz",
+        "bones-seed/231116/crutch_idle_turn_270_R_fast_001__A518.npz",
+        "bones-seed/231116/crutch_sit_down_R_003__A518.npz",
+        "bones-seed/231116/crutch_sit_down_R_slow_001__A519_M.npz",
+        "bones-seed/231116/crutch_walk_ff_start_180_R_slow_001__A519_M.npz",
+        "bones-seed/231116/crutches_sit_down_R_slow_001__A519_M.npz",
+        "bones-seed/231116/crutches_turn_walk_270_R_slow_001__A517.npz",
+        "bones-seed/231116/crutches_turn_walk_360_R_slow_001__A519.npz",
+        "bones-seed/231116/crutches_walk_arc_cw_stop_R_slow_001__A518.npz",
+        "bones-seed/231116/crutches_walk_turn_270_R_slow_001__A517.npz",
+        "bones-seed/231117/medium_big_heavy_one_hand_put_down_front_high_R_001__A522.npz",
+        "bones-seed/231117/medium_big_heavy_one_hand_put_down_right_side_high_R_001__A521.npz",
+        "bones-seed/231117/medium_heavy_two_hands_behind_medium_to_behind_medium_R_001__A522.npz",
+        "bones-seed/231120/big_heavy_one_hand_behind_high_to_front_high_R_001__A527.npz",
+        "bones-seed/231120/big_heavy_one_hand_front_high_to_behind_high_R_001__A526.npz",
+        "bones-seed/231120/big_heavy_one_hand_right_side_high_to_front_high_R_001__A527.npz",
+        "bones-seed/231120/big_light_one_hand_behind_high_to_right_side_high_R_001__A527.npz",
+        "bones-seed/231120/big_light_one_hand_right_side_high_to_behind_high_R_001__A527.npz",
+        "bones-seed/231120/big_light_one_hand_right_side_high_to_right_side_high_R_001__A527.npz",
+        "bones-seed/231120/big_light_two_hands_behind_high_to_front_high_R_001__A524.npz",
+        "bones-seed/231120/big_light_two_hands_front_high_to_behind_high_R_002__A524.npz",
+        "bones-seed/240327/touch_toes_standing_R_001__A533.npz",
+        "bones-seed/240528/neutral_dancecard_object_interact_003__A540_M.npz",
+        "bones-seed/240529/injured_leg_walk_ff_180_R_002__A542_M.npz"
+      ],
+      "restored_count": 56,
+      "verified_sha256_count": 56,
+      "kept_bones_seed_files": [
+        "bones-seed/211117/Relaxed_walk_forward_005__A057_M.npz",
+        "bones-seed/220705/Turn_Start_Walk_0000_001__A018.npz",
+        "bones-seed/220705/Turn_Start_Walk_0090_003__A018.npz",
+        "bones-seed/220727/sit_on_heels_start_003__A040.npz",
+        "bones-seed/221012/kneeling_start_001o__A053.npz",
+        "bones-seed/230118/kneeling_start_001__A122_M.npz",
+        "bones-seed/230215/crouch_ff_loop_225_R_003__A194_M.npz",
+        "bones-seed/230215/crouch_ff_loop_270_R_003__A198_M.npz",
+        "bones-seed/230413/dance_hiphop_snake_walk_R_fast_002__A320.npz",
+        "bones-seed/230413/dance_vouge_the_duck_walk_180_R_fast_001__A319_M.npz",
+        "bones-seed/230414/dance_basic_turn_v1_180_R_loop_002__A322.npz",
+        "bones-seed/230414/dance_vouge_go_up_4_step_R_001__A325.npz",
+        "bones-seed/230509/forward_lunge_R_002__A361.npz",
+        "bones-seed/230529/kneeling_start_R_002__A407_M.npz",
+        "bones-seed/230530/body_search_003__A412.npz",
+        "bones-seed/230713/dejection_R_001__A431.npz",
+        "bones-seed/230713/my_lord_R_002__A429_M.npz",
+        "bones-seed/230713/panic_run_away_180_R_001__A429.npz",
+        "bones-seed/230713/prayer_R_001__A429_M.npz",
+        "bones-seed/230906/walk_arc_cw_stop_R_very_fast_002__A449.npz",
+        "bones-seed/230906/walk_ff_stop_180_R_fast_001__A449.npz",
+        "bones-seed/231004/pick_up_little_value_bill_R_003__A458.npz",
+        "bones-seed/231004/pick_up_little_value_coin_R_001__A458.npz",
+        "bones-seed/231019/low_big_valve_under_ccw_001__A486_M.npz",
+        "bones-seed/231019/low_button_push_002__A487.npz",
+        "bones-seed/231024/crouch_walk_forward_and_back_turn_360_to_idle_R_002__A494.npz",
+        "bones-seed/231024/kick_back_001__A492.npz",
+        "bones-seed/231113/medium_big_heavy_two_hands_put_down_behind_low_R_001__A506.npz",
+        "bones-seed/231113/medium_heavy_two_hands_put_down_behind_low_R_001__A506_M.npz",
+        "bones-seed/231113/medium_light_two_hands_pick_up_behind_low_R_001__A505.npz",
+        "bones-seed/231113/small_heavy_two_hands_put_down_behind_low_R_002__A506.npz",
+        "bones-seed/231113/small_light_two_hands_put_down_behind_low_R_001__A507_M.npz",
+        "bones-seed/231114/medium_big_light_two_hands_pick_up_behind_low_R_001__A508.npz",
+        "bones-seed/231114/medium_big_light_two_hands_pick_up_front_low_R_002__A509.npz",
+        "bones-seed/231116/small_light_one_hand_behind_low_to_behind_low_R_001__A519.npz",
+        "bones-seed/231116/small_light_one_hand_front_low_to_behind_low_R_001__A517.npz",
+        "bones-seed/231116/small_light_one_hand_front_medium_to_front_low_R_001__A517.npz",
+        "bones-seed/231116/small_light_two_hands_behind_low_to_behind_low_R_001__A518_M.npz",
+        "bones-seed/231117/big_light_two_hands_behind_low_to_behind_medium_R_001__A522_M.npz",
+        "bones-seed/231117/big_light_two_hands_behind_low_to_right_side_low_R_001__A522.npz",
+        "bones-seed/231117/medium_heavy_one_hand_behind_low_to_front_low_R_001__A523_M.npz",
+        "bones-seed/231117/medium_heavy_one_hand_front_low_to_behind_low_R_001__A523.npz",
+        "bones-seed/231117/medium_heavy_two_hands_behind_medium_to_behind_low_R_001__A522_M.npz",
+        "bones-seed/231117/small_heavy_one_hand_behind_low_to_behind_low_R_001__A523.npz",
+        "bones-seed/231117/small_heavy_one_hand_front_low_to_right_side_low_R_001__A521.npz",
+        "bones-seed/231117/small_heavy_one_hand_right_side_high_to_right_side_low_R_001__A521_M.npz",
+        "bones-seed/231117/small_heavy_two_hands_behind_medium_to_behind_low_R_001__A521.npz",
+        "bones-seed/231117/small_heavy_two_hands_right_side_low_to_behind_low_R_002__A522.npz",
+        "bones-seed/231117/small_heavy_two_hands_right_side_low_to_right_side_high_R_001__A521_M.npz",
+        "bones-seed/231117/small_heavy_two_hands_right_side_low_to_right_side_low_R_001__A522.npz",
+        "bones-seed/240327/jump_and_sit_R_004__A533_M.npz",
+        "bones-seed/240527/neutral_dancecard_go_turn_jog_001__A536_M.npz"
+      ]
+    },
+    {
+      "completed_at": "2026-10-25T04:12:16.279613+08:00",
+      "reason": "User narrowed retained bones-seed files to kneeling prefix and four named motions; restore all other currently filtered bones-seed motions.",
+      "interpreted_typos": {
+        "keenling": "kneeling",
+        "medium_big_light_two_hands_pick_up_behind_low_R_001__A058": "medium_big_light_two_hands_pick_up_behind_low_R_001__A508"
+      },
+      "files": [
+        "bones-seed/211117/Relaxed_walk_forward_005__A057_M.npz",
+        "bones-seed/220705/Turn_Start_Walk_0000_001__A018.npz",
+        "bones-seed/220705/Turn_Start_Walk_0090_003__A018.npz",
+        "bones-seed/220727/sit_on_heels_start_003__A040.npz",
+        "bones-seed/230215/crouch_ff_loop_225_R_003__A194_M.npz",
+        "bones-seed/230215/crouch_ff_loop_270_R_003__A198_M.npz",
+        "bones-seed/230413/dance_hiphop_snake_walk_R_fast_002__A320.npz",
+        "bones-seed/230413/dance_vouge_the_duck_walk_180_R_fast_001__A319_M.npz",
+        "bones-seed/230414/dance_basic_turn_v1_180_R_loop_002__A322.npz",
+        "bones-seed/230414/dance_vouge_go_up_4_step_R_001__A325.npz",
+        "bones-seed/230509/forward_lunge_R_002__A361.npz",
+        "bones-seed/230530/body_search_003__A412.npz",
+        "bones-seed/230713/my_lord_R_002__A429_M.npz",
+        "bones-seed/230713/panic_run_away_180_R_001__A429.npz",
+        "bones-seed/230713/prayer_R_001__A429_M.npz",
+        "bones-seed/230906/walk_arc_cw_stop_R_very_fast_002__A449.npz",
+        "bones-seed/230906/walk_ff_stop_180_R_fast_001__A449.npz",
+        "bones-seed/231004/pick_up_little_value_bill_R_003__A458.npz",
+        "bones-seed/231004/pick_up_little_value_coin_R_001__A458.npz",
+        "bones-seed/231019/low_big_valve_under_ccw_001__A486_M.npz",
+        "bones-seed/231019/low_button_push_002__A487.npz",
+        "bones-seed/231024/crouch_walk_forward_and_back_turn_360_to_idle_R_002__A494.npz",
+        "bones-seed/231113/medium_big_heavy_two_hands_put_down_behind_low_R_001__A506.npz",
+        "bones-seed/231113/medium_heavy_two_hands_put_down_behind_low_R_001__A506_M.npz",
+        "bones-seed/231113/medium_light_two_hands_pick_up_behind_low_R_001__A505.npz",
+        "bones-seed/231113/small_heavy_two_hands_put_down_behind_low_R_002__A506.npz",
+        "bones-seed/231113/small_light_two_hands_put_down_behind_low_R_001__A507_M.npz",
+        "bones-seed/231114/medium_big_light_two_hands_pick_up_front_low_R_002__A509.npz",
+        "bones-seed/231116/small_light_one_hand_behind_low_to_behind_low_R_001__A519.npz",
+        "bones-seed/231116/small_light_one_hand_front_low_to_behind_low_R_001__A517.npz",
+        "bones-seed/231116/small_light_one_hand_front_medium_to_front_low_R_001__A517.npz",
+        "bones-seed/231116/small_light_two_hands_behind_low_to_behind_low_R_001__A518_M.npz",
+        "bones-seed/231117/big_light_two_hands_behind_low_to_behind_medium_R_001__A522_M.npz",
+        "bones-seed/231117/big_light_two_hands_behind_low_to_right_side_low_R_001__A522.npz",
+        "bones-seed/231117/medium_heavy_one_hand_behind_low_to_front_low_R_001__A523_M.npz",
+        "bones-seed/231117/medium_heavy_one_hand_front_low_to_behind_low_R_001__A523.npz",
+        "bones-seed/231117/medium_heavy_two_hands_behind_medium_to_behind_low_R_001__A522_M.npz",
+        "bones-seed/231117/small_heavy_one_hand_behind_low_to_behind_low_R_001__A523.npz",
+        "bones-seed/231117/small_heavy_one_hand_front_low_to_right_side_low_R_001__A521.npz",
+        "bones-seed/231117/small_heavy_one_hand_right_side_high_to_right_side_low_R_001__A521_M.npz",
+        "bones-seed/231117/small_heavy_two_hands_behind_medium_to_behind_low_R_001__A521.npz",
+        "bones-seed/231117/small_heavy_two_hands_right_side_low_to_right_side_high_R_001__A521_M.npz",
+        "bones-seed/231117/small_heavy_two_hands_right_side_low_to_right_side_low_R_001__A522.npz",
+        "bones-seed/240327/jump_and_sit_R_004__A533_M.npz",
+        "bones-seed/240527/neutral_dancecard_go_turn_jog_001__A536_M.npz"
+      ],
+      "restored_count": 45,
+      "verified_sha256_count": 45,
+      "kept_bones_seed_files": [
+        "bones-seed/221012/kneeling_start_001o__A053.npz",
+        "bones-seed/230118/kneeling_start_001__A122_M.npz",
+        "bones-seed/230529/kneeling_start_R_002__A407_M.npz",
+        "bones-seed/230713/dejection_R_001__A431.npz",
+        "bones-seed/231024/kick_back_001__A492.npz",
+        "bones-seed/231114/medium_big_light_two_hands_pick_up_behind_low_R_001__A508.npz",
+        "bones-seed/231117/small_heavy_two_hands_right_side_low_to_behind_low_R_002__A522.npz"
+      ]
+    }
+  ],
+  "current_inventory": {
+    "updated_at": "2026-10-25T04:36:49.054256+08:00",
+    "data_count": 3803,
+    "filtered_count": 25,
+    "bones-seed_data_count": 3695,
+    "bones-seed_filtered_count": 8,
+    "lafan1_data_count": 60,
+    "lafan1_filtered_count": 17,
+    "xsens_data_count": 48,
+    "xsens_filtered_count": 0
+  },
+  "inventory_note": "Original selected/remaining counts describe initial filtering; current_inventory and per-file current_location reflect subsequent user restorations.",
+  "refilter_history": [
+    {
+      "completed_at": "2026-10-25T04:13:18.667175+08:00",
+      "reason": "Explicit user request to move sit_on_heels_start_003__A040 back to tmp",
+      "files": [
+        "bones-seed/220727/sit_on_heels_start_003__A040.npz"
+      ],
+      "moved_count": 1,
+      "verified_sha256_count": 1
+    }
+  ],
+  "ground_repair_history": [
+    {
+      "applied_at": "2026-10-25T04:36:49.054256+08:00",
+      "file_count": 25,
+      "backup_root": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original",
+      "report_root": "/home/yanbo/work/code/crc/gmt/reports/motion_ground_repair/2026-10-25",
+      "files": [
+        "bones-seed/220727/sit_on_heels_start_003__A040.npz",
+        "bones-seed/221012/kneeling_start_001o__A053.npz",
+        "bones-seed/230118/kneeling_start_001__A122_M.npz",
+        "bones-seed/230529/kneeling_start_R_002__A407_M.npz",
+        "bones-seed/230713/dejection_R_001__A431.npz",
+        "bones-seed/231024/kick_back_001__A492.npz",
+        "bones-seed/231114/medium_big_light_two_hands_pick_up_behind_low_R_001__A508.npz",
+        "bones-seed/231117/small_heavy_two_hands_right_side_low_to_behind_low_R_002__A522.npz",
+        "lafan1/obstacles1_subject1.npz",
+        "lafan1/obstacles1_subject2.npz",
+        "lafan1/obstacles1_subject5.npz",
+        "lafan1/obstacles2_subject1.npz",
+        "lafan1/obstacles2_subject2.npz",
+        "lafan1/obstacles2_subject5.npz",
+        "lafan1/obstacles3_subject3.npz",
+        "lafan1/obstacles3_subject4.npz",
+        "lafan1/obstacles4_subject2.npz",
+        "lafan1/obstacles4_subject3.npz",
+        "lafan1/obstacles4_subject4.npz",
+        "lafan1/obstacles5_subject2.npz",
+        "lafan1/obstacles5_subject3.npz",
+        "lafan1/obstacles5_subject4.npz",
+        "lafan1/obstacles6_subject1.npz",
+        "lafan1/obstacles6_subject4.npz",
+        "lafan1/obstacles6_subject5.npz"
+      ]
+    }
+  ],
+  "hash_semantics": "sha256 describes current bytes; original_sha256 preserves the pre-repair hash where a file was repaired."
+}

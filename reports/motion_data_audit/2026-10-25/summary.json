@@ -1,0 +1,40 @@
+{
+  "data_root": "/home/yanbo/work/code/crc/gmt/data",
+  "criteria": {
+    "ground_tolerance_m": 0.005,
+    "airborne_clearance_m": 0.05,
+    "airborne_min_s": 0.6,
+    "ballistic_rms_m": 0.05,
+    "strong_clearance_m": 0.1,
+    "strong_airborne_min_s": 1.0,
+    "contact_tolerance_m": 0.02,
+    "balance_margin_m": 0.08,
+    "static_speed_m_s": 0.15,
+    "static_joint_speed_rad_s": 0.6,
+    "static_min_s": 0.6,
+    "gravity_m_s2": 9.81
+  },
+  "counts": {
+    "ground_penetration": 112,
+    "support_required": 25,
+    "support_strong": 20,
+    "support_review": 62,
+    "scene_name_review": 221,
+    "total_files": 3828,
+    "audited_files": 3828,
+    "errors": 0,
+    "total_frames": 2676691,
+    "both_ground_and_support": 8,
+    "penetration_over_2cm": 43,
+    "penetration_over_5cm": 25
+  },
+  "elapsed_s": 27.050521912053227,
+  "full_scan": true,
+  "audit_script_sha256": "fb86c85127c9614525f2ce1c6fb3a8ae69bc7390b78a2ba733894f30e1de1f65",
+  "generated_at": "2026-10-25 03:37:56 +0800",
+  "geometry": {
+    "source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/urdf/a3u_t3d0_collision_opt.urdf": "3a43369d1b0f65061517a672044a5985d730e0addfc8b6206b366b00a60aef24",
+    "source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/usd/a3u_29dof.usd": "9ffeab3d0f68dce677b356d3279acfdc0d53250e247dab48f221c01a304424cf"
+  },
+  "scope": "All frames; USD collision vs z=0 plane; COM free-fall and conservative static support review; no self-collision or motor feasibility test."
+}

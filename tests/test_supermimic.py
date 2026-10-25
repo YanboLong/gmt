@@ -1,4 +1,4 @@
-"""CPU-only mathematical and integration-contract tests; no simulator or training job."""
+"""Math and integration-contract tests; optional CUDA replay check, no simulator or training job."""
 
 import json
 import subprocess
@@ -265,6 +265,37 @@ class ReplayTest(unittest.TestCase):
             batch = replay.windows(1, 4, "cpu")
         torch.testing.assert_close(batch["frame"], torch.tensor([[3, 4, 5, 6]]))
 
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA replay test requires a GPU")
+    def test_cuda_replay_matches_cpu_after_reset_and_wraparound(self):
+        device = torch.device("cuda", torch.cuda.current_device())
+        buffers = (ReplayBuffer(4, 2, "cpu"), ReplayBuffer(4, 2, device))
+        for t in range(7):
+            entry = transition(self.seed["state"], self.seed["context"], t, t == 4)
+            entry["state"][:, 0] = t
+            for replay in buffers:
+                replay.append(**{key: value.to(replay.device) for key, value in entry.items()})
+        self.assertEqual(buffers[1].episode.device, device)
+        self.assertTrue(all(value.device == device for value in buffers[1].data.values()))
+        samples = []
+        for replay in buffers:
+            with patch.object(
+                replay,
+                "_starts",
+                return_value=(torch.tensor([3], device=replay.device), torch.tensor([0], device=replay.device)),
+            ):
+                windows = replay.windows(1, 4, replay.device)
+            with patch.object(
+                replay,
+                "_starts",
+                return_value=(torch.tensor([6, 5], device=replay.device), torch.tensor([0, 1], device=replay.device)),
+            ):
+                seeds = replay.seeds(2, 4, replay.device)
+            samples.append((windows, seeds))
+        for cpu_sample, gpu_sample in zip(*samples, strict=True):
+            for key, value in gpu_sample.items():
+                self.assertEqual(value.device, device)
+                torch.testing.assert_close(value.cpu(), cpu_sample[key])
+
     def test_nonfinite_replay_rejected_before_mutation(self):
         replay = ReplayBuffer(8, 2)
         entry = transition(self.seed["state"], self.seed["context"])
@@ -465,6 +496,11 @@ class IntegrationContractTest(unittest.TestCase):
         self.assertAlmostEqual(cfg.lr_factor(300000), 0.03)
         self.assertEqual(cfg.max_iterations, 320000)
         self.assertEqual(cfg.lr_decay_iterations, 250000)
+        self.assertEqual(cfg.replay_device, "gpu")
+        for replay_device in ("gpu", "cuda", "cpu"):
+            replace(cfg, replay_device=replay_device).validate()
+        with self.assertRaises(ValueError):
+            replace(cfg, replay_device="invalid").validate()
         self.assertEqual(sum(cfg.collection_steps(i) for i in range(cfg.max_iterations)), 800000)
         self.assertEqual(sum(cfg.collection_steps(i) for i in range(cfg.lr_decay_iterations)), 625000)
         with self.assertRaises(ValueError):
@@ -486,12 +522,16 @@ class IntegrationContractTest(unittest.TestCase):
             "none",
             "agent.world_batch_size=32",
             "agent.imagination_batch_size=64",
+            "agent.replay_device=gpu",
+            "agent.compile_kernels=true",
         ]
         result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=30)
         result = json.loads(result.stdout[result.stdout.index("{\n") :])
         self.assertFalse(result["simulation_launched"])
         self.assertEqual(result["agent"]["world_batch_size"], 32)
         self.assertEqual(result["agent"]["imagination_batch_size"], 64)
+        self.assertEqual(result["agent"]["replay_device"], "gpu")
+        self.assertTrue(result["agent"]["compile_kernels"])
 
     def test_check_cli_uses_task_motion_default_in_both_common_entrypoints(self):
         root = Path(__file__).resolve().parents[1]
@@ -566,14 +606,18 @@ class IntegrationContractTest(unittest.TestCase):
             tempfile.TemporaryDirectory() as directory,
             patch("whole_body_tracking.utils.rknn_export.export_checkpoint_rknn") as rknn_export,
         ):
-            runner = SuperMimicRunner(env, cfg, Path(directory) / "run1")
+            runner = SuperMimicRunner(env, replace(cfg, replay_device="cpu"), Path(directory) / "run1")
             runner.iteration, runner.sim_steps = 7, 123
             sampler.update(torch.tensor([0]), torch.tensor([0.2]))
             rng_before = torch.get_rng_state().clone()
             runner.save(Path(directory) / "model.pt")
             torch.testing.assert_close(torch.get_rng_state(), rng_before)
-            onnx_path = Path(directory) / "exported/model.onnx"
-            rknn_export.assert_called_once_with({"policy.rknn": onnx_path}, Path(directory) / "model.pt")
+            onnx_path = Path(directory) / "exported/policy.onnx"
+            models = {
+                name + ".rknn": onnx_path.parent / (name + ".onnx")
+                for name in ("policy", "supermimic_encoder", "supermimic_decoder")
+            }
+            rknn_export.assert_called_once_with(models, Path(directory) / "model.pt")
             self.assertTrue(onnx_path.is_file())
             manifest = json.loads(onnx_path.with_suffix(".manifest.json").read_text())
             self.assertEqual(manifest["iteration"], 7)
@@ -588,9 +632,7 @@ class IntegrationContractTest(unittest.TestCase):
             self.assertIsNone(restored.obs)
             runner.save(Path(directory) / "model_final.pt")
             self.assertTrue((Path(directory) / "exported/policy.onnx").is_file())
-            rknn_export.assert_called_with(
-                {"policy.rknn": Path(directory) / "exported/policy.onnx"}, Path(directory) / "model_final.pt"
-            )
+            rknn_export.assert_called_with(models, Path(directory) / "model_final.pt")
 
     def test_contract_rejects_joint_reordering(self):
         with self.assertRaisesRegex(ValueError, "joint_names"):

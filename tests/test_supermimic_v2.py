@@ -189,6 +189,7 @@ class CompactModelTest(unittest.TestCase):
         with (
             patch.object(algorithm, "sample_valid_starts", return_value=seed),
             patch.object(self.math, "critic_features", side_effect=checked_features),
+            patch.object(algorithm, "_critic_features", side_effect=checked_features),
             patch.object(algorithm, "_step", side_effect=checked_step),
         ):
             result = algorithm.improve_policy(None, self.bank)
@@ -197,7 +198,6 @@ class CompactModelTest(unittest.TestCase):
         self.assertTrue(np.isfinite(list(result.values())).all())
 
     def test_chunked_critic_features_preserve_clamped_reference_goals(self):
-        algorithm = SuperMimic(self.math, self.cfg)
         seed = self.seed
         refs, _ = self.bank.frames(seed["motion"], torch.tensor([58, 59]), 14)
         states = seed["state"].expand(4, -1, -1).clone().requires_grad_()
@@ -211,10 +211,16 @@ class CompactModelTest(unittest.TestCase):
                     for t in range(4)
                 ]
             )
-        # Force multiple chunks even in a small CPU fixture.
-        actual = algorithm.critic_batch((states, refs, context), max_states=3)
-        torch.testing.assert_close(actual, expected)
-        self.assertFalse(actual.requires_grad)
+        # Cover eager/compiled paths, full chunks and a smaller remainder.
+        for compile_kernels in (False, True):
+            algorithm = SuperMimic(
+                self.math, replace(self.cfg, compile_kernels=compile_kernels, compile_backend="aot_eager")
+            )
+            for max_states in (3, 6):
+                with self.subTest(compile_kernels=compile_kernels, max_states=max_states):
+                    actual = algorithm.critic_batch((states, refs, context), max_states=max_states)
+                    torch.testing.assert_close(actual, expected)
+                    self.assertFalse(actual.requires_grad)
 
     def test_norm_matches_population_and_restores(self):
         values = torch.randn(19, 7)
@@ -628,10 +634,11 @@ class TrainingMetricsTest(unittest.TestCase):
                 {},
                 {"error_body_pos": torch.tensor([step + 1.0, (step + 1.0) * 10])},
                 {"fallen": terminated, "time_out": truncated},
+                remaining_steps=torch.tensor([[4, 3], [3, 2], [4, 1]][step]),
             )
         m = stats.metrics()
         self.assertAlmostEqual(m["motion/ep_error_body_pos"], (1.5 + 20) / 2)
-        self.assertAlmostEqual(m["episode_normalized_return"], 0.75)
+        self.assertAlmostEqual(m["episode_normalized_return"], 0.5)
         self.assertEqual(m["termination/fallen"], 0.5)
         self.assertEqual(m["termination/time_out"], 1.0)  # flags are not mutually exclusive
         self.assertNotIn("termination/foot_body_pos", m)
@@ -655,13 +662,20 @@ class TrainingMetricsTest(unittest.TestCase):
     def test_episode_return_includes_terminal_step_and_spans_collection_calls(self):
         stats = EpisodeStatistics(2, "cpu", window=2)
         false = torch.zeros(2, dtype=torch.bool)
-        stats.update(torch.tensor([1.0, 10.0]), false, false, {"motion_body_pos": torch.tensor([1.0, 10.0])})
+        stats.update(
+            torch.tensor([1.0, 10.0]),
+            false,
+            false,
+            {"motion_body_pos": torch.tensor([1.0, 10.0])},
+            remaining_steps=torch.tensor([8, 3]),
+        )
         self.assertEqual(stats.metrics(), {})  # unfinished trajectories are never logged as zero
         stats.update(
             torch.tensor([2.0, 20.0]),
             torch.tensor([True, False]),
             false,
             {"motion_body_pos": torch.tensor([2.0, 20.0])},
+            remaining_steps=torch.tensor([7, 2]),
         )
         self.assertEqual(stats.metrics()["mean_reward"], 3.0)
         self.assertEqual(stats.metrics()["mean_episode_length"], 2.0)
@@ -670,6 +684,7 @@ class TrainingMetricsTest(unittest.TestCase):
             false,
             torch.tensor([False, True]),
             {"motion_body_pos": torch.tensor([4.0, 30.0])},
+            remaining_steps=torch.tensor([8, 1]),
         )
         metrics = stats.metrics()
         self.assertEqual(metrics["mean_reward"], 31.5)  # (3 + 60) / 2

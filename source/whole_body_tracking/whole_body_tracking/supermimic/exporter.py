@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import tempfile
 from pathlib import Path
 
@@ -27,6 +28,33 @@ class FlatPolicy(torch.nn.Module):
     def forward(self, features):
         history = features[:, : self.history_dim].reshape(-1, self.history_length, self.observation_dim)
         return self.actor(history, features[:, self.history_dim :])
+
+
+class MotionEncoder(torch.nn.Module):
+    """Reference goal -> bounded latent, including the learned goal normalization."""
+
+    def __init__(self, actor):
+        super().__init__()
+        self.encoder, self.norm = actor.encoder, actor.goal_norm
+
+    def forward(self, cmd_flat):
+        return torch.tanh(self.encoder(self.norm(cmd_flat)))
+
+
+class ActionDecoder(torch.nn.Module):
+    """Oldest-first raw history + encoder latent -> raw policy action."""
+
+    def __init__(self, actor, history_length):
+        super().__init__()
+        self.decoder = actor.decoder
+        # Normalize the flat history directly, avoiding an unnecessary reshape
+        # around division in RKNN Toolkit2's graph optimizer.
+        self.register_buffer("mean", actor.obs_norm.mean.repeat(history_length))
+        self.register_buffer("std", actor.obs_norm.std().repeat(history_length))
+
+    def forward(self, proprio_flat, motion_token):
+        history = (proprio_flat - self.mean) / self.std
+        return self.decoder(torch.cat((motion_token, history), -1))
 
 
 def load_actor(checkpoint):
@@ -64,28 +92,21 @@ def sha256(path):
 
 
 @torch.no_grad()
-def export_actor_onnx(actor, path, *, history_length=10):
-    """Validate CPU FP32 inference before atomically publishing a single ONNX file."""
+def _export_graph(model, path, probes, input_names, output_name):
+    """Validate every graph against PyTorch before replacing its destination."""
     import onnx
     import onnxruntime as ort
 
-    if next(actor.parameters()).device.type != "cpu" or actor.amp != "none":
-        raise ValueError("ONNX export requires a separate CPU FP32 actor")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    model = FlatPolicy(actor, history_length).eval()
-    mean = torch.cat((actor.obs_norm.mean.repeat(history_length), actor.goal_norm.mean))[None]
-    std = torch.cat((actor.obs_norm.std().repeat(history_length), actor.goal_norm.std()))[None]
-    generator = torch.Generator().manual_seed(42)
-    probes = [torch.zeros_like(mean), mean, mean + 0.3 * std * torch.randn(mean.shape, generator=generator)]
     with tempfile.TemporaryDirectory(prefix=path.stem + ".", dir=path.parent) as directory:
         temporary = Path(directory) / "policy.onnx"
         torch.onnx.export(
             model,
-            (mean,),
+            probes[1],
             str(temporary),
-            input_names=["observations"],
-            output_names=["actions"],
+            input_names=input_names,
+            output_names=[output_name],
             opset_version=17,
             dynamo=False,
             external_data=False,
@@ -95,9 +116,9 @@ def export_actor_onnx(actor, path, *, history_length=10):
         options.intra_op_num_threads = options.inter_op_num_threads = 1
         session = ort.InferenceSession(str(temporary), sess_options=options, providers=["CPUExecutionProvider"])
         error = 0.0
-        for features in probes:
-            expected = model(features).numpy()
-            actual = session.run(None, {"observations": features.numpy()})[0]
+        for inputs in probes:
+            expected = model(*inputs).numpy()
+            actual = session.run(None, dict(zip(input_names, (v.numpy() for v in inputs), strict=True)))[0]
             if not np.isfinite(actual).all() or not np.isfinite(expected).all():
                 raise ValueError("Nonfinite output during ONNX validation")
             np.testing.assert_allclose(actual, expected, rtol=2e-4, atol=2e-5)
@@ -106,19 +127,102 @@ def export_actor_onnx(actor, path, *, history_length=10):
     return error
 
 
+def _policy_probes(actor, history_length):
+    if next(actor.parameters()).device.type != "cpu" or actor.amp != "none":
+        raise ValueError("ONNX export requires a separate CPU FP32 actor")
+    mean = torch.cat((actor.obs_norm.mean.repeat(history_length), actor.goal_norm.mean))[None]
+    std = torch.cat((actor.obs_norm.std().repeat(history_length), actor.goal_norm.std()))[None]
+    generator = torch.Generator().manual_seed(42)
+    return [torch.zeros_like(mean), mean, mean + 0.3 * std * torch.randn(mean.shape, generator=generator)]
+
+
+def export_actor_onnx(actor, path, *, history_length=10):
+    return _export_graph(
+        FlatPolicy(actor, history_length).eval(),
+        path,
+        [(v,) for v in _policy_probes(actor, history_length)],
+        ["observations"],
+        "actions",
+    )
+
+
+@torch.no_grad()
+def _export_bundle(actor, directory, filenames, history_length):
+    """Stage full/split graphs and verify their end-to-end equivalence."""
+    import onnxruntime as ort
+
+    full = FlatPolicy(actor, history_length).eval()
+    encoder, decoder = MotionEncoder(actor).eval(), ActionDecoder(actor, history_length).eval()
+    features = _policy_probes(actor, history_length)
+    goals = [(v[:, full.history_dim :],) for v in features]
+    decoder_inputs = [(v[:, : full.history_dim], encoder(*goal)) for v, goal in zip(features, goals, strict=True)]
+    specifications = {
+        "full": (full, [(v,) for v in features], ["observations"], "actions"),
+        "encoder": (encoder, goals, ["cmd_flat"], "motion_token"),
+        "decoder": (decoder, decoder_inputs, ["proprio_flat", "motion_token"], "actions"),
+    }
+    reports = {}
+    for role, (model, probes, inputs, output) in specifications.items():
+        path = directory / filenames[role]
+        error = _export_graph(model, path, probes, inputs, output)
+        reports[role] = dict(
+            file=path.name,
+            sha256=sha256(path),
+            max_abs_error=error,
+            inputs={name: list(value.shape) for name, value in zip(inputs, probes[0], strict=True)},
+            output=output,
+            output_shape=list(model(*probes[0]).shape),
+        )
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = options.inter_op_num_threads = 1
+    sessions = {
+        role: ort.InferenceSession(str(directory / name), sess_options=options, providers=["CPUExecutionProvider"])
+        for role, name in filenames.items()
+    }
+    chain_error = 0.0
+    for value in features:
+        token = sessions["encoder"].run(None, {"cmd_flat": value[:, full.history_dim :].numpy()})[0]
+        actions = sessions["decoder"].run(
+            None,
+            {
+                "proprio_flat": value[:, : full.history_dim].numpy(),
+                "motion_token": token,
+            },
+        )[0]
+        expected = sessions["full"].run(None, {"observations": value.numpy()})[0]
+        np.testing.assert_allclose(actions, expected, rtol=2e-4, atol=2e-5)
+        chain_error = max(chain_error, float(np.max(np.abs(actions - expected))))
+    return reports, chain_error
+
+
+def _remove_legacy_exports(directory, keep):
+    """Remove only numbered exports identified by our own provenance sidecar."""
+    for path in directory.glob("model*.onnx"):
+        if path.name in keep or not re.fullmatch(r"model(?:_\d+|_final)?\.onnx", path.name):
+            continue
+        sidecar = path.with_suffix(".manifest.json")
+        try:
+            metadata = json.loads(sidecar.read_text())
+        except (OSError, ValueError):
+            continue
+        if metadata.get("contract", {}).get("task") == "Tracking-Flat-A3U-SuperMimic-v0":
+            path.unlink()
+            sidecar.unlink()
+
+
 def export_checkpoint(checkpoint, output=None):
-    """Export one committed checkpoint; never load the simulator or any CUDA tensors."""
+    """Publish the latest full/encoder/decoder set from one committed checkpoint."""
     checkpoint = Path(checkpoint).resolve()
-    output = Path(output) if output is not None else checkpoint.parent / "exported" / (checkpoint.stem + ".onnx")
+    output = Path(output) if output is not None else checkpoint.parent / "exported/policy.onnx"
+    output.parent.mkdir(parents=True, exist_ok=True)
     payload, actor, math = load_actor(checkpoint)
     cfg = payload["config"]
-    error = export_actor_onnx(actor, output, history_length=cfg["history_length"])
+    prefix = "supermimic" if output.stem == "policy" else output.stem
+    filenames = dict(full=output.name, encoder=f"{prefix}_encoder.onnx", decoder=f"{prefix}_decoder.onnx")
     manifest = dict(
         checkpoint=str(checkpoint),
         checkpoint_sha256=sha256(checkpoint),
         iteration=payload["iteration"],
-        onnx_sha256=sha256(output),
-        onnx_max_abs_error=error,
         validation_cases=3,
         input_name="observations",
         input_shape=[
@@ -135,7 +239,19 @@ def export_checkpoint(checkpoint, output=None):
     )
     sidecar = output.with_suffix(".manifest.json")
     with tempfile.TemporaryDirectory(prefix=sidecar.stem + ".", dir=output.parent) as directory:
-        temporary = Path(directory) / sidecar.name
+        staging = Path(directory)
+        models, chain_error = _export_bundle(actor, staging, filenames, cfg["history_length"])
+        manifest.update(
+            models=models,
+            split_max_abs_error=chain_error,
+            onnx_sha256=models["full"]["sha256"],
+            onnx_max_abs_error=models["full"]["max_abs_error"],
+        )
+        temporary = staging / sidecar.name
         temporary.write_text(json.dumps(manifest, indent=2) + "\n")
+        # Validation failure leaves the entire previous set and its manifest intact.
+        for filename in filenames.values():
+            (staging / filename).replace(output.parent / filename)
         temporary.replace(sidecar)
+    _remove_legacy_exports(output.parent, set(filenames.values()))
     return manifest

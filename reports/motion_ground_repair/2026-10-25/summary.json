@@ -1,0 +1,56 @@
+{
+  "status": "applied_and_hash_verified",
+  "created_at": "2026-10-25T04:36:49.054256+08:00",
+  "input_root": "/home/yanbo/work/code/crc/gmt/tmp/data_filter",
+  "backup_root": "/home/yanbo/work/code/crc/gmt/tmp/data_filter_backups/2026-10-25_original",
+  "modified_files": 25,
+  "audited_files": 25,
+  "original_frame_checks": 191269,
+  "interpolated_frame_checks": 573732,
+  "before_worst_penetration_m": 0.20313666056273447,
+  "after_min_clearance_m": 0.001999942675846647,
+  "after_interpolated_min_clearance_m": 0.001999944903056605,
+  "before_audit_counts": {
+    "ground_penetration": 17,
+    "support_required": 16,
+    "support_strong": 16,
+    "support_review": 5,
+    "scene_name_review": 18,
+    "total_files": 25,
+    "audited_files": 25,
+    "errors": 0,
+    "total_frames": 191269,
+    "both_ground_and_support": 8,
+    "penetration_over_2cm": 8,
+    "penetration_over_5cm": 7
+  },
+  "after_audit_counts": {
+    "ground_penetration": 0,
+    "support_required": 16,
+    "support_strong": 16,
+    "support_review": 7,
+    "scene_name_review": 18,
+    "total_files": 25,
+    "audited_files": 25,
+    "errors": 0,
+    "total_frames": 191269,
+    "both_ground_and_support": 0,
+    "penetration_over_2cm": 0,
+    "penetration_over_5cm": 0
+  },
+  "tests_passed": 19,
+  "geometry": {
+    "source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/urdf/a3u_t3d0_collision_opt.urdf": "3a43369d1b0f65061517a672044a5985d730e0addfc8b6206b366b00a60aef24",
+    "source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/usd/a3u_29dof.usd": "9ffeab3d0f68dce677b356d3279acfdc0d53250e247dab48f221c01a304424cf"
+  },
+  "delivered_tool_sha256": "b3ef916b023b85eca614ffee5049a06111c349a62c918332be043674204c165e",
+  "dependencies": {
+    "numpy": "2.3.1",
+    "scipy": "1.17.0",
+    "osqp": "1.0.5"
+  },
+  "scope": "Ground geometry repair only; no dynamic rollout, scene reconstruction or self-collision validation.",
+  "applied_at": "2026-10-25T04:36:49.054256+08:00",
+  "current_data_files": 3803,
+  "current_filtered_files": 25
+}

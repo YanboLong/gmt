@@ -1,0 +1,202 @@
+[
+  {
+    "file": "bones-seed/220727/sit_on_heels_start_003__A040.npz",
+    "frames": 233,
+    "fk_max_error_m": 5.939762015572114e-08,
+    "linear_velocity_max_error_m_s": 3.043562173843384e-06,
+    "angular_velocity_max_error_rad_s": 3.919802488663859e-06,
+    "serialized_min_clearance_m": 0.0020034425733636008
+  },
+  {
+    "file": "bones-seed/221012/kneeling_start_001o__A053.npz",
+    "frames": 209,
+    "fk_max_error_m": 5.954656656648183e-08,
+    "linear_velocity_max_error_m_s": 3.409571945667267e-06,
+    "angular_velocity_max_error_rad_s": 5.318498102063751e-06,
+    "serialized_min_clearance_m": 0.0020007736024791334
+  },
+  {
+    "file": "bones-seed/230118/kneeling_start_001__A122_M.npz",
+    "frames": 203,
+    "fk_max_error_m": 5.9513801442534486e-08,
+    "linear_velocity_max_error_m_s": 2.9727816581726074e-06,
+    "angular_velocity_max_error_rad_s": 5.527710583444912e-06,
+    "serialized_min_clearance_m": 0.0020000261443857137
+  },
+  {
+    "file": "bones-seed/230529/kneeling_start_R_002__A407_M.npz",
+    "frames": 204,
+    "fk_max_error_m": 5.956356896597015e-08,
+    "linear_velocity_max_error_m_s": 4.6836212277412415e-06,
+    "angular_velocity_max_error_rad_s": 4.265127581476458e-06,
+    "serialized_min_clearance_m": 0.002000355551292188
+  },
+  {
+    "file": "bones-seed/230713/dejection_R_001__A431.npz",
+    "frames": 735,
+    "fk_max_error_m": 5.956479975921525e-08,
+    "linear_velocity_max_error_m_s": 3.4635886549949646e-06,
+    "angular_velocity_max_error_rad_s": 4.237676211949967e-06,
+    "serialized_min_clearance_m": 0.002000076277122731
+  },
+  {
+    "file": "bones-seed/231024/kick_back_001__A492.npz",
+    "frames": 498,
+    "fk_max_error_m": 5.9563237453374995e-08,
+    "linear_velocity_max_error_m_s": 4.373490810394287e-06,
+    "angular_velocity_max_error_rad_s": 5.836019516772262e-06,
+    "serialized_min_clearance_m": 0.0019999810988997058
+  },
+  {
+    "file": "bones-seed/231114/medium_big_light_two_hands_pick_up_behind_low_R_001__A508.npz",
+    "frames": 385,
+    "fk_max_error_m": 5.9594890133851663e-08,
+    "linear_velocity_max_error_m_s": 3.073248080909252e-06,
+    "angular_velocity_max_error_rad_s": 5.009572296526296e-06,
+    "serialized_min_clearance_m": 0.002009665722916276
+  },
+  {
+    "file": "bones-seed/231117/small_heavy_two_hands_right_side_low_to_behind_low_R_002__A522.npz",
+    "frames": 449,
+    "fk_max_error_m": 5.9602644819634065e-08,
+    "linear_velocity_max_error_m_s": 5.3765252232551575e-06,
+    "angular_velocity_max_error_rad_s": 3.70136905269991e-06,
+    "serialized_min_clearance_m": 0.0020061470999154785
+  },
+  {
+    "file": "lafan1/obstacles1_subject1.npz",
+    "frames": 8984,
+    "fk_max_error_m": 2.5373685641483235e-07,
+    "linear_velocity_max_error_m_s": 1.1912547051906586e-05,
+    "angular_velocity_max_error_rad_s": 3.879052070665523e-06,
+    "serialized_min_clearance_m": 0.001999942675846647
+  },
+  {
+    "file": "lafan1/obstacles1_subject2.npz",
+    "frames": 8984,
+    "fk_max_error_m": 4.764793288813962e-07,
+    "linear_velocity_max_error_m_s": 2.3573637008666992e-05,
+    "angular_velocity_max_error_rad_s": 3.7601294688993647e-06,
+    "serialized_min_clearance_m": 0.0019999437255337205
+  },
+  {
+    "file": "lafan1/obstacles1_subject5.npz",
+    "frames": 8984,
+    "fk_max_error_m": 4.7681941062194255e-07,
+    "linear_velocity_max_error_m_s": 2.3721251636743546e-05,
+    "angular_velocity_max_error_rad_s": 3.845808067559631e-06,
+    "serialized_min_clearance_m": 0.001999974616243849
+  },
+  {
+    "file": "lafan1/obstacles2_subject1.npz",
+    "frames": 12204,
+    "fk_max_error_m": 4.765200483092258e-07,
+    "linear_velocity_max_error_m_s": 2.301763743162155e-05,
+    "angular_velocity_max_error_rad_s": 3.975444505393243e-06,
+    "serialized_min_clearance_m": 0.001999948174248381
+  },
+  {
+    "file": "lafan1/obstacles2_subject2.npz",
+    "frames": 12204,
+    "fk_max_error_m": 4.7681164616619753e-07,
+    "linear_velocity_max_error_m_s": 2.3573637008666992e-05,
+    "angular_velocity_max_error_rad_s": 4.234191852983682e-06,
+    "serialized_min_clearance_m": 0.0019999588509377053
+  },
+  {
+    "file": "lafan1/obstacles2_subject5.npz",
+    "frames": 12204,
+    "fk_max_error_m": 4.768172257030301e-07,
+    "linear_velocity_max_error_m_s": 2.378225326538086e-05,
+    "angular_velocity_max_error_rad_s": 4.265319118044314e-06,
+    "serialized_min_clearance_m": 0.001999944532078607
+  },
+  {
+    "file": "lafan1/obstacles3_subject3.npz",
+    "frames": 6554,
+    "fk_max_error_m": 4.822490282663239e-07,
+    "linear_velocity_max_error_m_s": 3.026425838470459e-05,
+    "angular_velocity_max_error_rad_s": 4.542804218785057e-06,
+    "serialized_min_clearance_m": 0.0019999813191409616
+  },
+  {
+    "file": "lafan1/obstacles3_subject4.npz",
+    "frames": 6554,
+    "fk_max_error_m": 4.808376257159352e-07,
+    "linear_velocity_max_error_m_s": 2.3603439331054688e-05,
+    "angular_velocity_max_error_rad_s": 4.146531190813568e-06,
+    "serialized_min_clearance_m": 0.0019999646885422856
+  },
+  {
+    "file": "lafan1/obstacles4_subject2.npz",
+    "frames": 12334,
+    "fk_max_error_m": 2.5599132413844927e-07,
+    "linear_velocity_max_error_m_s": 1.615285873413086e-05,
+    "angular_velocity_max_error_rad_s": 5.029285815805196e-06,
+    "serialized_min_clearance_m": 0.001999951284217788
+  },
+  {
+    "file": "lafan1/obstacles4_subject3.npz",
+    "frames": 12334,
+    "fk_max_error_m": 4.7683655601815644e-07,
+    "linear_velocity_max_error_m_s": 2.354755997657776e-05,
+    "angular_velocity_max_error_rad_s": 4.1178057123836265e-06,
+    "serialized_min_clearance_m": 0.0019999459727615826
+  },
+  {
+    "file": "lafan1/obstacles4_subject4.npz",
+    "frames": 12334,
+    "fk_max_error_m": 4.885213957805945e-07,
+    "linear_velocity_max_error_m_s": 2.358853816986084e-05,
+    "angular_velocity_max_error_rad_s": 4.455436045193439e-06,
+    "serialized_min_clearance_m": 0.0019999494538758544
+  },
+  {
+    "file": "lafan1/obstacles5_subject2.npz",
+    "frames": 12309,
+    "fk_max_error_m": 4.807527336225803e-07,
+    "linear_velocity_max_error_m_s": 2.3677945137023926e-05,
+    "angular_velocity_max_error_rad_s": 5.633597698240407e-06,
+    "serialized_min_clearance_m": 0.0019999734913554723
+  },
+  {
+    "file": "lafan1/obstacles5_subject3.npz",
+    "frames": 12309,
+    "fk_max_error_m": 4.904156973850604e-07,
+    "linear_velocity_max_error_m_s": 2.3737549781799316e-05,
+    "angular_velocity_max_error_rad_s": 3.912120772178729e-06,
+    "serialized_min_clearance_m": 0.0019999437430925776
+  },
+  {
+    "file": "lafan1/obstacles5_subject4.npz",
+    "frames": 12309,
+    "fk_max_error_m": 4.7682646986402233e-07,
+    "linear_velocity_max_error_m_s": 2.378225326538086e-05,
+    "angular_velocity_max_error_rad_s": 4.470229725356267e-06,
+    "serialized_min_clearance_m": 0.001999948395568399
+  },
+  {
+    "file": "lafan1/obstacles6_subject1.npz",
+    "frames": 12584,
+    "fk_max_error_m": 2.38790652140608e-07,
+    "linear_velocity_max_error_m_s": 1.1906027793884277e-05,
+    "angular_velocity_max_error_rad_s": 5.8689709421682105e-06,
+    "serialized_min_clearance_m": 0.001999949797606343
+  },
+  {
+    "file": "lafan1/obstacles6_subject4.npz",
+    "frames": 12584,
+    "fk_max_error_m": 4.7680597070609565e-07,
+    "linear_velocity_max_error_m_s": 2.3633241653442383e-05,
+    "angular_velocity_max_error_rad_s": 4.3865684040689246e-06,
+    "serialized_min_clearance_m": 0.001999961140304124
+  },
+  {
+    "file": "lafan1/obstacles6_subject5.npz",
+    "frames": 12584,
+    "fk_max_error_m": 4.840764518121432e-07,
+    "linear_velocity_max_error_m_s": 2.35140323638916e-05,
+    "angular_velocity_max_error_rad_s": 3.93167027458452e-06,
+    "serialized_min_clearance_m": 0.0019999759389159183
+  }
+]

@@ -29,10 +29,12 @@ class SuperMimic:
         self.actor_optimizer = torch.optim.Adam(self.actor.parameters(), lr=cfg.learning_rate, betas=(0.9, 0.95))
         self.critic_optimizer = torch.optim.Adam(self.critic.parameters(), lr=cfg.learning_rate)
         self._world_loss, self._imag_step, self._reward_terms = self.world_loss, self.imag_step, math.reward_terms
+        self._critic_features = math.critic_features
         if cfg.compile_kernels:
             self._world_loss = torch.compile(self.world_loss, backend=cfg.compile_backend)
             self._imag_step = torch.compile(self.imag_step, backend=cfg.compile_backend)
             self._reward_terms = torch.compile(math.reward_terms, backend=cfg.compile_backend)
+            self._critic_features = torch.compile(math.critic_features, backend=cfg.compile_backend)
 
     def set_iteration(self, iteration):
         lr = self.cfg.learning_rate * self.cfg.lr_factor(iteration)
@@ -61,7 +63,7 @@ class SuperMimic:
             if t + 1 < self.cfg.world_window:
                 state = torch.where(batch["valid"][:, t + 1, None], state, batch["state"][:, t + 1])
         # vibed backpropagates the SUM over rollout time, averaged over windows.
-        # Only the reported loss is divided by world_window.
+        # Logging exposes this time sum (Eq. 1), with a separate per-step diagnostic.
         loss = total / batch["state"].shape[0]
         last = batch["valid"][:, -1]
         error_last = (errors[-1] * last).sum() / last.sum().clamp_min(1)
@@ -75,15 +77,44 @@ class SuperMimic:
             self.world_optimizer.zero_grad(set_to_none=True)
             loss.backward()
             grad_norm = self._step(self.world, self.world_optimizer)
-            losses.append(
-                torch.stack(
-                    (loss.detach() / self.cfg.world_window, error_first.detach(), error_last.detach(), grad_norm)
-                )
-            )
+            losses.append(torch.stack((loss.detach(), error_first.detach(), error_last.detach(), grad_norm)))
         loss, first, last, grad_norm = torch.stack(losses).mean(0).tolist()
         return dict(
-            world_loss=loss, state_loss=loss, world_error_first=first, world_error_last=last, world_grad_norm=grad_norm
+            world_loss=loss,
+            world_loss_per_step=loss / self.cfg.world_window,
+            state_loss=loss,
+            world_error_first=first,
+            world_error_last=last,
+            world_grad_norm=grad_norm,
         )
+
+    @torch.no_grad()
+    def prediction_metrics(self, batch):
+        """Paper Fig. 3 protocol: state-only autoregressive error on online rollouts.
+
+        Fixed GMT nominal scales replace the changing training output std. The paper
+        does not publish its nominal numbers, so record ours rather than claiming
+        numerical equivalence to its curve. Evaluate before fitting this batch.
+        """
+        state = batch["state"][:, 0]
+        sizes = (3, 3, 3, 3, self.math.layout.joints, self.math.layout.joints)
+        scale = torch.cat([state.new_full((n,), v) for n, v in zip(sizes, self.cfg.world_error_scales, strict=True)])
+        values = {}
+        for step in range(self.cfg.world_window):
+            state = self.world(state, batch["action"][:, step], batch["context"][:, step])
+            valid = batch["valid"][:, step]
+            if step in (0, self.cfg.world_window - 1):
+                count = int(valid.sum())
+                error = (self.math.delta(batch["next_state"][:, step], state) / scale).square().mean(-1)
+                if count:
+                    value = error[valid].mean().item()
+                    if step == 0:
+                        values["world_prediction_nse_first"] = value
+                    if step == self.cfg.world_window - 1:
+                        values["world_prediction_nse_last"] = value
+                if step == self.cfg.world_window - 1:
+                    values["world_prediction_windows"] = count
+        return values
 
     def imag_step(self, state, history, context, goal, next_reference):
         action = self.actor(history, goal)
@@ -144,6 +175,7 @@ class SuperMimic:
 
         Normalization still observes all H+1 states together, exactly as in
         vibed.policy_update. Chunking here changes only temporary FK storage.
+        Compile each chunk's features while retaining the bounded workspace.
         """
         states, refs, context = inputs
         # Strided reference windows; no repeated H*K copy of the motion states.
@@ -154,7 +186,7 @@ class SuperMimic:
             end = min(start + chunk_steps, len(states))
             window = windows[start:end]
             goal = self.math.goal(window[..., 0, :], window[..., 1:, :])
-            value = self.math.critic_features(
+            value = self._critic_features(
                 states[start:end], window[..., 0, :], goal, context.expand(end - start, -1, -1)
             )
             if features is None:
@@ -210,7 +242,7 @@ class SuperMimic:
         # instead of copying the large H*B*914 tensor in that common case.
         if not active.all():
             features = features[active]
-        losses, critic_grad_norms = [], []
+        losses, critic_grad_norms, loss_counts = [], [], []
         for _ in range(self.cfg.critic_epochs):
             permutation = torch.randperm(len(targets), device=seed["state"].device)
             for ids in permutation.tensor_split(min(self.cfg.critic_minibatches, len(targets))):
@@ -219,9 +251,14 @@ class SuperMimic:
                 value_loss.backward()
                 critic_grad_norms.append(self._step(self.critic, self.critic_optimizer))
                 losses.append(value_loss.detach())
+                loss_counts.append(len(ids))
+        value_error_sum = (torch.stack(losses) * loss.new_tensor(loss_counts)).sum()
         return dict(
             actor_loss=loss.item(),
-            critic_loss=torch.stack(losses).mean().item(),
+            # Eq. 3 sums over time, then averages over rollout starts. Keep the
+            # optimizer's existing per-transition reduction; only reporting changes.
+            critic_loss=(value_error_sum / (self.cfg.critic_epochs * data["valid"].shape[1])).item(),
+            critic_loss_per_step=(value_error_sum / sum(loss_counts)).item(),
             imagination_survival=data["survival"][-1].mean().item(),
             imagination_objective=data["objective"].item(),
             imagination_reward_mean=data["reward_mean"].item(),

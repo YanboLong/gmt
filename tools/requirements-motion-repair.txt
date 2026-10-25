@@ -1,0 +1,5 @@
+# CPU-only offline data audit and ground repair; no additional robot repository.
+numpy>=1.26
+scipy>=1.11
+osqp>=1.0,<2
+usd-core>=24.5
