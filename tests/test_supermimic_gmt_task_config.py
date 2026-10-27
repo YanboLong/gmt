@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import gymnasium as gym
 import whole_body_tracking.tasks  # noqa: F401
 from isaaclab.managers.manager_base import ManagerBase
+from isaaclab.utils.string import string_to_callable
 from whole_body_tracking.tasks.supermimic import gmt_mdp, mdp
 from whole_body_tracking.tasks.supermimic.env_cfg import A3USuperMimicEnvCfg
 from whole_body_tracking.tasks.supermimic.gmt_env import validate_gmt_physics
@@ -49,8 +50,8 @@ class GmtTaskConfigTests(unittest.TestCase):
     def test_play_disables_randomization_without_mutating_other_task_instances(self):
         flat, depth = A3UGmtSuperMimicEnvCfg(), A3UGmtSuperMimicTerrainEnvCfg()
         old_flat, old_depth = A3USuperMimicEnvCfg(), A3USuperMimicTerrainEnvCfg()
-        self.assertIs(depth.scene.terrain.class_type, GmtSuperMimicTerrainImporter)
-        self.assertIsNot(old_depth.scene.terrain.class_type, GmtSuperMimicTerrainImporter)
+        self.assertIs(string_to_callable(str(depth.scene.terrain.class_type)), GmtSuperMimicTerrainImporter)
+        self.assertIsNot(string_to_callable(str(old_depth.scene.terrain.class_type)), GmtSuperMimicTerrainImporter)
         flat.play_mode()
         self.assertFalse(flat.push_enabled or flat.dynamics_randomization)
         self.assertIsNone(flat.events.recorded_dynamics)

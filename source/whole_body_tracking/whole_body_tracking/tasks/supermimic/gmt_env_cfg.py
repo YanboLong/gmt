@@ -10,13 +10,13 @@ from whole_body_tracking.tasks.tracking.presets import TrackingPhysicsCfg
 
 from . import gmt_mdp
 from .env_cfg import A3USuperMimicEnvCfg
-from .gmt_terrain import GmtSuperMimicTerrainImporter
 from .terrain_env_cfg import A3USuperMimicTerrainEnvCfg
 
 
 def _newton_physics():
     physics = deepcopy(TrackingPhysicsCfg().newton_mjwarp)
     physics.solver_cfg.class_type = "whole_body_tracking.supermimic.gmt_physics:NewtonGmtMJWarpManager"
+    physics.solver_cfg.njmax = 512
     # This copied NewtonCfg has already run __post_init__, which derives the
     # dispatch class from solver_cfg. Keep that derived value in sync.
     physics.class_type = physics.solver_cfg.class_type
@@ -83,7 +83,7 @@ class A3UGmtSuperMimicTerrainEnvCfg(A3USuperMimicTerrainEnvCfg):
     def __post_init__(self):
         super().__post_init__()
         configure_gmt_variant(self)
-        self.scene.terrain.class_type = GmtSuperMimicTerrainImporter
+        self.scene.terrain.class_type = "whole_body_tracking.tasks.supermimic.gmt_terrain:GmtSuperMimicTerrainImporter"
 
     def play_mode(self):
         super().play_mode()

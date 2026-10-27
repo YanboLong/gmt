@@ -2,7 +2,7 @@
 
 from whole_body_tracking.supermimic.gmt_terrain_collision import author_box_colliders, stepped_mesh_boxes
 
-from .terrain_env_cfg import SuperMimicTerrainImporter
+from .terrain_importer import SuperMimicTerrainImporter
 
 
 class GmtSuperMimicTerrainImporter(SuperMimicTerrainImporter):

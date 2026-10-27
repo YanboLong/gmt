@@ -18,6 +18,11 @@ G1 的 ``Tracking-Flat-G1`` 观测不是这套 Sonic 布局，不能直接拿那
     --robot a3u \\
     --onnx logs/rsl_rl/a3u_flat_sonic/<run>/exported/policy.onnx \\
     --motion ~/Data/bones-seed-half/210531/walk_forward_amateur_002__A001_M.npz
+
+  python scripts/sim2sim_mujoco.py 
+    --robot a3u \\
+    --onnx /home/yanbo/work/code/archon/a3_deploy/policy/a3_ultra/gmt/onnx/policy_supermimic_passive_foot_20261027.onnx \\
+    --motion /home/yanbo/work/code/crc/gmt/data/xsens/10_sit.npz
 """
 
 from __future__ import annotations

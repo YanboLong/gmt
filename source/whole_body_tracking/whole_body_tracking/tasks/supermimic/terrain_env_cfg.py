@@ -8,7 +8,7 @@ from pathlib import Path
 from isaaclab.managers import ObservationGroupCfg, ObservationTermCfg, RewardTermCfg, TerminationTermCfg
 from isaaclab.sensors import RayCasterCameraCfg
 from isaaclab.sensors.ray_caster.patterns import PinholeCameraPatternCfg
-from isaaclab.terrains import SubTerrainBaseCfg, TerrainGeneratorCfg, TerrainImporter, TerrainImporterCfg
+from isaaclab.terrains import SubTerrainBaseCfg, TerrainGeneratorCfg, TerrainImporterCfg
 from isaaclab.utils import configclass
 
 from whole_body_tracking.supermimic.depth_camera import DepthCameraCfg
@@ -16,7 +16,7 @@ from whole_body_tracking.supermimic.kinematics import USD
 from whole_body_tracking.supermimic.terrain import stepped_tile_mesh
 from whole_body_tracking.tasks.tracking.a3u_tracking_env_cfg import A3USceneCfg
 
-from . import depth_env, terrain_mdp
+from . import terrain_mdp
 from .env_cfg import A3USuperMimicEnvCfg, CommandsCfg, ObservationsCfg, TerminationsCfg
 from .terrain_command import TerrainMotionCommandCfg
 
@@ -39,15 +39,6 @@ class SuperMimicTileCfg(SubTerrainBaseCfg):
     step_width: float = 0.5
     step_height_range: tuple[float, float] = (0.02, 0.08)
     platform_width: float = 2.0
-
-
-class SuperMimicTerrainImporter(TerrainImporter):
-    """Retain the physics geometry for world-model terrain queries."""
-
-    def import_mesh(self, name, mesh):
-        if name == "terrain":
-            self.supermimic_mesh = mesh.copy()
-        return super().import_mesh(name, mesh)
 
 
 @lru_cache(maxsize=8)
@@ -100,7 +91,8 @@ class A3USuperMimicTerrainSceneCfg(A3USceneCfg):
     # root pose when constructing its local map anchor.
     lazy_sensor_update: bool = True
     terrain = TerrainImporterCfg(
-        class_type=SuperMimicTerrainImporter,
+        # Runtime importers load pxr; resolve them only after Kit has started.
+        class_type="whole_body_tracking.tasks.supermimic.terrain_importer:SuperMimicTerrainImporter",
         prim_path="/World/ground",
         terrain_type="generator",
         terrain_generator=TerrainGeneratorCfg(
@@ -160,13 +152,13 @@ class TerrainCommandsCfg:
 
 @configclass
 class TerrainRewardsCfg:
-    tracking = RewardTermCfg(func=depth_env.capture_reward, weight=1.0)
+    tracking = RewardTermCfg(func="whole_body_tracking.tasks.supermimic.depth_env:capture_reward", weight=1.0)
 
 
 @configclass
 class TerrainTerminationsCfg(TerminationsCfg):
-    fallen = TerminationTermCfg(func=depth_env.fallen)
-    out_of_terrain = TerminationTermCfg(func=depth_env.out_of_terrain, time_out=True)
+    fallen = TerminationTermCfg(func="whole_body_tracking.tasks.supermimic.depth_env:fallen")
+    out_of_terrain = TerminationTermCfg(func="whole_body_tracking.tasks.supermimic.depth_env:out_of_terrain", time_out=True)
 
 
 @configclass

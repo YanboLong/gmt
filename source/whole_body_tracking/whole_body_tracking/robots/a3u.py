@@ -83,8 +83,8 @@ BODY_ORDER = [
 
 A3U_CFG = ArticulationCfg(
     spawn=sim_utils.UsdFileCfg(
-        usd_path=f"{ASSET_DIR}/a3_ultra_description_collision_opt/usd/a3u_29dof_mjcf/a3u_29dof.usda",
-        variants={"Physics": "mujoco"},
+        usd_path=f"{ASSET_DIR}/a3_ultra_description/usd/a3u_29dof.usd",
+        # variants={"Physics": "mujoco"},
         activate_contact_sensors=True,
         # Sim 6 importer parks convex collisions on instance prototypes.
         make_uninstanceable=True,

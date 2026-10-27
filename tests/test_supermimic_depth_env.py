@@ -210,11 +210,13 @@ def test_fallen_uses_terrain_adapted_root_height():
 
 def test_task_uses_terrain_callbacks_and_existing_walking_reference():
     from pathlib import Path
+    from isaaclab.utils.string import string_to_callable
 
     cfg = A3USuperMimicTerrainEnvCfg()
     assert cfg.commands.motion.class_type is TerrainMotionCommand
     assert Path(cfg.commands.motion.motion_file).is_file()
     assert Path(cfg.commands.motion.motion_file).name.startswith("walk")
-    assert cfg.rewards.tracking.func is depth_env.capture_reward
-    assert cfg.terminations.fallen.func is depth_env.fallen
+    assert string_to_callable(str(cfg.rewards.tracking.func)) is depth_env.capture_reward
+    assert string_to_callable(str(cfg.terminations.fallen.func)) is depth_env.fallen
+    assert string_to_callable(str(cfg.terminations.out_of_terrain.func)) is depth_env.out_of_terrain
     assert cfg.terminations.out_of_terrain.time_out is True
