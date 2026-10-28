@@ -1,19 +1,19 @@
 {
   "venvPath": "/home/yanbo/miniconda3/envs",
-  "venv": "gmt_next",
+  "venv": "gmt_newton",
   "pythonVersion": "3.12",
   "pythonPlatform": "Linux",
   "typeCheckingMode": "basic",
   "extraPaths": [
     "source/whole_body_tracking",
-    "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab",
-    "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_tasks",
-    "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_assets",
-    "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_rl",
-    "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_mimic",
-    "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_newton",
-    "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_physx",
-    "/home/yanbo/miniconda3/envs/gmt_next/src/IsaacLab-gmt/source/isaaclab_ov"
+    "/home/yanbo/miniconda3/envs/gmt_newton/src/IsaacLab-gmt/source/isaaclab",
+    "/home/yanbo/miniconda3/envs/gmt_newton/src/IsaacLab-gmt/source/isaaclab_tasks",
+    "/home/yanbo/miniconda3/envs/gmt_newton/src/IsaacLab-gmt/source/isaaclab_assets",
+    "/home/yanbo/miniconda3/envs/gmt_newton/src/IsaacLab-gmt/source/isaaclab_rl",
+    "/home/yanbo/miniconda3/envs/gmt_newton/src/IsaacLab-gmt/source/isaaclab_mimic",
+    "/home/yanbo/miniconda3/envs/gmt_newton/src/IsaacLab-gmt/source/isaaclab_newton",
+    "/home/yanbo/miniconda3/envs/gmt_newton/src/IsaacLab-gmt/source/isaaclab_physx",
+    "/home/yanbo/miniconda3/envs/gmt_newton/src/IsaacLab-gmt/source/isaaclab_ov"
   ],
   "reportMissingImports": "none",
   "reportMissingModuleSource": "none",

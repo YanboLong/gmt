@@ -7,7 +7,7 @@
 
 ## 已验证的环境
 
-使用现有的 `gmt_next` conda 环境、Python 3.12 和可用的 CUDA GPU。
+使用现有的 `gmt_newton` conda 环境、Python 3.12 和可用的 CUDA GPU。
 原有的 `IsaacLab3` 检出版本早于 GMT 所需的启动器与关节排序 API。因此，该环境使用
 位于 `$CONDA_PREFIX/src/IsaacLab-gmt` 的独立可编辑 Isaac Lab 检出版本，固定在官方提交
 `8fbdc3852b3f452f84852b1c4f0035a471d4baa6`。
@@ -27,7 +27,7 @@ MuJoCo Warp `3.11.0`、Warp `1.16.0`、Newton USD schemas `0.4.1`、USD Exchange
 接受 NVIDIA Omniverse EULA 后执行：
 
 ```bash
-conda activate gmt_next
+conda activate gmt_newton
 export OMNI_KIT_ACCEPT_EULA=YES
 python scripts/convert_urdf_to_usd.py --robot a3u
 python scripts/validate_a3u_asset.py
@@ -54,7 +54,7 @@ GMT_VALIDATE_FINITE=1 python scripts/train.py \
   --logger tensorboard --run_name a3u_4096x50 --viz none
 
 # 20261010
-conda activate gmt_next
+conda activate gmt_newton
 export OMNI_KIT_ACCEPT_EULA=YES
 cd /home/yanbo/work/code/crc/gmt
 

@@ -631,11 +631,11 @@ NPZ 内各刚体的独立速度通道。仓库示例的根速度与位置有限�
 
 ## 只检查代码，不运行训练
 
-使用现有 `gmt_next` 环境，不需要 `uv sync` 或更新训练依赖。
+使用现有 `gmt_newton` 环境，不需要 `uv sync` 或更新训练依赖。
 在仓库根目录执行：
 
 ```bash
-conda activate gmt_next
+conda activate gmt_newton
 CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 \
   PYTHONPATH=source/whole_body_tracking \
   python -m unittest discover -s tests -v
@@ -680,7 +680,7 @@ python scripts/train.py --task Tracking-Flat-A3U-SuperMimic-v0
 使用自己的动作集时指定 `--motion_file`：
 
 ```bash
-conda activate gmt_next
+conda activate gmt_newton
 # 使用本机已经接受 Omniverse EULA 的环境设置。
 python scripts/train.py \
   --task Tracking-Flat-A3U-SuperMimic-v0 \
@@ -743,7 +743,7 @@ CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 python scripts/supermimic/export_deplo
 启动 TensorBoard：
 
 ```bash
-conda activate gmt_next
+conda activate gmt_newton
 tensorboard --logdir /home/yanbo/work/code/crc/gmt/logs/rsl_rl/a3u_flat_supermimic --port 6006
 ```
 
