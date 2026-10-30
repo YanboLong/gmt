@@ -1,5 +1,7 @@
 """GMT-protocol variants: conditioned dynamics, recorded kicks and FSQ actors."""
 
+import torch
+
 from .algorithm import SuperMimic
 from .depth_algorithm import DepthSuperMimic
 from .gmt_models import GmtCritic, GmtMotionPolicy, GmtTerrainCritic, GmtTerrainMotionPolicy
@@ -49,6 +51,27 @@ class GmtAlgorithmMixin:
 
 class GmtSuperMimic(GmtAlgorithmMixin, SuperMimic):
     actor_type, critic_type = GmtMotionPolicy, GmtCritic
+
+    @torch.no_grad()
+    def observe_transition(self, transition):
+        self.world.observe(
+            self.transition_state(transition["state"], transition),
+            transition["action"],
+            transition["context"],
+            transition["next_state"],
+            valid=transition.get("physics_valid"),
+        )
+
+    def imagination_reward_terms(self, seed, state, action, next_state, reference, context):
+        if "recovering" not in seed:
+            return super().imagination_reward_terms(seed, state, action, next_state, reference, context)
+        return self._reward_terms(state, action, next_state, reference, context, recovering=seed["recovering"])
+
+    def imagination_continuation(self, seed, state, reference):
+        if "recovering" not in seed:
+            return super().imagination_continuation(seed, state, reference)
+        episode_step = seed["episode_step"][None] + torch.arange(self.cfg.horizon, device=state.device)[:, None]
+        return self._continuation(state, reference, recovering=seed["recovering"], episode_step=episode_step)
 
 
 class GmtDepthSuperMimic(GmtAlgorithmMixin, DepthSuperMimic):

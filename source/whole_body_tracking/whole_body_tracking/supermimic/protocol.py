@@ -4,17 +4,24 @@ FLAT_TASK = "Tracking-Flat-A3U-SuperMimic-v0"
 DEPTH_TASK = "Tracking-Terrain-A3U-SuperMimic-v0"
 GMT_FLAT_TASK = "Tracking-Flat-A3U-SuperMimic-gmt-v0"
 GMT_DEPTH_TASK = "Tracking-Terrain-A3U-SuperMimic-gmt-v0"
-TASKS = (FLAT_TASK, DEPTH_TASK, GMT_FLAT_TASK, GMT_DEPTH_TASK)
+GMT_FALL_RECOVERY_TASK = "Tracking-Flat-A3U-SuperMimic-gmt-fall-recovery-v0"
+GMT_TASKS = (GMT_FLAT_TASK, GMT_DEPTH_TASK, GMT_FALL_RECOVERY_TASK)
+FLAT_TASKS = (FLAT_TASK, GMT_FLAT_TASK, GMT_FALL_RECOVERY_TASK)
+TASKS = (FLAT_TASK, DEPTH_TASK, *GMT_TASKS)
 
 
 def policy_types(task):
     if task not in TASKS:
         raise ValueError(f"Unsupported SuperMimic task: {task}")
-    if task in (GMT_FLAT_TASK, GMT_DEPTH_TASK):
-        from .gmt_config import GmtDepthSuperMimicCfg, GmtSuperMimicCfg
+    if task in GMT_TASKS:
+        from .gmt_config import GmtDepthSuperMimicCfg, GmtFallRecoverySuperMimicCfg, GmtSuperMimicCfg
         from .gmt_models import GmtMotionPolicy, GmtTerrainMotionPolicy
         from .gmt_state import GmtStateLayout, GmtTrackingMath
 
+        if task == GMT_FALL_RECOVERY_TASK:
+            from .recovery import RecoveryTrackingMath
+
+            return GmtFallRecoverySuperMimicCfg, GmtStateLayout, RecoveryTrackingMath, GmtMotionPolicy
         return (
             GmtDepthSuperMimicCfg if task == GMT_DEPTH_TASK else GmtSuperMimicCfg,
             GmtStateLayout,

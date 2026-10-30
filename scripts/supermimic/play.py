@@ -20,6 +20,7 @@ parser.add_argument(
         "Tracking-Flat-A3U-SuperMimic-v0",
         "Tracking-Terrain-A3U-SuperMimic-v0",
         "Tracking-Flat-A3U-SuperMimic-gmt-v0",
+        "Tracking-Flat-A3U-SuperMimic-gmt-fall-recovery-v0",
         "Tracking-Terrain-A3U-SuperMimic-gmt-v0",
     ),
 )
@@ -71,11 +72,11 @@ def main():
     task = checkpoint["contract"]["task"]
     if args.task is not None and args.task != task:
         raise ValueError(f"Requested task {args.task} does not match checkpoint task {task}")
-    from whole_body_tracking.supermimic.protocol import actor_goal, policy_types
+    from whole_body_tracking.supermimic.protocol import GMT_FALL_RECOVERY_TASK, GMT_TASKS, actor_goal, policy_types
 
     cfg_type, _, _, actor_type = policy_types(task)
     depth = "-Terrain-" in task
-    is_gmt = task.endswith("-gmt-v0")
+    is_gmt = task in GMT_TASKS
     cfg, _ = resolve_env_cfg_with_presets(task, overrides, play_mode=not args.train_env_cfg, agent_cfg_entry_point=None)
     cfg.scene.num_envs = args.num_envs
     cfg.commands.motion.motion_file = str(Path(args.motion_file).resolve())
@@ -84,6 +85,12 @@ def main():
     args.device = cfg.sim.device
     cfg.reward_body_velocity = checkpoint["contract"]["reward_body_velocity"]
     cfg.commands.motion.reset_hard_limits = checkpoint["config"].get("algorithm_revision", 2) >= 4
+    if checkpoint["contract"].get("passive_foot", False) or task == GMT_FALL_RECOVERY_TASK:
+        from whole_body_tracking.supermimic.recovery import restore_recovery_contract
+
+        restore_recovery_contract(
+            cfg, checkpoint["contract"], overrides, training_randomization=args.train_env_cfg
+        )
     if depth:
         from whole_body_tracking.supermimic.depth_camera import DepthCameraCfg, LocalMapCfg
         from whole_body_tracking.supermimic.depth_inference import restore_reference_contract
@@ -220,6 +227,7 @@ def main():
                         "metrics": summary,
                         "geometry": geometry,
                         "reference_adaptation": checkpoint["contract"].get("reference_adaptation"),
+                        "recovery": asdict(math.recovery) if hasattr(math, "recovery") else None,
                         "actor_inputs": "proprioception, original reference, camera map, FK/IMU odometry"
                         if depth
                         else "proprioception, original reference",

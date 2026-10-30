@@ -14,17 +14,21 @@ def validate_gmt_physics(cfg):
     physics = cfg.sim.physics
     if not isinstance(physics, NewtonCfg) or not isinstance(physics.solver_cfg, MJWarpSolverCfg):
         raise ValueError("SuperMimic-gmt requires the Newton MuJoCo-Warp backend")
+    passive = getattr(cfg, "passive_foot", False)
+    dt, decimation = (0.001, 20) if passive else (0.005, 4)
     if (
         not physics.solver_cfg.use_mujoco_contacts
         or physics.collision_cfg is not None
         or physics.num_substeps != 1
-        or abs(cfg.sim.dt - 0.005) > 1e-10
-        or cfg.decimation != 4
+        or abs(cfg.sim.dt - dt) > 1e-10
+        or cfg.decimation != decimation
     ):
         raise ValueError(
             "SuperMimic-gmt requires MuJoCo contacts, collision_cfg=None, "
-            "Newton num_substeps=1, sim.dt=0.005 and decimation=4 (four 5 ms steps)"
+            f"Newton num_substeps=1, sim.dt={dt} and decimation={decimation}"
         )
+    if passive and physics.solver_cfg.njmax < 1024:
+        raise ValueError("The passive-foot articulation requires njmax >= 1024")
 
 
 class _RecordedPushStep:
@@ -35,7 +39,8 @@ class _RecordedPushStep:
         super().__init__(cfg, *args, **kwargs)
 
     def step(self, action):
-        if not torch.isfinite(action).all():
+        passive = getattr(self.cfg, "passive_foot", False)
+        if not passive and not torch.isfinite(action).all():
             raise FloatingPointError("Nonfinite SuperMimic-gmt action")
         command = self.command_manager.get_term("motion")
         command.fresh_reset.zero_()
@@ -46,6 +51,16 @@ class _RecordedPushStep:
             motion=command.motion_indices.clone(),
             frame=command.time_steps.clone(),
         )
+        if getattr(self.cfg, "fall_recovery", False):
+            self.supermimic_transition.update(
+                recovering=command.recovering.clone(),
+                episode_step=self.episode_length_buf.clone(),
+            )
+        if passive:
+            self.supermimic_action_valid = torch.isfinite(action).all(-1)
+            # Reset bad rows through the normal manager lifecycle after this step.
+            # Keep the original validity so a cleaned action is never learned as valid.
+            action = torch.nan_to_num(action, nan=0.0, posinf=0.0, neginf=0.0)
         if hasattr(command, "reference_origin"):
             self.supermimic_terrain_transition = {
                 "terrain_id": terrain_mdp.current_terrain_ids(self).clone(),

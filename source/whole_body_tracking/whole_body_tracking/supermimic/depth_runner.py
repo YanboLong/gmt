@@ -45,7 +45,7 @@ class DepthSuperMimicRunner(SuperMimicRunner):
             self.cfg.replay_steps,
             self.env.num_envs,
             self.env.device if self.cfg.replay_device in {"gpu", "cuda"} else self.cfg.replay_device,
-            extra_fields=EXTRA_FIELDS,
+            extra_fields=EXTRA_FIELDS + (("physics_valid",) if getattr(getattr(self.env, "cfg", None), "passive_foot", False) else ()),
         )
 
     def make_contract(self):
@@ -86,6 +86,7 @@ class DepthSuperMimicRunner(SuperMimicRunner):
 
     def extra_metric_tags(self):
         return {
+            **super().extra_metric_tags(),
             "perception_loss": "Perception/height_mse",
             "perception_rmse_m": "Perception/height_rmse_m",
             "perception_known_fraction": "Perception/known_fraction",

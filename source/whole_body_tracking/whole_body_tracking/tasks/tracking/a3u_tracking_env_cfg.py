@@ -19,8 +19,9 @@ from isaaclab.utils import configclass
 from isaaclab.visualizers import VisualizerCfg
 
 import whole_body_tracking.tasks.tracking.mdp as mdp
-from whole_body_tracking.robots.a3u import A3U_ACTION_SCALE, A3U_CFG
-from whole_body_tracking.tasks.tracking.presets import TrackingPhysicsCfg, TrackingRendererCfg
+from whole_body_tracking.robots.a3u import A3U_ACTION_SCALE, JOINT_ORDER
+from whole_body_tracking.robots.a3u_passive import A3U_PASSIVE_CFG, PASSIVE_BODY_NAMES
+from whole_body_tracking.tasks.tracking.presets import A3UPhysicsCfg, TrackingRendererCfg
 
 VELOCITY_RANGE = {
     "x": (-0.5, 0.5),
@@ -50,7 +51,7 @@ BODY_NAMES = [
 HANDS = ["left_wrist_yaw_Link", "right_wrist_yaw_Link"]
 FEET = ["left_ankle_roll_Link", "right_ankle_roll_Link"]
 ELBOWS = ["left_elbow_Link", "right_elbow_Link"]
-_CONTACT_ALLOWED = HANDS + FEET + ELBOWS
+_CONTACT_ALLOWED = HANDS + FEET + ELBOWS + PASSIVE_BODY_NAMES
 UNDESIRED_CONTACT_EXPR = "^" + "".join(f"(?!{name}$)" for name in _CONTACT_ALLOWED) + ".+$"
 
 
@@ -71,7 +72,7 @@ class A3USceneCfg(InteractiveSceneCfg):
         visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.25, 0.25, 0.25)),
         debug_vis=False,
     )
-    robot: ArticulationCfg = A3U_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
+    robot: ArticulationCfg = A3U_PASSIVE_CFG.replace(prim_path="{ENV_REGEX_NS}/Robot")
     light = AssetBaseCfg(
         prim_path="/World/light",
         spawn=sim_utils.DistantLightCfg(color=(0.75, 0.75, 0.75), intensity=3000.0),
@@ -99,6 +100,7 @@ class CommandsCfg:
         debug_vis=False,
         anchor_body_name="torso_Link",
         body_names=BODY_NAMES,
+        reference_joint_names=tuple(JOINT_ORDER),
         pose_range={
             "x": (-0.05, 0.05),
             "y": (-0.05, 0.05),
@@ -132,7 +134,8 @@ class ActionsCfg:
 
     joint_pos = mdp.JointPositionActionCfg(
         asset_name="robot",
-        joint_names=[".*"],
+        joint_names=list(JOINT_ORDER),
+        preserve_order=True,
         scale=A3U_ACTION_SCALE,
         use_default_offset=True,
     )
@@ -148,7 +151,8 @@ class ObservationsCfg:
 
         proprioception_obs = ObsTerm(
             func=mdp.proprioception_observations,
-            params={"history_length": 10, "apply_noise": True, "history_key": "actor_obs_noise"},
+            params={"history_length": 10, "apply_noise": True, "history_key": "actor_obs_noise",
+                    "asset_cfg": SceneEntityCfg("robot", joint_names=JOINT_ORDER, preserve_order=True)},
             clip=(-50, 50),
         )
         command_obs = ObsTerm(
@@ -170,7 +174,8 @@ class ObservationsCfg:
         )
         proprioception_obs = ObsTerm(
             func=mdp.proprioception_observations,
-            params={"history_length": 10, "apply_noise": False, "history_key": "critic_obs"},
+            params={"history_length": 10, "apply_noise": False, "history_key": "critic_obs",
+                    "asset_cfg": SceneEntityCfg("robot", joint_names=JOINT_ORDER, preserve_order=True)},
             clip=(-50, 50),
         )
         base_lin_vel = ObsTerm(func=mdp.base_lin_vel, history_length=10, clip=(-50, 50))
@@ -302,7 +307,7 @@ class EventCfg:
         func=mdp.randomize_joint_default_pos_start,
         mode="startup",
         params={
-            "asset_cfg": SceneEntityCfg("robot", joint_names=[".*"]),
+            "asset_cfg": SceneEntityCfg("robot", joint_names=JOINT_ORDER, preserve_order=True),
             "pos_distribution_params": (-0.01, 0.01),
             "operation": "add",
         },
@@ -375,13 +380,13 @@ class RewardsCfg:
     joint_acc = RewTerm(
         func=mdp.joint_acc_l2,
         weight=-2.5e-6,
-        params={"asset_cfg": SceneEntityCfg("robot", joint_names=[".*"])},
+        params={"asset_cfg": SceneEntityCfg("robot", joint_names=JOINT_ORDER, preserve_order=True)},
     )
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-1.0e-1)
     energy_consumption = RewTerm(
         func=mdp.energy_consumption,
         weight=-1.0e-4,
-        params={"asset_cfg": SceneEntityCfg("robot")},
+        params={"asset_cfg": SceneEntityCfg("robot", joint_names=JOINT_ORDER, preserve_order=True)},
     )
     undesired_contacts = RewTerm(
         func=mdp.undesired_contacts,
@@ -439,7 +444,8 @@ class CurriculumCfg:
 class A3UFlatEnvCfg(ManagerBasedRLEnvCfg):
     """A3U flat tracking environment."""
 
-    sim: SimulationCfg = SimulationCfg(physics=TrackingPhysicsCfg())
+    passive_foot: bool = True
+    sim: SimulationCfg = SimulationCfg(physics=A3UPhysicsCfg())
     renderer: TrackingRendererCfg = TrackingRendererCfg()
     scene: A3USceneCfg = A3USceneCfg(num_envs=4096, env_spacing=2.5)
     observations: ObservationsCfg = ObservationsCfg()
@@ -451,9 +457,9 @@ class A3UFlatEnvCfg(ManagerBasedRLEnvCfg):
     curriculum: CurriculumCfg = CurriculumCfg()
 
     def __post_init__(self):
-        self.decimation = 4
+        self.decimation = 20
         self.episode_length_s = 10.0
-        self.sim.dt = 0.005
+        self.sim.dt = 0.001
         self.sim.render_interval = self.decimation
         self.sim.physics_material = self.scene.terrain.physics_material
         if self.scene.terrain.terrain_generator is not None:

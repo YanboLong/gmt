@@ -32,13 +32,26 @@ def gmt_rotation_6d(quaternion):
 
 @dataclass(frozen=True)
 class GmtStateLayout(StateLayout):
+    active_joints: int = 29
+    mass_bodies: int = 30
+
+    def __post_init__(self):
+        if self.active_joints != 29 or self.joints not in (29, 33):
+            raise ValueError("GMT A3U requires 29 actions and either 29 or 33 simulated joints")
+        if self.mass_bodies != self.joints + 1:
+            raise ValueError("GMT dynamics context needs one mass per moving body")
+
+    @property
+    def action_dim(self):
+        return self.active_joints
+
     @property
     def observation_dim(self):
-        return 3 * self.joints + 6
+        return 3 * self.active_joints + 6
 
     @property
     def actor_goal_frame_dim(self):
-        return 2 * self.joints + 6
+        return 2 * self.active_joints + 6
 
     @property
     def goal_frame_dim(self):
@@ -46,17 +59,41 @@ class GmtStateLayout(StateLayout):
 
     @property
     def critic_goal_frame_dim(self):
-        return 2 * self.joints + 15
+        return 2 * self.active_joints + 15
 
     @property
     def context_dim(self):
-        return 121
+        return 1 + self.active_joints + 3 + self.mass_bodies + 2 * self.joints
+
+    @property
+    def context_mass(self):
+        return slice(33, 33 + self.mass_bodies)
+
+    @property
+    def context_armature(self):
+        return slice(self.context_mass.stop, self.context_mass.stop + self.joints)
+
+    @property
+    def context_joint_friction(self):
+        return slice(self.context_armature.stop, self.context_armature.stop + self.joints)
+
+    def pad_joints(self, value):
+        if value.shape[-1] == self.joints:
+            return value
+        if value.shape[-1] != self.active_joints:
+            raise ValueError("Reference joints must match the active or full simulation ordering")
+        return torch.cat((value, value.new_zeros(*value.shape[:-1], self.joints - self.active_joints)), -1)
+
+    def pack(self, q, dq, root, previous_action):
+        if previous_action.shape[-1] != self.active_joints:
+            raise ValueError("Previous action must contain only the 29 active joints")
+        return super().pack(self.pad_joints(q), self.pad_joints(dq), root, previous_action)
 
 
 class GmtTrackingMath(TrackingMath):
     def __init__(self, layout, default_q, lower, upper, dt=0.02, kinematics=None, reward_body_velocity="link_origin"):
-        if layout.joints != 29 or layout.bodies != 14:
-            raise ValueError("GMT SuperMimic requires the A3U 29-joint, 14-tracked-body layout")
+        if layout.active_joints != 29 or layout.bodies != 14:
+            raise ValueError("GMT SuperMimic requires 29 A3U actions and 14 tracked bodies")
         super().__init__(layout, default_q, lower, upper, dt, kinematics, reward_body_velocity)
         self.anchor_name = "torso_Link"
         self.anchor_index = self.kinematics.body_names.index(self.anchor_name)
@@ -68,20 +105,20 @@ class GmtTrackingMath(TrackingMath):
         self._anchor_chain = tuple(reversed(chain))
         self.obs_noise = torch.cat(
             (
-                torch.full_like(default_q, 0.01),
-                torch.full_like(default_q, 0.025),
+                torch.full_like(default_q[: layout.active_joints], 0.01),
+                torch.full_like(default_q[: layout.active_joints], 0.025),
                 default_q.new_full((3,), 0.05),
                 default_q.new_full((3,), 0.2),
-                torch.zeros_like(default_q),
+                torch.zeros_like(default_q[: layout.active_joints]),
             )
         )
         self.context_scale = torch.cat(
             (
                 default_q.new_tensor([0.45]),
-                torch.full_like(default_q, 0.01),
+                torch.full_like(default_q[: layout.active_joints], 0.01),
                 default_q.new_full((3,), 0.05),
-                default_q.new_full((30 + 29,), math.log(1.2)),
-                default_q.new_full((29,), math.log(2.0)),
+                default_q.new_full((layout.mass_bodies + layout.joints,), math.log(1.2)),
+                default_q.new_full((layout.joints,), math.log(2.0)),
             )
         )
 
@@ -95,9 +132,9 @@ class GmtTrackingMath(TrackingMath):
                 (context[..., CONTEXT_FRICTION] - 0.75) / 0.45,
                 context[..., CONTEXT_JOINT_OFFSET] / 0.01,
                 context[..., CONTEXT_COM] / 0.05,
-                context[..., CONTEXT_LOG_MASS] / math.log(1.2),
-                context[..., CONTEXT_LOG_ARMATURE] / math.log(1.2),
-                context[..., CONTEXT_LOG_FRICTION] / math.log(2.0),
+                context[..., self.layout.context_mass] / math.log(1.2),
+                context[..., self.layout.context_armature] / math.log(1.2),
+                context[..., self.layout.context_joint_friction] / math.log(2.0),
             ),
             -1,
         )
@@ -108,7 +145,8 @@ class GmtTrackingMath(TrackingMath):
         inv = quat_inv(unit_quat(root[..., 3:7]))
         gravity = rotate(inv, state.new_tensor([0.0, 0.0, -1.0]))
         omega = rotate(inv, root[..., 10:13])
-        return torch.cat((q, dq * 0.05, gravity, omega, previous), -1)
+        n = self.layout.active_joints
+        return torch.cat((q[..., :n], dq[..., :n] * 0.05, gravity, omega, previous), -1)
 
     def features(self, state):
         q, dq, root, _ = self.layout.unpack(state)
@@ -152,7 +190,8 @@ class GmtTrackingMath(TrackingMath):
         anchor = self.anchor(state)
         reference = self.anchor(refs_window)
         relative = quat_mul(quat_inv(anchor[..., None, 3:7]), reference[..., 3:7])
-        return torch.cat((q, dq, gmt_rotation_6d(relative)), -1).flatten(-2)
+        n = self.layout.active_joints
+        return torch.cat((q[..., :n], dq[..., :n], gmt_rotation_6d(relative)), -1).flatten(-2)
 
     def critic_goal(self, state, refs_window):
         q, dq, _, _ = self.layout.unpack(refs_window)
@@ -161,8 +200,8 @@ class GmtTrackingMath(TrackingMath):
         inv_ref = quat_inv(reference[..., 3:7])
         return torch.cat(
             (
-                q,
-                dq,
+                q[..., : self.layout.active_joints],
+                dq[..., : self.layout.active_joints],
                 rotate(inv, reference[..., :3] - anchor[..., None, :3]),
                 rotate(inv_ref, reference[..., 7:10]),
                 rotate(inv_ref, reference[..., 10:13]),
@@ -204,10 +243,10 @@ class GmtTrackingMath(TrackingMath):
                 error_body_rot_global=angle_squared(r[..., 3:7], b[..., 3:7]).sqrt().mean(-1),
                 error_body_lin_vel=(r[..., 7:10] - b[..., 7:10]).norm(dim=-1).mean(-1),
                 error_body_ang_vel=(r[..., 10:13] - b[..., 10:13]).norm(dim=-1).mean(-1),
-                error_joint_pos=(q - rq).norm(dim=-1),
-                error_joint_vel=(dq - rdq).norm(dim=-1),
-                error_joint_pos_rms=(q - rq).square().mean(-1).sqrt(),
-                error_joint_vel_rms=(dq - rdq).square().mean(-1).sqrt(),
+                error_joint_pos=(q - rq)[..., : self.layout.active_joints].norm(dim=-1),
+                error_joint_vel=(dq - rdq)[..., : self.layout.active_joints].norm(dim=-1),
+                error_joint_pos_rms=(q - rq)[..., : self.layout.active_joints].square().mean(-1).sqrt(),
+                error_joint_vel_rms=(dq - rdq)[..., : self.layout.active_joints].square().mean(-1).sqrt(),
             )
             diagnostics["mpjpe"] = diagnostics["error_body_pos"] * 1000
         return {
@@ -237,7 +276,7 @@ class GmtTrackingMath(TrackingMath):
         inv = quat_inv(anchor[..., 3:7])
         errors = torch.cat(
             (
-                rq - q,
+                (rq - q)[..., : self.layout.active_joints],
                 rotate(inv.unsqueeze(-2), ref_pos - b[..., :3]).flatten(-2),
                 rotate(inv, target[..., :3] - anchor[..., :3]),
                 gmt_rotation_6d(quat_mul(inv, target[..., 3:7])),

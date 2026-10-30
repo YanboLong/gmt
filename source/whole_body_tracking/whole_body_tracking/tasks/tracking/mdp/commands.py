@@ -158,6 +158,10 @@ class MotionCommand(CommandTerm):
         super().__init__(cfg, env)
 
         self.robot: Articulation = env.scene[cfg.asset_name]
+        reference_names = getattr(cfg, "reference_joint_names", None)
+        self.reference_joint_ids = (
+            [self.robot.joint_names.index(name) for name in reference_names] if reference_names else slice(None)
+        )
         self.robot_anchor_body_index = self.robot.body_names.index(self.cfg.anchor_body_name)
         self.motion_anchor_body_index = self.cfg.body_names.index(self.cfg.anchor_body_name)
         self.body_indexes = torch.tensor(
@@ -230,7 +234,7 @@ class MotionCommand(CommandTerm):
                 motion_file=mf,
                 body_indexes=self.body_indexes,
                 device="cpu",
-                joint_names=self.robot.joint_names,
+                joint_names=getattr(cfg, "reference_joint_names", None) or self.robot.joint_names,
                 body_names=self.cfg.body_names,
             )
             motion_lengths_list.append(loader.time_step_total)
@@ -766,15 +770,15 @@ class MotionCommand(CommandTerm):
 
     @property
     def robot_joint_pos(self) -> torch.Tensor:
-        return self.robot.data.joint_pos.torch
+        return self.robot.data.joint_pos.torch[:, self.reference_joint_ids]
 
     @property
     def robot_joint_default_pos(self) -> torch.Tensor:
-        return self.robot.data.default_joint_pos.torch
+        return self.robot.data.default_joint_pos.torch[:, self.reference_joint_ids]
 
     @property
     def robot_joint_vel(self) -> torch.Tensor:
-        return self.robot.data.joint_vel.torch
+        return self.robot.data.joint_vel.torch[:, self.reference_joint_ids]
 
     @property
     def robot_body_pos_w(self) -> torch.Tensor:
@@ -1399,7 +1403,7 @@ class MotionCommand(CommandTerm):
         joint_vel = self.joint_vel.clone()
 
         joint_pos += sample_uniform(*self.cfg.joint_position_range, joint_pos.shape, joint_pos.device)
-        soft_joint_pos_limits = self.robot.data.soft_joint_pos_limits.torch[env_ids]
+        soft_joint_pos_limits = self.robot.data.soft_joint_pos_limits.torch[env_ids][:, self.reference_joint_ids]
         joint_pos[env_ids] = torch.clip(
             joint_pos[env_ids], soft_joint_pos_limits[:, :, 0], soft_joint_pos_limits[:, :, 1]
         )
@@ -1407,7 +1411,13 @@ class MotionCommand(CommandTerm):
         dz = self._pose_ground_lift(env_ids, root_pos, root_ori)
         root_pos[env_ids, 2] += dz
         self._cached_body_pos_w[env_ids, :, 2] += dz[:, None]
-        self.robot.write_joint_state_to_sim(joint_pos[env_ids], joint_vel[env_ids], env_ids=env_ids)
+        # Motion data covers only driven joints. Reset every other coordinate to
+        # its relaxed position instead of leaving passive springs from the old episode.
+        position = self.robot.data.default_joint_pos.torch[env_ids].clone()
+        velocity = torch.zeros_like(position)
+        position[:, self.reference_joint_ids] = joint_pos[env_ids]
+        velocity[:, self.reference_joint_ids] = joint_vel[env_ids]
+        self.robot.write_joint_state_to_sim(position, velocity, env_ids=env_ids)
         self.robot.write_root_state_to_sim(
             torch.cat([root_pos[env_ids], root_ori[env_ids], root_lin_vel[env_ids], root_ang_vel[env_ids]], dim=-1),
             env_ids=env_ids,
@@ -1526,6 +1536,7 @@ class MotionCommandCfg(CommandTermCfg):
     motion_files: list[str] = field(default_factory=list)
     anchor_body_name: str = MISSING
     body_names: list[str] = MISSING
+    reference_joint_names: tuple[str, ...] | None = None
 
     pose_range: dict[str, tuple[float, float]] = {}
     velocity_range: dict[str, tuple[float, float]] = {}

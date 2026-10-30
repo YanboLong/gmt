@@ -1,5 +1,23 @@
 """Export a v2 checkpoint and its exact reference/state contract for a3_deploy."""
 
+
+"""
+conda activate gmt_newton
+cd /home/yanbo/work/code/crc/gmt
+
+CKPT="logs/rsl_rl/a3u_flat_supermimic_gmt/2026-10-29_23-24-20/model_60000.pt"
+OUT="$(dirname "$CKPT")/exported_manual_60000"
+
+python scripts/supermimic/export_deploy.py \
+  --checkpoint "$CKPT" \
+  --onnx_only \
+  --output "$OUT" \
+&& .venv-rknn/bin/python -I tools/convert_onnx_to_rknn.py \
+  "$OUT" \
+  --output-dir "$OUT" \
+  --overwrite
+"""
+
 import argparse
 import csv
 import json
@@ -19,6 +37,7 @@ import torch
 import yaml
 from whole_body_tracking.robots.a3u import A3U_CFG
 from whole_body_tracking.supermimic.exporter import export_checkpoint, load_actor
+from whole_body_tracking.supermimic.protocol import GMT_TASKS
 from whole_body_tracking.supermimic.reference import ReferenceBank, motion_velocity_modes
 from whole_body_tracking.utils.helpers import as_xyzw_quats
 from whole_body_tracking.utils.motion_data import load_motion_arrays
@@ -38,7 +57,7 @@ def export_policy_checkpoint(checkpoint, output):
 
 
 def export(checkpoint, motion, deploy_root, output, align_heading=False):
-    if str(_checkpoint_task(checkpoint)).endswith("-gmt-v0"):
+    if _checkpoint_task(checkpoint) in GMT_TASKS:
         raise ValueError(
             "GMT-FSQ checkpoints have a distinct controller contract. "
             "Use --onnx_only for full/split graphs; do not label them supermimic_v2."

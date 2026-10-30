@@ -120,6 +120,7 @@ class DepthSuperMimic(SuperMimic):
             transition["context"],
             transition["next_state"],
             self.ground_features(state, transition["terrain_id"]),
+            valid=transition.get("physics_valid"),
         )
 
     def world_loss(self, batch, references=None):
@@ -325,7 +326,9 @@ class DepthSuperMimic(SuperMimic):
             raise ValueError("Flat initialization requires direct-delta dynamics")
         if checkpoint.get("contract", {}).get("task") != "Tracking-Flat-A3U-SuperMimic-v0":
             raise ValueError("flat_checkpoint must be an A3U flat SuperMimic checkpoint")
-        if checkpoint["contract"]["asset_hash"] != self.math.kinematics.asset_hash:
+        from .asset_compat import asset_hashes_match
+
+        if not asset_hashes_match(self.math.kinematics.asset_hash, checkpoint["contract"]["asset_hash"]):
             raise ValueError("Flat initialization robot asset mismatch")
         if expected_contract is not None and checkpoint["contract"] != expected_contract:
             raise ValueError("Flat initialization robot/observation contract mismatch")

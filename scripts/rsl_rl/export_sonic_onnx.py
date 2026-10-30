@@ -344,8 +344,17 @@ def _build_sonic_policy(
 
 
 def _joint_names_from_env_yaml(path: Path) -> list[str] | None:
-    """Read the articulation's explicit saved order without loading Python YAML tags."""
+    """Read action joints first; passive simulation joints are never ONNX outputs."""
+    import yaml
+
     text = path.read_text(encoding="utf-8")
+    # BaseLoader treats Python tags as plain data; no constructors are executed.
+    config = yaml.load(text, Loader=yaml.BaseLoader)
+    action = config.get("actions", {}).get("joint_pos", {}) if isinstance(config, dict) else {}
+    names = action.get("joint_names")
+    if isinstance(names, list) and action.get("preserve_order") == "true":
+        if names and all(re.fullmatch(r"[A-Za-z0-9_]+", name) for name in names):
+            return names
     match = re.search(r"^([ \t]*)joint_ordering:[ \t]*\n((?:\1[ \t]*-[^\n]*\n)+)", text, re.MULTILINE)
     if match is None:
         return None
@@ -386,7 +395,7 @@ def _resolve_deploy_joint_names(args, checkpoint, checkpoint_path, agent_entry, 
             if env_path is not None:
                 names = _joint_names_from_env_yaml(env_path)
                 if names is not None:
-                    source = f"{env_path}: joint_ordering"
+                    source = f"{env_path}: saved action order / joint_ordering"
         if names is None:
             names = _task_joint_names(agent_entry)
             source = f"task robot configuration ({agent_entry})"

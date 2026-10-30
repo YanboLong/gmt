@@ -11,9 +11,16 @@ from whole_body_tracking.supermimic.gmt_randomization import (
     sample_push_countdown,
 )
 from whole_body_tracking.supermimic.gmt_state import GmtStateLayout, GmtTrackingMath
-from whole_body_tracking.supermimic.kinematics import A3UKinematics
 
 from . import mdp
+
+
+def mass_body_names(env):
+    if getattr(env.cfg, "passive_foot", False):
+        from whole_body_tracking.robots.a3u_passive import SIM_BODY_ORDER
+
+        return tuple(SIM_BODY_ORDER)
+    return tuple(BODY_ORDER)
 
 
 def tracking_math(env):
@@ -21,17 +28,24 @@ def tracking_math(env):
         robot = env.scene["robot"]
         # Friction/calibration/dynamics startup callbacks all initialize the math
         # first. Preserve the real baseline before any of them changes the asset.
-        env.gmt_nominal_robot_contract = snapshot_nominal_robot(robot, BODY_ORDER)
+        names = mass_body_names(env)
+        env.gmt_nominal_robot_contract = snapshot_nominal_robot(robot, names)
         command = env.command_manager.get_term("motion")
         limits = mdp.tensor(robot.data.soft_joint_pos_limits)[0]
-        env.supermimic_math = GmtTrackingMath(
-            GmtStateLayout(len(robot.joint_names), len(command.cfg.body_names)),
+        math_type, options = GmtTrackingMath, {}
+        if getattr(env.cfg, "fall_recovery", False):
+            from whole_body_tracking.supermimic.recovery import RecoveryConfig, RecoveryTrackingMath
+
+            math_type, options = RecoveryTrackingMath, {"recovery": RecoveryConfig.from_env(env.cfg)}
+        env.supermimic_math = math_type(
+            GmtStateLayout(len(robot.joint_names), len(command.cfg.body_names), mass_bodies=len(names)),
             mdp.tensor(robot.data.default_joint_pos)[0],
             limits[:, 0],
             limits[:, 1],
             dt=env.step_dt,
-            kinematics=A3UKinematics(robot.joint_names, command.cfg.body_names),
+            kinematics=command.reference_bank.kinematics,
             reward_body_velocity=env.cfg.reward_body_velocity,
+            **options,
         )
     if not isinstance(env.supermimic_math, GmtTrackingMath):
         raise RuntimeError("SuperMimic-gmt must initialize its math before any legacy observation callback")
@@ -85,11 +99,8 @@ def calibration_and_com(env, env_ids):
     """Keep the original physical calibration, with the explicit COM slice."""
     robot, math = env.scene["robot"], tracking_math(env)
     ids = _env_ids(env, env_ids)
-    offset = torch.empty(len(ids), math.layout.joints, device=env.device).uniform_(-0.01, 0.01)
-    mdp.tensor(robot.data.default_joint_pos)[ids] = math.default_q + offset
-    env.action_manager.get_term("joint_pos")._offset[ids] = math.default_q + offset
+    reset_calibration(env, ids)
     context = sim_context(env)
-    context[ids, 1:30] = offset
     body_ids = torch.tensor([robot.body_names.index("torso_Link")], dtype=torch.int32, device=env.device)
     if not hasattr(env, "supermimic_nominal_com"):
         env.supermimic_nominal_com = mdp.tensor(robot.data.body_com_pose_b).clone()
@@ -102,6 +113,19 @@ def calibration_and_com(env, env_ids):
         com = com[..., :3]
     robot.set_coms_index(coms=com, body_ids=body_ids, env_ids=ids.to(torch.int32))
     context[ids, 30:33] = com_offset
+
+
+def reset_calibration(env, env_ids):
+    """Calibration is an active motor offset; passive spring rest angles stay zero."""
+    robot, math = env.scene["robot"], tracking_math(env)
+    ids = _env_ids(env, env_ids)
+    n = math.layout.action_dim
+    offset = torch.empty(len(ids), n, device=env.device).uniform_(-0.01, 0.01)
+    default = math.default_q.expand(len(ids), -1).clone()
+    default[:, :n] += offset
+    mdp.tensor(robot.data.default_joint_pos)[ids] = default
+    env.action_manager.get_term("joint_pos")._offset[ids] = default[:, :n]
+    sim_context(env)[ids, 1 : 1 + n] = offset
 
 
 def _read_dynamics(robot, ids, body_ids):
@@ -118,16 +142,17 @@ def _read_dynamics(robot, ids, body_ids):
 def recorded_dynamics(env, env_ids):
     """Write named physical properties, verify readback, and record actual ratios.
 
-    Only the 30 named moving links are randomized. Other rigid links retain
+    Only the named moving links are randomized. Other rigid links retain
     nominal properties rather than becoming an unobserved dynamics variable.
     """
     context = sim_context(env)
     if not env.cfg.dynamics_randomization:
         return
     robot = env.scene["robot"]
-    names = tuple(BODY_ORDER)
-    if len(names) != 30 or len(robot.joint_names) != 29:
-        raise ValueError("The SuperMimic-gmt context requires 30 named bodies and 29 controlled joints")
+    names = mass_body_names(env)
+    layout = tracking_math(env).layout
+    if len(names) != layout.mass_bodies or len(robot.joint_names) != layout.joints:
+        raise ValueError("The SuperMimic-gmt context must match all simulated joints and moving bodies")
     missing = set(names) - set(robot.body_names)
     if missing:
         raise ValueError(f"Robot is missing randomized bodies: {sorted(missing)}")
@@ -152,7 +177,7 @@ def recorded_dynamics(env, env_ids):
         errors[name] = float((actual[name] - target).abs().max())
         if not torch.allclose(actual[name], target, atol=1e-6, rtol=1e-4):
             raise RuntimeError(f"{name} randomization did not reach the physical asset (max error {errors[name]:g})")
-    context[ids, 33:121] = physical_log_ratios(nominal, actual)
+    context[ids, 33:] = physical_log_ratios(nominal, actual)
     env.gmt_dynamics_readback_error = errors
 
 

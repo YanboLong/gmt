@@ -107,14 +107,14 @@ def robot_contract(env):
     robot = env.scene["robot"]
     command = env.command_manager.get_term("motion")
     action = env.action_manager.get_term("joint_pos")
-    return {
+    result = {
         "format_version": FORMAT_VERSION,
         "asset_hash": env.supermimic_math.kinematics.asset_hash,
         "state_dim": env.supermimic_math.layout.state_dim,
         "root_velocity": "link_origin",
         "reward_body_velocity": env.supermimic_math.reward_body_velocity,
         "reference_velocity_override": command.cfg.reference_velocity,
-        "joint_names": list(robot.joint_names),
+        "joint_names": list(robot.joint_names[:env.supermimic_math.layout.action_dim]),
         "tracked_body_names": list(command.cfg.body_names),
         "action_scale": action._scale[0].tolist(),
         "step_dt": env.step_dt,
@@ -139,12 +139,21 @@ def robot_contract(env):
         "reference_window": "t+1..t+K",
         "task": "Tracking-Flat-A3U-SuperMimic-v0",
     }
+    if getattr(getattr(env, "cfg", None), "passive_foot", False):
+        result.update(passive_foot=True, sim_joint_names=list(robot.joint_names),
+                      fall_recovery=getattr(getattr(env, "cfg", None), "fall_recovery", False))
+    return result
 
 
 def validate_contract(actual, expected):
     if actual != expected:
+        from whole_body_tracking.supermimic.asset_compat import asset_hashes_match
+
         different = [key for key in actual.keys() | expected.keys() if actual.get(key) != expected.get(key)]
-        raise ValueError(f"Checkpoint robot/observation contract mismatch: {different}")
+        if "asset_hash" in different and asset_hashes_match(actual.get("asset_hash"), expected.get("asset_hash")):
+            different.remove("asset_hash")
+        if different:
+            raise ValueError(f"Checkpoint robot/observation contract mismatch: {different}")
 
 
 class PolicyHistory:
@@ -194,13 +203,20 @@ class SuperMimicRunner:
             self.cfg.replay_steps,
             self.env.num_envs,
             self.env.device if self.cfg.replay_device in {"gpu", "cuda"} else self.cfg.replay_device,
+            extra_fields=("physics_valid",) if getattr(getattr(self.env, "cfg", None), "passive_foot", False) else (),
         )
 
     def make_contract(self):
         return robot_contract(self.env)
 
     def extra_metric_tags(self):
+        if getattr(getattr(self.env, "cfg", None), "passive_foot", False):
+            return {"termination/physics_invalid": "Episode_Termination/physics_invalid"}
         return {}
+
+    def record_transition_metrics(self, transition):
+        """Variant-specific counters, captured before auto-reset state is reused."""
+        pass
 
     @torch.no_grad()
     def collect(self, steps):
@@ -226,6 +242,7 @@ class SuperMimicRunner:
             self.obs, reward, terminated, truncated, _ = self.env.step(action)
             # Includes the terminal physics state and context, never the reset observation.
             transition = dict(self.env.supermimic_transition)
+            self.record_transition_metrics(transition)
             done = transition["terminated"] | transition["truncated"]
             self.motion_stats.update(
                 transition["motion"],
@@ -668,7 +685,7 @@ class SuperMimicRunner:
             torch.jit.trace(actor, (history, goal)).save(str(path))
         metadata = dict(
             self.contract,
-            default_q=self.math.default_q.tolist(),
+            default_q=self.math.default_q[: self.math.layout.action_dim].tolist(),
             history_length=self.cfg.history_length,
             future_frames=self.cfg.future_frames,
             observation_noise=self.math.obs_noise.tolist(),

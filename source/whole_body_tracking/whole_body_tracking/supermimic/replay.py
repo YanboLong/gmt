@@ -68,6 +68,8 @@ class ReplayBuffer:
         boundary = batch["terminated"] | batch["truncated"]
         valid = torch.cat((torch.ones_like(boundary[:, :1]), ~boundary[:, :-1]), dim=1)
         batch["valid"] = valid.long().cumprod(1).bool()
+        if "physics_valid" in batch:
+            batch["valid"] &= batch["physics_valid"].long().cumprod(1).bool()
         return batch
 
     def seeds(self, count, history_length, device):
@@ -102,4 +104,6 @@ class ReplayBuffer:
         boundary = batch["terminated"] | batch["truncated"]
         valid = torch.cat((torch.ones_like(boundary[:, :1]), ~boundary[:, :-1]), dim=1)
         batch["valid"] = valid.long().cumprod(1).bool()
+        if "physics_valid" in batch:
+            batch["valid"] &= batch["physics_valid"].long().cumprod(1).bool()
         return batch

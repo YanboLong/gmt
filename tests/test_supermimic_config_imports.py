@@ -25,17 +25,16 @@ def test_all_supermimic_configs_are_safe_before_kit_launch():
 
                 sys.meta_path.insert(0, RejectEarlyUSD())
                 import whole_body_tracking.tasks
+                from whole_body_tracking.supermimic.protocol import TASKS
                 from whole_body_tracking.utils.helpers import resolve_env_cfg_with_presets
 
-                for scene in ('Flat', 'Terrain'):
-                    for suffix in ('', '-gmt'):
-                        for play in (False, True):
-                            task = f'Tracking-{scene}-A3U-SuperMimic{suffix}-v0'
-                            cfg, _ = resolve_env_cfg_with_presets(
-                                task, play_mode=play, agent_cfg_entry_point='supermimic_cfg_entry_point'
-                            )
-                            cfg.validate()
-                            cfg.to_dict()
+                for task in TASKS:
+                    for play in (False, True):
+                        cfg, _ = resolve_env_cfg_with_presets(
+                            task, play_mode=play, agent_cfg_entry_point='supermimic_cfg_entry_point'
+                        )
+                        cfg.validate()
+                        cfg.to_dict()
                 assert 'pxr' not in sys.modules
                 assert 'whole_body_tracking.tasks.supermimic.depth_env' not in sys.modules
                 assert 'whole_body_tracking.tasks.supermimic.terrain_importer' not in sys.modules

@@ -60,25 +60,64 @@ def load_actor(checkpoint):
 
     payload = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
     validate_checkpoint(payload)
-    from .protocol import policy_types
+    from .protocol import GMT_FALL_RECOVERY_TASK, GMT_TASKS, policy_types
 
     cfg_type, layout_type, math_type, actor_type = policy_types(payload["contract"]["task"])
     cfg = cfg_type(**payload["config"])
     cfg.validate()
     state, contract = payload["algorithm"]["actor"], payload["contract"]
+    fall_recovery = contract["task"] == GMT_FALL_RECOVERY_TASK
+    if contract.get("fall_recovery", False) != fall_recovery:
+        raise ValueError("Checkpoint task and fall_recovery contract disagree")
+    if fall_recovery:
+        from dataclasses import fields
+
+        from .recovery import RecoveryConfig
+
+        recovery = contract.get("recovery")
+        if not contract.get("passive_foot", False) or not isinstance(recovery, dict):
+            raise ValueError("Fall-recovery checkpoint requires passive feet and a complete recovery contract")
+        missing = {field.name for field in fields(RecoveryConfig)} - recovery.keys()
+        if missing:
+            raise ValueError(f"Incomplete recovery contract: missing {sorted(missing)}")
+    elif "recovery" in contract:
+        raise ValueError("A checkpoint without fall recovery must not contain recovery metadata")
     # Constructing CPU modules must not advance the training process's RNG.
     with torch.random.fork_rng(devices=[]):
-        fk = A3UKinematics(contract["joint_names"], contract["tracked_body_names"])
-        if fk.asset_hash != contract["asset_hash"]:
+        math_kwargs = {}
+        if contract.get("passive_foot", False):
+            from .gmt_state import GmtStateLayout
+            from .passive_kinematics import PassiveA3UKinematics
+            from .state import PassiveStateLayout
+
+            sim_names, active_names = contract["sim_joint_names"], contract["joint_names"]
+            if len(sim_names) != 33 or len(active_names) != 29 or sim_names[:29] != active_names:
+                raise ValueError("Passive-foot checkpoint joint order must be 29 actuated joints then 4 passive joints")
+            fk = PassiveA3UKinematics(sim_names, contract["tracked_body_names"])
+            if contract["task"] in GMT_TASKS:
+                layout = GmtStateLayout(33, len(contract["tracked_body_names"]), active_joints=29, mass_bodies=34)
+            else:
+                layout = PassiveStateLayout(33, len(contract["tracked_body_names"]))
+            if fall_recovery:
+                math_kwargs["recovery"] = RecoveryConfig(**contract["recovery"])
+        else:
+            # Old 29-coordinate policies remain exportable even after the
+            # Flat-GMT training task changes its physical robot.
+            fk = A3UKinematics(contract["joint_names"], contract["tracked_body_names"])
+            layout = layout_type(len(contract["joint_names"]), len(contract["tracked_body_names"]))
+        from .asset_compat import asset_hashes_match
+
+        if not asset_hashes_match(fk.asset_hash, contract["asset_hash"]):
             raise ValueError("Checkpoint and current A3U asset differ")
         math = math_type(
-            layout_type(len(contract["joint_names"]), len(contract["tracked_body_names"])),
+            layout,
             state["math.default_q"],
             state["math.lower"],
             state["math.upper"],
             dt=contract["step_dt"],
             kinematics=fk,
             reward_body_velocity=contract["reward_body_velocity"],
+            **math_kwargs,
         )
         actor = actor_type(math, cfg)
         actor.load_state_dict(state)
@@ -198,6 +237,8 @@ def _export_bundle(actor, directory, filenames, history_length):
 
 def _remove_legacy_exports(directory, keep):
     """Remove only numbered exports identified by our own provenance sidecar."""
+    from .protocol import FLAT_TASKS
+
     for path in directory.glob("model*.onnx"):
         if path.name in keep or not re.fullmatch(r"model(?:_\d+|_final)?\.onnx", path.name):
             continue
@@ -206,10 +247,7 @@ def _remove_legacy_exports(directory, keep):
             metadata = json.loads(sidecar.read_text())
         except (OSError, ValueError):
             continue
-        if metadata.get("contract", {}).get("task") in (
-            "Tracking-Flat-A3U-SuperMimic-v0",
-            "Tracking-Flat-A3U-SuperMimic-gmt-v0",
-        ):
+        if metadata.get("contract", {}).get("task") in FLAT_TASKS:
             path.unlink()
             sidecar.unlink()
 
@@ -234,9 +272,9 @@ def export_checkpoint(checkpoint, output=None):
             cfg["history_length"] * math.layout.observation_dim + cfg["future_frames"] * math.layout.goal_frame_dim,
         ],
         output_name="actions",
-        output_shape=[1, math.layout.joints],
+        output_shape=[1, math.layout.action_dim],
         contract=payload["contract"],
-        default_q=math.default_q.tolist(),
+        default_q=math.default_q[: math.layout.action_dim].tolist(),
         history_length=cfg["history_length"],
         future_frames=cfg["future_frames"],
         training_config=cfg,

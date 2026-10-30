@@ -1,5 +1,7 @@
 """Isaac Lab 3.0 physics / renderer presets for motion-tracking tasks."""
 
+from copy import deepcopy
+
 from isaaclab_newton.physics import (
     KaminoPADMMSolverCfg,
     MJWarpSolverCfg,
@@ -49,6 +51,36 @@ class TrackingPhysicsCfg(PresetCfg):
     )
     newton_kamino = NewtonCfg(solver_cfg=KaminoPADMMSolverCfg(max_contacts_per_world=64))
     default = newton_mjwarp
+
+
+def a3u_passive_physics():
+    """Native foot springs use 1 ms integration and MuJoCo contacts."""
+    physics = deepcopy(TrackingPhysicsCfg().newton_mjwarp)
+    physics.solver_cfg.class_type = "whole_body_tracking.supermimic.gmt_physics:NewtonGmtMJWarpManager"
+    physics.class_type = physics.solver_cfg.class_type
+    physics.solver_cfg.use_mujoco_contacts = True
+    physics.solver_cfg.njmax = 1024
+    physics.collision_cfg = None
+    physics.num_substeps = 1
+    return physics
+
+
+@configclass
+class A3UPhysicsCfg(TrackingPhysicsCfg):
+    newton_mjwarp = a3u_passive_physics()
+    default = newton_mjwarp
+
+
+def validate_a3u_physics(cfg):
+    """Fail before scene construction if a preset drops the native spring solver."""
+    physics = cfg.sim.physics
+    if not isinstance(physics, NewtonCfg) or not isinstance(physics.solver_cfg, MJWarpSolverCfg):
+        raise ValueError("Passive A3U tasks require Newton MuJoCo-Warp for native foot springs")
+    if (not physics.solver_cfg.use_mujoco_contacts or physics.collision_cfg is not None
+            or physics.num_substeps != 1 or physics.solver_cfg.njmax < 1024
+            or abs(cfg.sim.dt - .001) > 1e-10 or cfg.decimation != 20):
+        raise ValueError("Passive A3U tasks require MuJoCo contacts, njmax >= 1024, "
+                         "num_substeps=1, sim.dt=0.001 and decimation=20")
 
 
 @configclass

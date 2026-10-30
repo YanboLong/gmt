@@ -1,0 +1,7 @@
+{
+  "source_repository": "supermimic",
+  "commit": "6a9ba333d91fd05e2c919a76ecb9584d8267f9c9",
+  "upstream_path": "assets/a3_ultra_description",
+  "scope": "Tracking-Flat-A3U-SuperMimic-gmt-v0",
+  "passive_springs": "Native MJCF/USD stiffness and damping. Implicit actuator PD must remain zero to avoid duplicate restoring forces."
+}

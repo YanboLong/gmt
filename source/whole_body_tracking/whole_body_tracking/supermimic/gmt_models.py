@@ -64,7 +64,7 @@ class GmtCritic(nn.Module):
         self.math, self.amp = math, cfg.amp_dtype
         size = (
             math.layout.feature_dim
-            + math.layout.joints
+            + math.layout.action_dim
             + 3 * math.layout.bodies
             + 9
             + math.layout.context_dim

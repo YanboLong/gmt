@@ -9,14 +9,14 @@ import torch
 from test_supermimic_depth_algorithm import literal, module
 
 randomization = module("gmt_randomization")
-StateLayout = module("state").StateLayout
+StateLayout = module("gmt_state").GmtStateLayout
 SOURCE = Path(__file__).resolve().parents[1] / "source/whole_body_tracking/whole_body_tracking"
 
 
 def load_adapter_functions():
     """Exercise production adapter functions against an explicit physics-buffer mock."""
     tree = ast.parse((SOURCE / "tasks/supermimic/gmt_mdp.py").read_text())
-    names = {"_env_ids", "_read_dynamics", "recorded_dynamics", "reset_push", "apply_physical_push"}
+    names = {"mass_body_names", "_env_ids", "_read_dynamics", "recorded_dynamics", "reset_push", "apply_physical_push"}
     namespace = {
         "torch": torch,
         "BODY_ORDER": literal(SOURCE / "robots/a3u.py", "BODY_ORDER"),
@@ -99,6 +99,33 @@ def environment(count=4):
 
 
 class GmtRandomizationTests(unittest.TestCase):
+    def test_passive_foot_randomization_records_all_coordinates_and_native_damping(self):
+        from whole_body_tracking.robots.a3u_passive import SIM_BODY_ORDER, SIM_JOINT_ORDER
+
+        env = environment()
+        env.cfg.passive_foot = True
+        env.math.layout = StateLayout(33, 14, mass_bodies=34)
+        env.context = torch.zeros(env.num_envs, 133)
+        robot = env.scene["robot"]
+        robot.body_names = ["fixed_camera_link", *reversed(SIM_BODY_ORDER)]
+        robot.joint_names = list(SIM_JOINT_ORDER)
+        robot.data.body_mass = torch.ones(env.num_envs, 35)
+        robot.data.body_inertia = torch.ones(env.num_envs, 35, 9)
+        robot.data.joint_armature = torch.full((env.num_envs, 33), 0.001)
+        robot.data.joint_friction_coeff = torch.full((env.num_envs, 33), 0.2)
+        robot.data.joint_friction_coeff[:, 29:] = 0
+        robot.data.joint_viscous_friction_coeff = torch.full((env.num_envs, 33), 0.1)
+        adapter.recorded_dynamics(env, None)
+        layout = env.math.layout
+        ordered = [robot.body_names.index(name) for name in SIM_BODY_ORDER]
+        torch.testing.assert_close(env.context[:, layout.context_mass].exp(), robot.data.body_mass[:, ordered])
+        torch.testing.assert_close(env.context[:, layout.context_armature].exp(), robot.data.joint_armature / 0.001)
+        torch.testing.assert_close(
+            env.context[:, layout.context_joint_friction][:, 29:].exp(),
+            robot.data.joint_viscous_friction_coeff[:, 29:] / 0.1,
+        )
+        self.assertEqual(env.context.shape[-1], 133)
+
     def test_physical_properties_and_context_follow_names(self):
         torch.manual_seed(21)
         env = environment()

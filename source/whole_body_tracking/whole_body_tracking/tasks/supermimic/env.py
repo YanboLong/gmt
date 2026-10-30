@@ -7,8 +7,18 @@ from . import mdp
 
 
 class SuperMimicEnv(ManagerBasedRLEnv):
+    def __init__(self, cfg, *args, **kwargs):
+        if getattr(cfg, "passive_foot", False):
+            from whole_body_tracking.tasks.tracking.presets import validate_a3u_physics
+
+            validate_a3u_physics(cfg)
+        super().__init__(cfg, *args, **kwargs)
+
     def step(self, action):
-        if not torch.isfinite(action).all():
+        if getattr(getattr(self, "cfg", None), "passive_foot", False):
+            self.supermimic_action_valid = torch.isfinite(action).all(-1)
+            action = torch.nan_to_num(action, nan=0.0, posinf=0.0, neginf=0.0)
+        elif not torch.isfinite(action).all():
             raise FloatingPointError("Nonfinite SuperMimic action")
         cmd = self.command_manager.get_term("motion")
         cmd.fresh_reset.zero_()  # external reset already occurred before this physics step

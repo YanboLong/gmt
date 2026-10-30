@@ -52,6 +52,21 @@ class SonicExportMetadataTest(unittest.TestCase):
         self.assertEqual(actual, names)
         self.assertEqual(source, "checkpoint metadata.joint_names")
 
+    def test_saved_passive_simulation_order_exports_only_selected_actions(self):
+        names = export._task_joint_names(self.entry)
+        params = self.path / "params"
+        params.mkdir()
+        (params / "env.yaml").write_text(
+            "scene:\n  robot:\n    joint_ordering:\n"
+            + "".join(f"    - {name}\n" for name in [*names, "left_foot_forefoot_joint", "left_foot_toe_joint",
+                                                       "right_foot_forefoot_joint", "right_foot_toe_joint"])
+            + "actions:\n  joint_pos:\n    preserve_order: true\n    joint_names:\n"
+            + "".join(f"    - {name}\n" for name in names)
+        )
+        actual, source = self.resolve()
+        self.assertEqual(actual, names)
+        self.assertIn("saved action order", source)
+
     def test_explicit_names_override_checkpoint(self):
         path = self.path / "joints.txt"
         path.write_text("right\nleft\n")

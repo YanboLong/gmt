@@ -42,13 +42,15 @@ class SuperMimicTileCfg(SubTerrainBaseCfg):
 
 
 @lru_cache(maxsize=8)
-def _body_path_in_usd(usd_path, body_name):
+def _body_path_in_usd(usd_path, body_name, variants=()):
     """Resolve the rigid link, excluding similarly named visual descendants."""
     from pxr import Usd, UsdPhysics
 
     stage = Usd.Stage.Open(str(usd_path))
     if stage is None or not stage.GetDefaultPrim():
         raise ValueError(f"Camera mounting requires a USD asset with a default prim: {usd_path}")
+    for name, selection in variants:
+        stage.GetDefaultPrim().GetVariantSets().GetVariantSet(name).SetVariantSelection(selection)
     default = stage.GetDefaultPrim().GetPath()
     matches = [
         prim.GetPath().MakeRelativePath(default)
@@ -60,12 +62,13 @@ def _body_path_in_usd(usd_path, body_name):
     return str(matches[0])
 
 
-def d415_sensor_cfg(camera=None, robot_usd=USD, *, resolve_mount=False):
+def d415_sensor_cfg(camera=None, robot_usd=USD, *, resolve_mount=False, robot_variants=None):
     camera = camera or DepthCameraCfg()
     # Configuration is imported before SimulationApp starts for Kit/PhysX.
     # Do not import pxr or open a USD stage until DepthEnv is constructed.
     relative_path = (
-        _body_path_in_usd(str(robot_usd), camera.parent_body) if resolve_mount else ".*/" + camera.parent_body
+        _body_path_in_usd(str(robot_usd), camera.parent_body, tuple(sorted((robot_variants or {}).items())))
+        if resolve_mount else ".*/" + camera.parent_body
     )
     return RayCasterCameraCfg(
         prim_path="{ENV_REGEX_NS}/Robot/" + relative_path,
@@ -92,7 +95,7 @@ class A3USuperMimicTerrainSceneCfg(A3USceneCfg):
     lazy_sensor_update: bool = True
     terrain = TerrainImporterCfg(
         # Runtime importers load pxr; resolve them only after Kit has started.
-        class_type="whole_body_tracking.tasks.supermimic.terrain_importer:SuperMimicTerrainImporter",
+        class_type="whole_body_tracking.tasks.supermimic.gmt_terrain:GmtSuperMimicTerrainImporter",
         prim_path="/World/ground",
         terrain_type="generator",
         terrain_generator=TerrainGeneratorCfg(
@@ -200,6 +203,7 @@ class A3USuperMimicTerrainEnvCfg(A3USuperMimicEnvCfg):
             DepthCameraCfg(**self.depth_camera_profile),
             self.scene.robot.spawn.usd_path,
             resolve_mount=resolve_mount,
+            robot_variants=self.scene.robot.spawn.variants,
         )
         self.scene.depth_camera.update_period = self.depth_camera_update_period
         self.scene.lazy_sensor_update = True

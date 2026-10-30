@@ -405,6 +405,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                     )
 
         if _supermimic:
+            from whole_body_tracking.supermimic.protocol import GMT_TASKS
             from whole_body_tracking.supermimic.runner import SuperMimicRunner
 
             runner_cls = SuperMimicRunner
@@ -412,7 +413,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                 from whole_body_tracking.supermimic.depth_runner import DepthSuperMimicRunner
 
                 runner_cls = DepthSuperMimicRunner
-            if args_cli.task.endswith("-SuperMimic-gmt-v0"):
+            if args_cli.task in GMT_TASKS:
                 from whole_body_tracking.supermimic.gmt_runner import GmtDepthSuperMimicRunner, GmtSuperMimicRunner
 
                 runner_cls = GmtDepthSuperMimicRunner if "-Terrain-" in args_cli.task else GmtSuperMimicRunner

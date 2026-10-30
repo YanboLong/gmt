@@ -14,6 +14,10 @@ def next_reference(env):
 
 
 def fallen(env):
+    if getattr(getattr(env, "cfg", None), "passive_foot", False):
+        from .passive_mdp import finite_step_data
+
+        return finite_step_data(env, mdp.tracking_math(env), reference=next_reference(env))["fallen"]
     return mdp.tracking_math(env).terminated(mdp.state_observation(env), next_reference(env))
 
 
@@ -32,6 +36,22 @@ def out_of_terrain(env):
 
 
 def capture_reward(env):
+    if getattr(getattr(env, "cfg", None), "passive_foot", False):
+        from .passive_mdp import capture_finite_transition, finite_step_data
+
+        math = mdp.tracking_math(env)
+        data = finite_step_data(env, math, reference=next_reference(env))
+        reward = capture_finite_transition(env, math, data)
+        transition = env.supermimic_transition
+        command = env.command_manager.get_term("motion")
+        command.record_terrain_episode(
+            transition["next_state"], env.supermimic_termination_reasons,
+            transition["terminated"], transition["truncated"],
+        )
+        env.supermimic_terrain_metrics = {
+            name: value.detach().clone() for name, value in command.terrain_target_metrics.items()
+        }
+        return reward
     start = env.supermimic_transition
     next_state = mdp.state_observation(env).clone()
     action = env.action_manager.action.clone()
@@ -75,7 +95,10 @@ class DepthEnv(SuperMimicEnv):
         super().__init__(cfg, render_mode=render_mode, **kwargs)
 
     def step(self, action):
-        if not torch.isfinite(action).all():
+        if getattr(getattr(self, "cfg", None), "passive_foot", False):
+            self.supermimic_action_valid = torch.isfinite(action).all(-1)
+            action = torch.nan_to_num(action, nan=0.0, posinf=0.0, neginf=0.0)
+        elif not torch.isfinite(action).all():
             raise FloatingPointError("Nonfinite SuperMimic depth action")
         command = self.command_manager.get_term("motion")
         command.fresh_reset.zero_()

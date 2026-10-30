@@ -1,5 +1,8 @@
 # A3U SuperMimic 代码复现
 
+> 2026-10-29 更新：当前 A3U 任务已统一为被动足模型，33 个仿真关节、29 个策略动作，1 ms 物理步长 / 20 ms 控制周期。原策略输入和编码协议保留，世界模型扩展至 33 关节。旧 29 关节 checkpoint 可按原协议导出，但不能直接完整续训。地形参考和碰撞也使用新足部几何。详见 [被动足说明](a3u_passive_feet.md)。
+
+
 深度相机与地形任务另见 [A3U 单阶段深度与地形 SuperMimic](a3u_supermimic_depth.md)。
 
 新增任务：`Tracking-Flat-A3U-SuperMimic-v0`。
@@ -549,13 +552,13 @@ critic 的用途是给短时域末端提供未来价值，因此冻结 critic �
 
 ## A3U 状态、奖励和仿真边界
 
-沿用 GMT A3U 的 29 关节顺序、14 个跟踪刚体、USD、PD 参数和动作缩放。root/anchor 改为
-`pelvis_link`。物理步长 0.005s、decimation 4，对应 50Hz 控制。
+保留 GMT A3U 的 29 个主动关节顺序、14 个跟踪刚体、PD 参数和动作缩放；资产统一为被动足
+USD。原版任务的 root/anchor 为 `pelvis_link`。物理步长 0.001s、decimation 20，对应 50Hz 控制。
 
-- 物理状态 71 维：29 维关节位置、29 维关节速度，以及 pelvis 的位置/xyzw 姿态/线速度/角速度
-  共 13 维；另附 29 维上一动作，总计 100 维。位置减去环境 origin；**根线速度在 link 原点处**。
+- 物理状态 79 维：33 维关节位置、33 维关节速度，以及 pelvis 的位置/xyzw 姿态/线速度/角速度
+  共 13 维；另附 29 维上一动作，总计 108 维。位置减去环境 origin；**根线速度在 link 原点处**。
   各刚体姿态和速度由 FK 求出，模型不能将身体各段预测成相互脱离的姿态。
-- 模型输入去除全局 xy 和 yaw，以局部增量预测下一状态；姿态使用 SO(3) 的三维增量，输出共 70 维。
+- 模型输入去除全局 xy 和 yaw，以局部增量预测下一状态；姿态使用 SO(3) 的三维增量，输出共 78 维。
   世界模型使用 SiLU + LayerNorm；输入和输出增量均用运行均值/方差归一化，loss 按维度/batch 平均、时间求和，
   增量标准差另设误差尺度下限，避免几乎不动的维度主导 loss。
 - 单帧观测 99 维，历史为 `[N, 10, 99]`，从旧到新。包括相对默认关节位置、关节速度、pelvis 局部
@@ -782,12 +785,12 @@ python scripts/supermimic/play.py \
   --motion_file example/a3/CGC_Sideways_Posture_00122.npz \
   --num_envs 1 --max_steps 1000 --viz newton_gl
 
-# Isaac Sim PhysX 播放：
+# Newton 物理 + Kit 可视化播放（保留原生被动弹簧）：
 python scripts/supermimic/play.py \
   --checkpoint /absolute/path/model_final.pt \
   --motion_file example/a3/CGC_Sideways_Posture_00122.npz \
   --num_envs 1 --max_steps 1000 --viz kit \
-  physics=isaacsim_physx renderer=isaacsim_rtx
+  physics=newton_mjwarp renderer=isaacsim_rtx
 ```
 
 恢复时需使用相同网络/优化配置，runner 会检查动作库和算法配置；允许修改总目标迭代数、

@@ -8,6 +8,7 @@ kinematic correction alone cannot guarantee dynamic feasibility or balance.
 
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from itertools import product
 
 import torch
 import torch.nn.functional as F
@@ -32,6 +33,59 @@ def _foot_colliders(path):
     if len(positions[0]) != len(positions[1]):
         raise ValueError("Both feet must have matching collision sample counts")
     return torch.tensor(positions), torch.tensor(radii)
+
+
+def _passive_foot_colliders(path):
+    """Sample rear sole, forefoot and toe at the reference's zero spring angles.
+
+    Capsules are sampled along their whole axis; boxes use their corners. All
+    samples are expressed in the ankle frame, which is the controlled IK target.
+    Passive joints are never turned into extra IK controls.
+    """
+    import mujoco
+    import numpy as np
+
+    model = mujoco.MjModel.from_xml_path(str(path))
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    points, radii = [], []
+    for side in ("left", "right"):
+        ankle = model.body(f"{side}_ankle_roll_Link").id
+        local_points, local_radii = [], []
+        inverse = data.xmat[ankle].reshape(3, 3).T
+        for geom in range(model.ngeom):
+            if not (model.geom_contype[geom] or model.geom_conaffinity[geom]):
+                continue
+            body = int(model.geom_bodyid[geom])
+            while body and body != ankle:
+                body = int(model.body_parentid[body])
+            if body != ankle:
+                continue
+            size, kind = model.geom_size[geom], model.geom_type[geom]
+            if kind == mujoco.mjtGeom.mjGEOM_SPHERE:
+                samples, radius = [np.zeros(3)], float(size[0])
+            elif kind == mujoco.mjtGeom.mjGEOM_CAPSULE:
+                axis = np.linspace(-size[1], size[1], max(3, int(np.ceil(2 * size[1] / .02)) + 1))
+                samples, radius = [np.array([0., 0., z]) for z in axis], float(size[0])
+            elif kind == mujoco.mjtGeom.mjGEOM_BOX:
+                samples, radius = list(product(*[(-s, s) for s in size])), 0.0
+            else:
+                raise ValueError(f"Unsupported passive foot collider {model.geom(geom).name}: {kind}")
+            rotation = data.geom_xmat[geom].reshape(3, 3)
+            for sample in samples:
+                point = data.geom_xpos[geom] + rotation @ np.asarray(sample)
+                local_points.append(inverse @ (point - data.xpos[ankle]))
+                local_radii.append(radius)
+        if not local_points:
+            raise ValueError(f"No passive foot colliders under {side} ankle")
+        points.append(local_points)
+        radii.append(local_radii)
+    count = max(map(len, points))
+    for p, r in zip(points, radii):
+        padding = count - len(p)
+        p.extend([p[-1]] * padding)
+        r.extend([r[-1]] * padding)
+    return torch.tensor(np.array(points), dtype=torch.float32), torch.tensor(radii)
 
 
 def _smooth_time(value):
@@ -66,8 +120,11 @@ class TerrainReferenceAdapter:
             raise ValueError("IK iterations, chunk size and damping must be positive")
         self.math, self.terrain = math, terrain
         self.iterations, self.chunk_size, self.damping = iterations, chunk_size, damping
-        self.mjcf = Path(mjcf) if mjcf is not None else ASSET / "mjcf/a3_ultra_t3d0.xml"
-        points, radius = _foot_colliders(self.mjcf)
+        self.mjcf = Path(mjcf) if mjcf is not None else Path(
+            getattr(math.kinematics, "mjcf_path", ASSET / "mjcf/a3_ultra_t3d0.xml")
+        )
+        passive = math.layout.joints > math.layout.action_dim
+        points, radius = (_passive_foot_colliders if passive else _foot_colliders)(self.mjcf)
         self.sphere_centers = points.to(math.default_q)
         self.sphere_radii = radius.to(math.default_q)
         self.kinematics = math.kinematics
@@ -141,7 +198,7 @@ class TerrainReferenceAdapter:
         return footprint.flatten(-3, -2)
 
     def foot_surface(self, states):
-        """Public collision-derived foot samples [...,2,65,3] for validation."""
+        """Collision-derived reference foot samples [...,2,samples,3]."""
         q, _, root, _ = self.math.layout.unpack(states)
         return self._surface(*self._feet(root, q))
 

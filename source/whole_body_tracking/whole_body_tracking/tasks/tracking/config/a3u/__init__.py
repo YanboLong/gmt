@@ -3,7 +3,7 @@ from . import agents
 
 gym.register(
     id="Tracking-Flat-A3U-Sonic-v0",
-    entry_point="isaaclab.envs:ManagerBasedRLEnv",
+    entry_point="whole_body_tracking.tasks.tracking.a3u_env:A3UTrackingEnv",
     disable_env_checker=True,
     kwargs={
         "default_agent": "rsl_rl",

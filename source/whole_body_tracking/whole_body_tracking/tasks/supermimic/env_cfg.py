@@ -16,9 +16,9 @@ from isaaclab.sim import SimulationCfg
 from isaaclab.utils import configclass
 from isaaclab.visualizers import VisualizerCfg
 
-from whole_body_tracking.robots.a3u import A3U_ACTION_SCALE
+from whole_body_tracking.robots.a3u import A3U_ACTION_SCALE, JOINT_ORDER
 from whole_body_tracking.tasks.tracking.a3u_tracking_env_cfg import BODY_NAMES, A3USceneCfg
-from whole_body_tracking.tasks.tracking.presets import TrackingPhysicsCfg, TrackingRendererCfg
+from whole_body_tracking.tasks.tracking.presets import A3UPhysicsCfg, TrackingRendererCfg
 
 from . import mdp
 
@@ -26,7 +26,8 @@ from . import mdp
 @configclass
 class ActionsCfg:
     joint_pos = JointPositionActionCfg(
-        asset_name="robot", joint_names=[".*"], scale=A3U_ACTION_SCALE, use_default_offset=True
+        asset_name="robot", joint_names=list(JOINT_ORDER), preserve_order=True,
+        scale=A3U_ACTION_SCALE, use_default_offset=True
     )
 
 
@@ -38,6 +39,7 @@ class CommandsCfg:
         resampling_time_range=(1e9, 1e9),
         anchor_body_name="pelvis_link",
         body_names=BODY_NAMES,
+        reference_joint_names=tuple(JOINT_ORDER),
         pose_range={
             "x": (-0.05, 0.05),
             "y": (-0.05, 0.05),
@@ -117,8 +119,11 @@ class EventsCfg:
 
 @configclass
 class A3USuperMimicEnvCfg(ManagerBasedRLEnvCfg):
+    passive_foot: bool = True
+    fall_recovery: bool = False
+    sampler_numerical_safety: bool = True
     reward_body_velocity: str = "link_origin"
-    sim: SimulationCfg = SimulationCfg(physics=TrackingPhysicsCfg())
+    sim: SimulationCfg = SimulationCfg(physics=A3UPhysicsCfg())
     renderer: TrackingRendererCfg = TrackingRendererCfg()
     scene: A3USceneCfg = A3USceneCfg(num_envs=4096, env_spacing=2.5)
     actions: ActionsCfg = ActionsCfg()
@@ -129,7 +134,7 @@ class A3USuperMimicEnvCfg(ManagerBasedRLEnvCfg):
     events: EventsCfg = EventsCfg()
 
     def __post_init__(self):
-        self.decimation, self.sim.dt = 4, 0.005
+        self.decimation, self.sim.dt = 20, 0.001
         self.sim.render_interval = self.decimation
         self.episode_length_s = 10.0
         self.sim.physics_material = self.scene.terrain.physics_material

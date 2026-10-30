@@ -16,28 +16,29 @@
 MuJoCo Warp `3.11.0`、Warp `1.16.0`、Newton USD schemas `0.4.1`、USD Exchange
 `2.3.0`、PyTorch `2.11.0+cu128` 以及 RSL-RL `5.4.1`。该框架检出版本允许覆盖 Isaac Sim
 对旧版 Newton/MuJoCo 软件包的版本锁定，因此 `pip check` 会报告这些元数据冲突。
-应通过实际运行 Newton 训练和 PhysX 播放来验证兼容性，不能仅以安装成功作为运行兼容的依据。
+应通过实际运行 Newton 训练和播放来验证兼容性，不能仅以安装成功作为运行兼容的依据。
 完整的已安装软件包快照随验收日志保存。
 
 不要对仓库默认的外部源码路径运行 `uv sync` 来复现此 conda 环境：这些路径指向另一处
 本地 Isaac Lab。
 
-## 转换与验证
+## 模型与验证
 
-接受 NVIDIA Omniverse EULA 后执行：
+当前所有 A3U 任务使用仓库自带的被动足模型：
+`source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_passive_feet/usd/a3u_29dof_mjcf/a3u_29dof.usda`，选择 `Physics=mujoco`。
+共有 29 个主动关节和 4 个被动足关节；策略仍输出 29 维，原生弹簧不接收策略动作。
+物理步长为 1 ms，控制周期 20 ms，使用 Newton MuJoCo-Warp 原生接触。
+前掌和脚趾触地属于合法接触。动作参考仍使用原有 29 关节 NPZ，无需修改数据。
 
 ```bash
 conda activate gmt_newton
-export OMNI_KIT_ACCEPT_EULA=YES
-python scripts/convert_urdf_to_usd.py --robot a3u
 python scripts/validate_a3u_asset.py
-python -m unittest discover -s tests -v
 ```
 
-输出文件为 `source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/usd/a3u_29dof.usd`。
-它具有浮动基座、零 USD 驱动增益和 29 个活动关节，且不依赖外部资源。转换过程展开嵌套实例、
-合并固定关节，并保留 URDF 圆柱碰撞体（不转成胶囊）。训练开启自碰撞检测。Kp、Kd 与
-sonic_for_a3 的 a3_024 执行器一致；力矩和速度限制取自 A3U URDF。
+模型已包含在仓库中，无需从旧刚性足 URDF 重新转换。
+`convert_urdf_to_usd.py --robot a3u` 仍用于历史 29 关节模型，不会更新当前被动足资产。
+主动关节 Kp、Kd 和动作尺度保持原配置；详细机械参数及各任务接口见 [被动足说明](a3u_passive_feet.md)。
+旧的完整 SuperMimic checkpoint 无法恢复到 33 关节世界模型；Sonic 策略尺寸不变，但物理模型已改变。
 
 提供的动作数据包含 634 帧，采样频率为 50 Hz。加载器分别依据 `joint_names` 和
 `body_names` 映射数组，并识别 `quaternion_order=wxyz`。仿真器内部使用 xyzw 顺序。
@@ -65,8 +66,8 @@ GMT_VALIDATE_FINITE=1 python scripts/train.py \
   --logger tensorboard --run_name a3u_bones_seed_4096x50 --viz none
 ```
 
-默认使用 Newton MJWarp，物理仿真步长为 0.005 秒，求解器每步运行两个子步，策略降采样
-系数为 4（50 Hz）。每次 PPO 迭代从每个环境采集 24 步，共 98,304 个环境步，随后进行
+默认使用 Newton MJWarp，物理仿真步长为 0.001 秒，求解器每步运行一个子步，策略降采样
+系数为 20（50 Hz）。每次 PPO 迭代从每个环境采集 24 步，共 98,304 个环境步，随后进行
 5 个学习 epoch，每个 epoch 分为 4 个 minibatch。除非明确指定恢复训练，否则从零开始。
 
 A3U Sonic 的 `desired_kl` 为 `0.015`。熵系数前 20,000 轮保持 `0.01`，随后在
@@ -89,7 +90,7 @@ python scripts/summarize_training_timing.py logs/rsl_rl/A3U_flat_sonic/RUN_DIREC
 `learn_wall_s`，不计入逐轮 CSV。首次编译内核会使全新缓存下的运行慢于后续运行。
 报告耗时时应说明内核是否已缓存。
 
-## 使用 Isaac Sim PhysX 播放
+## 使用 Newton 播放
 
 ```bash
 python scripts/rsl_rl/play.py \
@@ -98,7 +99,7 @@ python scripts/rsl_rl/play.py \
   --num_envs 1 --load_run RUN_DIRECTORY --checkpoint model_49.pt \
   --max_steps 1000 --skip_export --viz kit \
   --video --video_length 1000 \
-  physics=isaacsim_physx renderer=isaacsim_rtx
+  physics=newton_mjwarp renderer=isaacsim_rtx
 ```
 
 `RUN_DIRECTORY` 是带时间戳的目录名，而非完整路径。由于迭代编号从零开始，最终

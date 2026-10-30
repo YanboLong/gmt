@@ -30,7 +30,7 @@ class RunningNorm(nn.Module):
         self.eps, self.max_count = eps, max_count
 
     @torch.no_grad()
-    def update(self, x):
+    def update(self, x, valid=None):
         x = x.detach().reshape(-1, x.shape[-1]).float()
         if not x.numel():
             return
@@ -38,9 +38,20 @@ class RunningNorm(nn.Module):
         # scalar in Python on every environment step. This also permits a single
         # full graph for collection and world-model normalization updates.
         enabled = self.count < self.max_count
-        n = x.shape[0]
-        mean, var = x.mean(0), x.var(0, unbiased=False)
+        if valid is None:
+            n = x.shape[0]
+            mean, var = x.mean(0), x.var(0, unbiased=False)
+        else:
+            # Fixed-shape reduction keeps finite-state filtering compilable.
+            weight = valid.reshape(-1, 1).to(x.dtype)
+            n = weight.sum()
+            safe_x = torch.where(weight.bool(), x, torch.zeros_like(x))
+            mean = safe_x.sum(0) / n.clamp_min(1)
+            var = ((safe_x - mean).square() * weight).sum(0) / n.clamp_min(1)
+            enabled = enabled & (n > 0)
         total = self.count + n
+        if valid is not None:
+            total = total.clamp_min(1)
         delta = mean - self.mean
         merged = (self.var * self.count + var * n + delta.square() * self.count * n / total) / total
         self.mean.copy_(torch.where(enabled, self.mean + delta * n / total, self.mean))
@@ -80,7 +91,7 @@ class WorldModel(nn.Module):
         self.math, self.amp = math, cfg.amp_dtype
         self.explicit_integration = cfg.explicit_integration
         layout = math.layout
-        size = layout.feature_dim + layout.joints + layout.context_dim
+        size = layout.feature_dim + layout.action_dim + layout.context_dim
         self.dynamics = mlp(size, cfg.world_hidden, layout.delta_dim, dynamics=True)
         self.input_norm = RunningNorm(size)
         self.output_norm = RunningNorm(layout.delta_dim, eps=1e-4)
@@ -91,9 +102,9 @@ class WorldModel(nn.Module):
         return torch.cat((self.math.features(state), action, self.math.normalize_context(context)), -1)
 
     @torch.no_grad()
-    def observe(self, state, action, context, next_state):
-        self.input_norm.update(self.inputs(state, action, context))
-        self.output_norm.update(self.target_delta(state, next_state))
+    def observe(self, state, action, context, next_state, valid=None):
+        self.input_norm.update(self.inputs(state, action, context), valid)
+        self.output_norm.update(self.target_delta(state, next_state), valid)
 
     def target_delta(self, state, next_state):
         """Direct increments in revision 4; the optional branch reads legacy model semantics."""
@@ -137,7 +148,7 @@ class MotionPolicy(nn.Module):
         goal_dim = cfg.future_frames * math.layout.goal_frame_dim
         self.encoder = mlp(goal_dim, cfg.encoder_hidden, cfg.latent_dim)
         self.decoder = mlp(
-            cfg.latent_dim + cfg.history_length * math.layout.observation_dim, cfg.decoder_hidden, math.layout.joints
+            cfg.latent_dim + cfg.history_length * math.layout.observation_dim, cfg.decoder_hidden, math.layout.action_dim
         )
         self.obs_norm = RunningNorm(math.layout.observation_dim)
         self.goal_norm = RunningNorm(goal_dim)

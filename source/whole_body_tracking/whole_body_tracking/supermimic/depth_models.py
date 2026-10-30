@@ -120,8 +120,8 @@ class TerrainWorldModel(WorldModel):
         return super().forward(state, action, (context, terrain))
 
     @torch.no_grad()
-    def observe(self, state, action, context, next_state, terrain):
-        return super().observe(state, action, (context, terrain), next_state)
+    def observe(self, state, action, context, next_state, terrain, valid=None):
+        return super().observe(state, action, (context, terrain), next_state, valid=valid)
 
 
 class TerrainMotionPolicy(MotionPolicy):

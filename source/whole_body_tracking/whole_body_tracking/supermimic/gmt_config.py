@@ -29,6 +29,11 @@ class GmtSuperMimicCfg(SuperMimicCfg):
 
 
 @dataclass
+class GmtFallRecoverySuperMimicCfg(GmtSuperMimicCfg):
+    experiment_name: str = "a3u_flat_supermimic_gmt_fall_recovery"
+
+
+@dataclass
 class GmtDepthSuperMimicCfg(DepthSuperMimicCfg):
     experiment_name: str = "a3u_depth_supermimic_gmt"
     policy_protocol: str = "supermimic_gmt_v1"

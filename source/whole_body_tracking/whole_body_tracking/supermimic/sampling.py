@@ -6,12 +6,13 @@ import torch
 
 
 class ReturnSampler:
-    def __init__(self, lengths, fps, gamma=0.99, ema=0.2, *, min_remaining_steps=1):
+    def __init__(self, lengths, fps, gamma=0.99, ema=0.2, *, min_remaining_steps=1, numerical_safety=False):
         if min_remaining_steps < 1 or int(min_remaining_steps) != min_remaining_steps:
             raise ValueError("min_remaining_steps must be a positive integer")
         self.lengths, self.fps = lengths, fps
         self.gamma, self.ema = gamma, ema
         self.min_remaining_steps = int(min_remaining_steps)
+        self.numerical_safety = numerical_safety
         # Preserve original bin IDs so old checkpoints still map to the same
         # motion/frame ranges. Eligibility changes the distribution, not IDs.
         self.counts = ((lengths - 1).float() / fps).ceil().long().clamp_min(1)
@@ -30,6 +31,14 @@ class ReturnSampler:
             raise ValueError("No motion has a valid reset frame with a next frame")
         self.uniform = self.eligible.float() / self.eligible_count
         self.past_weight = self.uniform.clone()
+        # Opt-in parity with supermimic 6a9ba33: GMT already stores G / G_max,
+        # so the reference's [-80 * G_max / 25, G_max] bound is [-3.2, 1].
+        # Device counters avoid synchronizing collection just to report repairs.
+        self._safety_counts = {
+            name: self.returns.new_zeros(())
+            for name in ("nonfinite_returns", "return_clamps", "history_repairs")
+        }
+        self._logit_clamped_bins = self.returns.new_zeros(())
 
     def _eligible_ends(self, min_remaining_steps):
         lengths = self.lengths[self.motion_ids]
@@ -39,12 +48,32 @@ class ReturnSampler:
         return torch.minimum(self.original_bin_end, lengths - required)
 
     def _hard_probabilities(self):
-        return torch.softmax((-25 * self.returns).masked_fill(~self.eligible, -torch.inf), dim=0)
+        if self.numerical_safety:
+            self._repair_returns()
+        logits = -25 * self.returns
+        if self.numerical_safety:
+            self._logit_clamped_bins.copy_(((logits.abs() > 80) & self.eligible).sum())
+            logits = logits.clamp(-80, 80)
+        return torch.softmax(logits.masked_fill(~self.eligible, -torch.inf), dim=0)
+
+    def _repair_returns(self):
+        self._safety_counts["nonfinite_returns"].add_((~torch.isfinite(self.returns)).sum())
+        self.returns.nan_to_num_(nan=0.0, posinf=0.0, neginf=0.0)
 
     def _past_probabilities(self):
+        if self.numerical_safety:
+            self._repair_past_weights()
         past = self.past_weight.masked_fill(~self.eligible, 0)
         total = past.sum()
-        return torch.where(total > 0, past / total.clamp_min(torch.finfo(past.dtype).tiny), self.uniform)
+        minimum = 1e-8 if self.numerical_safety else torch.finfo(past.dtype).tiny
+        return torch.where(total > 0, past / total.clamp_min(minimum), self.uniform)
+
+    def _repair_past_weights(self):
+        # Negative history weights cannot arise from a valid EMA, but a damaged
+        # checkpoint must not turn the mixture into negative multinomial input.
+        invalid = ~torch.isfinite(self.past_weight) | (self.past_weight < 0)
+        self._safety_counts["history_repairs"].add_(invalid.sum())
+        self.past_weight.nan_to_num_(nan=0.0, posinf=0.0, neginf=0.0).clamp_min_(0)
 
     def bins(self, motion, frame):
         local = (frame.float() / self.fps).long()
@@ -56,6 +85,12 @@ class ReturnSampler:
     @torch.no_grad()
     def update(self, bins, returns):
         """Returns are discounted simulator returns normalized by attainable return."""
+        if self.numerical_safety:
+            finite = torch.isfinite(returns)
+            self._safety_counts["nonfinite_returns"].add_((~finite).sum())
+            self._safety_counts["return_clamps"].add_((finite & ((returns < -3.2) | (returns > 1))).sum())
+            returns = torch.nan_to_num(returns, nan=0.0, posinf=1.0, neginf=-3.2).clamp(-3.2, 1.0)
+            self._repair_returns()
         sums, counts = torch.zeros_like(self.returns), torch.zeros_like(self.returns)
         sums.scatter_add_(0, bins.flatten(), returns.flatten())
         counts.scatter_add_(0, bins.flatten(), torch.ones_like(returns).flatten())
@@ -65,6 +100,10 @@ class ReturnSampler:
         self.visits += counts
 
     def sample(self, count):
+        if self.numerical_safety:
+            # Repair BEFORE lerp: otherwise even the first valid EMA increment
+            # is discarded together with the old NaN history value.
+            self._repair_past_weights()
         self.past_weight.lerp_(self._hard_probabilities(), 0.001)
         bins = torch.multinomial(self.probabilities(), count, replacement=True)
         start, end = self.bin_start[bins], self.bin_end[bins]
@@ -104,19 +143,29 @@ class ReturnSampler:
                 sampling_return_min=observed.min(),
                 sampling_return_max=observed.max(),
             )
+        if self.numerical_safety:
+            values.update({f"sampling_safety_{name}": value for name, value in self._safety_counts.items()})
+            values["sampling_safety_logit_clamped_bins"] = self._logit_clamped_bins
         return {
             name: value for name, value in zip(values, torch.stack(list(values.values())).cpu().tolist(), strict=True)
         }
 
     def state_dict(self):
-        return {
+        state = {
             **{name: getattr(self, name).clone() for name in ("returns", "visits", "past_weight")},
             "min_remaining_steps": self.min_remaining_steps,
         }
+        if self.numerical_safety:
+            state["safety_counts"] = {name: value.clone() for name, value in self._safety_counts.items()}
+        return state
 
     def load_state_dict(self, state):
         for name in ("returns", "visits", "past_weight"):
             getattr(self, name).copy_(state[name])
+        if self.numerical_safety:
+            for name, counter in self._safety_counts.items():
+                counter.copy_(state.get("safety_counts", {}).get(name, 0))
+            self._repair_returns()
         old_minimum = state.get("min_remaining_steps", 1)
         if old_minimum != self.min_remaining_steps:
             # A partial bin's previous return may have come mostly from now

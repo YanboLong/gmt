@@ -511,7 +511,7 @@ class IntegrationContractTest(unittest.TestCase):
     def test_all_supermimic_tasks_default_to_gpu_replay_compile_and_bf16_with_explicit_opt_out(self):
         from whole_body_tracking.supermimic.protocol import TASKS, policy_types
 
-        self.assertEqual(len(TASKS), 4)
+        self.assertEqual(len(TASKS), 5)
         for task in TASKS:
             with self.subTest(task=task):
                 cfg_type = policy_types(task)[0]

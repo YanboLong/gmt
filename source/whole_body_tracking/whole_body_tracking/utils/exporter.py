@@ -56,12 +56,16 @@ def attach_onnx_metadata(env: ManagerBasedRLEnv, run_path: str, path: str, filen
     onnx_path = os.path.join(path, filename)
     robot = env.scene["robot"]
     joint_stiffness, joint_damping = _effective_joint_pd(robot)
+    action = env.action_manager.get_term("joint_pos")
+    names = list(action._joint_names)
+    ids = [robot.joint_names.index(name) for name in names]
+    nominal = robot.data.default_joint_pos_nominal.cpu().tolist()
     metadata = {
         "run_path": run_path,
-        "joint_names": robot.data.joint_names,
-        "joint_stiffness": joint_stiffness,
-        "joint_damping": joint_damping,
-        "default_joint_pos": env.scene["robot"].data.default_joint_pos_nominal.cpu().tolist(),
+        "joint_names": names,
+        "joint_stiffness": [joint_stiffness[i] for i in ids],
+        "joint_damping": [joint_damping[i] for i in ids],
+        "default_joint_pos": [nominal[i] for i in ids],
         "command_names": env.command_manager.active_terms,
         "observation_names": env.observation_manager.active_terms["policy"],
         "action_scale": env.action_manager.get_term("joint_pos")._scale[0].cpu().tolist(),
@@ -354,5 +358,4 @@ class _OnnxMotionPolicyExporterTransformer1(_OnnxPolicyExporterTransformer1):
             ],
             dynamic_axes={},
         )
-
 

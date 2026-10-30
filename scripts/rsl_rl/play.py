@@ -18,6 +18,7 @@ def _dispatch_supermimic():
         "Tracking-Flat-A3U-SuperMimic-v0",
         "Tracking-Terrain-A3U-SuperMimic-v0",
         "Tracking-Flat-A3U-SuperMimic-gmt-v0",
+        "Tracking-Flat-A3U-SuperMimic-gmt-fall-recovery-v0",
         "Tracking-Terrain-A3U-SuperMimic-gmt-v0",
     }:
         player = Path(__file__).resolve().parents[1] / "supermimic/play.py"

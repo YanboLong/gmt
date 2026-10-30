@@ -34,6 +34,7 @@ def main(argv: list[str] | None = None) -> None:
         "Tracking-Flat-A3U-SuperMimic-v0",
         "Tracking-Terrain-A3U-SuperMimic-v0",
         "Tracking-Flat-A3U-SuperMimic-gmt-v0",
+        "Tracking-Flat-A3U-SuperMimic-gmt-fall-recovery-v0",
         "Tracking-Terrain-A3U-SuperMimic-gmt-v0",
     }:
         parser.error("--check is currently supported only for SuperMimic tasks")

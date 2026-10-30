@@ -59,5 +59,5 @@ class ReferenceBank:
             -1,
         )
         root = torch.where(self.root_is_com[motion][..., None, None], self.kinematics.root_from_com(root), root)
-        state = self.layout.pack(q, dq, root, torch.zeros_like(q))
+        state = self.layout.pack(q, dq, root, torch.zeros_like(q[..., : self.layout.action_dim]))
         return state, valid

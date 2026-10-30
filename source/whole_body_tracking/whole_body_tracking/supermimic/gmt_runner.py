@@ -2,25 +2,37 @@
 
 import json
 from copy import deepcopy
+from dataclasses import asdict
+
+import torch
 
 from .depth_runner import EXTRA_FIELDS, DepthSuperMimicRunner
 from .gmt_algorithm import GmtDepthSuperMimic, GmtSuperMimic
 from .gmt_contract import nominal_robot_contract
 from .gmt_replay import GmtReplayBuffer
-from .protocol import GMT_DEPTH_TASK, GMT_FLAT_TASK
+from .protocol import GMT_DEPTH_TASK, GMT_FALL_RECOVERY_TASK, GMT_FLAT_TASK
 from .runner import SuperMimicRunner, robot_contract
 
 
 def gmt_robot_contract(env):
-    from whole_body_tracking.robots.a3u import BODY_ORDER
+    from whole_body_tracking.tasks.supermimic.gmt_mdp import mass_body_names
 
+    bodies = mass_body_names(env)
+    layout = env.supermimic_math.layout
+    joints = env.scene["robot"].joint_names
+    task = GMT_FLAT_TASK
+    if hasattr(env.cfg, "depth_camera_profile"):
+        task = GMT_DEPTH_TASK
+    elif getattr(env.cfg, "fall_recovery", False):
+        task = GMT_FALL_RECOVERY_TASK
     result = robot_contract(env)
     result.update(
+        joint_names=list(joints[:layout.action_dim]),
         protocol="supermimic_gmt_v1",
-        nominal_robot=nominal_robot_contract(env, BODY_ORDER),
+        nominal_robot=nominal_robot_contract(env, bodies),
         root_body="pelvis_link",
         tracking_anchor="torso_Link",
-        task=GMT_DEPTH_TASK if hasattr(env.cfg, "depth_camera_profile") else GMT_FLAT_TASK,
+        task=task,
         observation_order=[
             "q_absolute",
             "dq_times_0.05",
@@ -35,20 +47,26 @@ def gmt_robot_contract(env):
         goal_frame_dim=64,
         motion_token={"kind": "FSQ", "tokens": 2, "dimensions": 20, "levels": 9},
         context_schema={
-            "version": 1,
-            "size": 121,
+            "version": 2 if layout.joints == 33 else 1,
+            "size": layout.context_dim,
             "fields": [
                 "contact_mu",
                 "joint_target_offset29",
                 "torso_com3",
-                "log_mass30",
-                "log_armature29",
-                "log_joint_friction29",
+                f"log_mass{layout.mass_bodies}",
+                f"log_armature{layout.joints}",
+                f"log_joint_friction{layout.joints}",
             ],
-            "mass_body_names": list(BODY_ORDER),
-            "joint_names": list(env.scene["robot"].joint_names),
+            "mass_body_names": list(bodies),
+            "joint_names": list(joints),
         },
     )
+    if getattr(env.cfg, "passive_foot", False):
+        result.update(
+            passive_foot=True,
+            sim_joint_names=list(joints),
+            fall_recovery=getattr(env.cfg, "fall_recovery", False),
+        )
     return result
 
 
@@ -64,13 +82,14 @@ class GmtRunnerMixin:
         from whole_body_tracking.tasks.supermimic.gmt_mdp import sim_context
 
         context = sim_context(env).detach()
+        layout = self.math.layout
         sections = {
             "contact_friction": (0, 1),
             "joint_offset": (1, 30),
             "torso_com": (30, 33),
-            "log_mass": (33, 63),
-            "log_armature": (63, 92),
-            "log_joint_friction": (92, 121),
+            "log_mass": (layout.context_mass.start, layout.context_mass.stop),
+            "log_armature": (layout.context_armature.start, layout.context_armature.stop),
+            "log_joint_friction": (layout.context_joint_friction.start, layout.context_joint_friction.stop),
         }
         report = {
             "context_dim": context.shape[-1],
@@ -119,20 +138,102 @@ class GmtRunnerMixin:
             solver_substeps=physics.num_substeps,
             terrain_collision=getattr(self.env.scene.terrain, "gmt_collision_representation", "plane"),
         )
+        if getattr(self.env.cfg, "passive_foot", False):
+            result["sampling_numerical_safety"] = self.env.cfg.sampler_numerical_safety
+            result["upstream_commits"] = ["6a9ba33"]
+        if getattr(self.env.cfg, "fall_recovery", False):
+            result["recovery"] = asdict(self.math.recovery)
+            result["upstream_commits"] = ["536f18d", "6a9ba33"]
         return result
 
     def make_replay(self):
+        fields = EXTRA_FIELDS if hasattr(self.env.cfg, "depth_camera_profile") else ()
+        if getattr(self.env.cfg, "passive_foot", False):
+            fields = (*fields, "physics_valid")
+        if getattr(self.env.cfg, "fall_recovery", False):
+            fields = (*fields, "recovering", "episode_step")
         return GmtReplayBuffer(
             self.cfg.replay_steps,
             self.env.num_envs,
             self.env.device if self.cfg.replay_device in {"gpu", "cuda"} else self.cfg.replay_device,
-            extra_fields=EXTRA_FIELDS if hasattr(self.env.cfg, "depth_camera_profile") else (),
+            extra_fields=fields,
+            layout=self.math.layout,
         )
 
 
 class GmtSuperMimicRunner(GmtRunnerMixin, SuperMimicRunner):
     def make_algorithm(self):
         return GmtSuperMimic(self.math, self.cfg, **push_options(self.env))
+
+    def extra_metric_tags(self):
+        tags = super().extra_metric_tags()
+        if not getattr(self.env.cfg, "passive_foot", False):
+            return tags
+        tags.update(
+            {
+                "physics_invalid_steps": "Train/physics_invalid_steps",
+                "termination/physics_invalid": "Episode_Termination/physics_invalid",
+                **{
+                    f"motion/{name}": f"Metrics/motion/{name}"
+                    for name in (
+                        "sampling_safety_nonfinite_returns",
+                        "sampling_safety_return_clamps",
+                        "sampling_safety_history_repairs",
+                        "sampling_safety_logit_clamped_bins",
+                    )
+                },
+            }
+        )
+        if getattr(self.env.cfg, "fall_recovery", False):
+            tags.update(
+                {
+                    "motion/mpjpe_recovery": "Metrics/motion/mpjpe_recovery",
+                    "recovery_survival_time": "Train/recovery_survival_time",
+                    "recovery_steps": "Train/recovery_sample_count",
+                    "recovery_episodes_ended": "Train/recovery_episodes_ended",
+                    **{
+                        f"termination/{name}": f"Episode_Termination/{name}"
+                        for name in ("recovery_height", "recovery_tilt")
+                    },
+                }
+            )
+        return tags
+
+    def record_transition_metrics(self, transition):
+        if "physics_valid" not in transition:
+            return
+        valid = transition["physics_valid"]
+        self._recovery_collection[4].add_((~valid).sum())
+        if "recovering" not in transition:
+            return
+        recovered_sample = transition["recovering"] & valid
+        ended = transition["recovering"] & (transition["terminated"] | transition["truncated"])
+        values = torch.stack(
+            (
+                (self.env.supermimic_tracking_metrics["mpjpe"] * recovered_sample).sum(),
+                recovered_sample.sum(),
+                ((transition["episode_step"] + 1) * ended).sum() * self.env.step_dt,
+                ended.sum(),
+            )
+        )
+        self._recovery_collection[:4].add_(values)
+
+    def collect(self, steps):
+        self._recovery_collection = torch.zeros(5, device=self.env.device)
+        result = super().collect(steps)
+        if getattr(self.env.cfg, "passive_foot", False):
+            error, count, survival, ended, invalid = self._recovery_collection.tolist()
+            self.collection_metrics["physics_invalid_steps"] = invalid
+        if getattr(self.env.cfg, "fall_recovery", False):
+            self.collection_metrics.update(
+                recovery_steps=count,
+                recovery_episodes_ended=ended,
+            )
+            if count:
+                self.collection_metrics["motion/mpjpe_recovery"] = error / count
+            if ended:
+                self.collection_metrics["recovery_survival_time"] = survival / ended
+        return result
 
 
 class GmtDepthSuperMimicRunner(GmtRunnerMixin, DepthSuperMimicRunner):

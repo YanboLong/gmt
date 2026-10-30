@@ -115,7 +115,8 @@ class SuperMimic:
     @torch.no_grad()
     def observe_transition(self, transition):
         state = self.transition_state(transition["state"], transition)
-        self.world.observe(state, transition["action"], transition["context"], transition["next_state"])
+        self.world.observe(state, transition["action"], transition["context"], transition["next_state"],
+                           valid=transition.get("physics_valid"))
 
     def set_iteration(self, iteration):
         lr = self.cfg.learning_rate * self.cfg.lr_factor(iteration)
@@ -148,7 +149,9 @@ class SuperMimic:
         loss = total / batch["state"].shape[0]
         last = batch["valid"][:, -1]
         error_last = (errors[-1] * last).sum() / last.sum().clamp_min(1)
-        return loss, errors[0].mean(), error_last
+        first = batch["valid"][:, 0]
+        error_first = (errors[0] * first).sum() / first.sum().clamp_min(1)
+        return loss, error_first, error_last
 
     def fit_world(self, replay, bank=None):
         losses = []
@@ -205,6 +208,12 @@ class SuperMimic:
         observation = self.math.noisy_observation(next_state, context, next_reference)
         return next_state, action, torch.cat((history[:, 1:], observation[:, None]), 1)
 
+    def imagination_reward_terms(self, seed, state, action, next_state, reference, context):
+        return self._reward_terms(state, action, next_state, reference, context)
+
+    def imagination_continuation(self, seed, state, reference):
+        return self._continuation(state, reference)
+
     def imagine(self, seed, bank):
         cfg = self.cfg
         state, context, history = seed["state"], seed["context"], seed["history"]
@@ -221,11 +230,13 @@ class SuperMimic:
         contexts = context.unsqueeze(0).expand(cfg.horizon + 1, -1, -1)
         references = refs[:, : cfg.horizon + 1].transpose(0, 1)
         # Rewards need gradients through the entire imagined trajectory.
-        reward_terms = self._reward_terms(states[:-1], actions, states[1:], references[1:], contexts[:-1])
+        reward_terms = self.imagination_reward_terms(
+            seed, states[:-1], actions, states[1:], references[1:], contexts[:-1]
+        )
         reward = sum(reward_terms.values())
         active = valid[:, 1 : cfg.horizon + 1].T
         reward = reward * active
-        cont = self._continuation(states[1:], references[1:]) * active
+        cont = self.imagination_continuation(seed, states[1:], references[1:]) * active
         # Only the terminal bootstrap enters the actor objective. Building FK
         # and critic graphs for all H+1 states needlessly retains their activations
         # alongside the BPTT graph (and can exhaust a 24 GiB GPU).
@@ -282,6 +293,8 @@ class SuperMimic:
         for _ in range(128):
             sample = replay.seeds(2 * count, self.cfg.history_length, self.math.default_q.device)
             valid = sample["frame"] + self.cfg.horizon < bank.lengths[sample["motion"]]
+            if "physics_valid" in sample:
+                valid &= sample["physics_valid"]
             ids = valid.nonzero(as_tuple=True)[0][: count - found]
             if len(ids):
                 chunks.append({key: value[ids] for key, value in sample.items()})

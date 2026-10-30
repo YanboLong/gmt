@@ -1,5 +1,8 @@
 # A3U 单阶段深度与地形 SuperMimic
 
+> 2026-10-29 更新：当前 A3U 任务已统一为被动足模型，33 个仿真关节、29 个策略动作，1 ms 物理步长 / 20 ms 控制周期。原策略输入和编码协议保留，世界模型扩展至 33 关节。旧 29 关节 checkpoint 可按原协议导出，但不能直接完整续训。地形参考和碰撞也使用新足部几何。详见 [被动足说明](a3u_passive_feet.md)。
+
+
 任务名：`Tracking-Terrain-A3U-SuperMimic-v0`。使用 GMT 的 `scripts/train.py`、TensorBoard、checkpoint 和导出流程。原来的 `Tracking-Flat-A3U-SuperMimic-v0` 保持独立。
 
 ## 相机安装与标定

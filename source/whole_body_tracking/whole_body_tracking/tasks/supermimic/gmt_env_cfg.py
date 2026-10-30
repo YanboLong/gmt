@@ -1,4 +1,4 @@
-"""Separate GMT SuperMimic presets; existing SuperMimic task defaults are unchanged."""
+"""GMT actor protocols and recorded randomization on the shared passive A3U asset."""
 
 from copy import deepcopy
 
@@ -6,26 +6,15 @@ from isaaclab.managers import EventTermCfg
 from isaaclab.utils import configclass
 
 from whole_body_tracking.supermimic.gmt_randomization import DEFAULT_DYNAMICS_RANGES, push_interval_steps
-from whole_body_tracking.tasks.tracking.presets import TrackingPhysicsCfg
+from whole_body_tracking.tasks.tracking.presets import TrackingPhysicsCfg, a3u_passive_physics
 
-from . import gmt_mdp
+from . import gmt_mdp, passive_mdp, recovery_mdp
 from .env_cfg import A3USuperMimicEnvCfg
 from .terrain_env_cfg import A3USuperMimicTerrainEnvCfg
 
 
 def _newton_physics():
-    physics = deepcopy(TrackingPhysicsCfg().newton_mjwarp)
-    physics.solver_cfg.class_type = "whole_body_tracking.supermimic.gmt_physics:NewtonGmtMJWarpManager"
-    physics.solver_cfg.njmax = 512
-    # This copied NewtonCfg has already run __post_init__, which derives the
-    # dispatch class from solver_cfg. Keep that derived value in sync.
-    physics.class_type = physics.solver_cfg.class_type
-    physics.solver_cfg.use_mujoco_contacts = True
-    physics.collision_cfg = None
-    # Environment decimation already calls the simulator four times at 5 ms.
-    # An extra Newton subdivision here would change the reference integration.
-    physics.num_substeps = 1
-    return physics
+    return a3u_passive_physics()
 
 
 @configclass
@@ -37,7 +26,7 @@ class GmtSuperMimicPhysicsCfg(TrackingPhysicsCfg):
 def configure_gmt_variant(cfg):
     """Update only the independent config instance created for a new task ID."""
     cfg.sim.physics = GmtSuperMimicPhysicsCfg()
-    cfg.sim.dt, cfg.decimation = 0.005, 4
+    cfg.sim.dt, cfg.decimation = 0.001, 20
     cfg.sim.render_interval = cfg.decimation
     cfg.commands.motion.anchor_body_name = "torso_Link"
     cfg.observations.state.value.func = gmt_mdp.state_observation
@@ -54,6 +43,9 @@ def configure_gmt_variant(cfg):
 @configclass
 class A3UGmtSuperMimicEnvCfg(A3USuperMimicEnvCfg):
     gmt_variant: bool = True
+    passive_foot: bool = True
+    fall_recovery: bool = False
+    sampler_numerical_safety: bool = True
     dynamics_randomization: bool = True
     gmt_dynamics: dict = deepcopy(DEFAULT_DYNAMICS_RANGES)
     push_enabled: bool = True
@@ -63,12 +55,55 @@ class A3UGmtSuperMimicEnvCfg(A3USuperMimicEnvCfg):
     def __post_init__(self):
         super().__post_init__()
         configure_gmt_variant(self)
+        from whole_body_tracking.robots.a3u import JOINT_ORDER
+        from whole_body_tracking.robots.a3u_passive import A3U_PASSIVE_CFG
+
+        self.scene.robot = A3U_PASSIVE_CFG.replace(prim_path=self.scene.robot.prim_path)
+        self.actions.joint_pos.joint_names = list(JOINT_ORDER)
+        self.actions.joint_pos.preserve_order = True
+        self.commands.motion.reference_joint_names = tuple(JOINT_ORDER)
+        self.commands.motion.class_type = passive_mdp.PassiveMotionCommand
+        self.rewards.tracking.func = passive_mdp.capture_reward
+        self.terminations.fallen.func = passive_mdp.fallen
+        # The light passive toe needs 1 ms integration; actions remain at 50 Hz.
+        physics = _newton_physics()
+        physics.solver_cfg.njmax = 1024
+        self.sim.physics.newton_mjwarp = physics
+        self.sim.physics.default = physics
+        self.sim.dt, self.decimation = 0.001, 20
+        self.sim.render_interval = self.decimation
 
     def play_mode(self):
         super().play_mode()
         self.dynamics_randomization = False
         self.push_enabled = False
         self.events.recorded_dynamics = None
+
+
+@configclass
+class A3UGmtSuperMimicFallRecoveryEnvCfg(A3UGmtSuperMimicEnvCfg):
+    """Passive-foot tracking with randomized fallen starts and get-up objectives."""
+
+    fall_recovery: bool = True
+    recovery_probability: float = 0.15
+    recovery_grace_s: float = 3.0
+    recovery_force: bool = False
+    recovery_height_fraction: float = 0.6
+    recovery_upright_min: float = 0.7
+    recovery_align_height: float = 0.2
+    recovery_align_gravity: float = 0.35
+    recovery_height_std: float = 0.6
+    recovery_ground_clearance: float = 0.01
+
+    def __post_init__(self):
+        super().__post_init__()
+        self.commands.motion.class_type = recovery_mdp.FlatRecoveryMotionCommand
+        self.rewards.tracking.func = recovery_mdp.capture_reward
+        self.terminations.fallen.func = recovery_mdp.fallen
+
+    def play_mode(self):
+        super().play_mode()
+        self.recovery_probability = 0.0
 
 
 @configclass

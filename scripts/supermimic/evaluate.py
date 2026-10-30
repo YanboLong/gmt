@@ -60,9 +60,10 @@ def main():
         checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True, mmap=True)
         validate_checkpoint(checkpoint)
     task = checkpoint["contract"]["task"] if checkpoint else "Tracking-Flat-A3U-SuperMimic-v0"
-    if task not in ("Tracking-Flat-A3U-SuperMimic-v0", "Tracking-Flat-A3U-SuperMimic-gmt-v0"):
-        raise ValueError("Use scripts/play.py --task TASK --eval_steps N for terrain checkpoints")
-    from whole_body_tracking.supermimic.protocol import policy_types
+    from whole_body_tracking.supermimic.protocol import FLAT_TASKS, GMT_FALL_RECOVERY_TASK, GMT_TASKS, policy_types
+
+    if task not in FLAT_TASKS:
+        raise ValueError("Use scripts/rsl_rl/play.py --task TASK --eval_steps N for terrain checkpoints")
 
     cfg_type, _, _, actor_type = policy_types(task)
     cfg, _ = resolve_env_cfg_with_presets(task, overrides, agent_cfg_entry_point=None)
@@ -85,6 +86,10 @@ def main():
             )
         cfg.reward_body_velocity = checkpoint["contract"]["reward_body_velocity"]
         cfg.commands.motion.reset_hard_limits = checkpoint["config"].get("algorithm_revision", 2) >= 4
+        if checkpoint["contract"].get("passive_foot", False) or task == GMT_FALL_RECOVERY_TASK:
+            from whole_body_tracking.supermimic.recovery import restore_recovery_contract
+
+            restore_recovery_contract(cfg, checkpoint["contract"], overrides)
     if args.check:
         print(
             json.dumps(
@@ -112,7 +117,7 @@ def main():
         _bootstrap.ensure_urdf_physx_schemas()
         env = gym.make(task, cfg=cfg).unwrapped
         try:
-            if task.endswith("-gmt-v0"):
+            if task in GMT_TASKS:
                 from whole_body_tracking.supermimic.gmt_runner import gmt_robot_contract
 
                 actual = gmt_robot_contract(env)
@@ -130,6 +135,10 @@ def main():
                 bucket_by_length=args.bucket_by_length,
                 initialization_excluded=True,
             )
+            if hasattr(env.supermimic_math, "recovery"):
+                from dataclasses import asdict
+
+                metadata["recovery"] = asdict(env.supermimic_math.recovery)
             args.output.with_suffix(".timing.json").write_text(json.dumps(metadata, indent=2) + "\n")
             print(json.dumps(summary, indent=2))
         finally:

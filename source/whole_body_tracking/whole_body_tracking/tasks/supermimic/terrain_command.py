@@ -100,8 +100,9 @@ class TerrainMotionCommand(mdp.SuperMimicMotionCommand):
         reference = reference[:, 0]
         q, dq, _, _ = self.reference_bank.layout.unpack(reference)
         bodies = mdp.tracking_math(self._env).bodies(reference)
-        self._cached_joint_pos[ids] = q
-        self._cached_joint_vel[ids] = dq
+        n = self.reference_bank.layout.action_dim
+        self._cached_joint_pos[ids] = q[..., :n]
+        self._cached_joint_vel[ids] = dq[..., :n]
         self._cached_body_pos_w[ids] = bodies[..., :3] + self._env_origins[ids, None]
         self._cached_body_quat_w[ids] = bodies[..., 3:7]
         self._cached_body_lin_vel_w[ids] = bodies[..., 7:10]
@@ -129,7 +130,8 @@ class TerrainMotionCommand(mdp.SuperMimicMotionCommand):
             root[:, :3] += noise(self.cfg.pose_range, ("x", "y", "z"))
             root[:, 3:7] = quat_mul(quat_exp(noise(self.cfg.pose_range, ("roll", "pitch", "yaw"))), root[:, 3:7])
             root[:, 7:] += noise(self.cfg.velocity_range, ("x", "y", "z", "roll", "pitch", "yaw"))
-            q += torch.empty_like(q).uniform_(*self.cfg.joint_position_range)
+            active = self.reference_bank.layout.action_dim
+            q[:, :active] += torch.empty_like(q[:, :active]).uniform_(*self.cfg.joint_position_range)
             mdp.reset_calibration(self._env, env_ids)
         limits = mdp.tensor(
             self.robot.data.joint_pos_limits if self.cfg.reset_hard_limits else self.robot.data.soft_joint_pos_limits

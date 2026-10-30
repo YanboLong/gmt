@@ -1,6 +1,7 @@
 """Compact articulated state, reference-only goals, and differentiable MDP heads.
 
-State is [q(29), dq(29), pelvis link pose/velocity(13), previous action(29)].
+State is [q, dq, pelvis link pose/velocity(13), previous action(29)].
+Passive-foot tasks have 33 simulated coordinates; historical rigid-foot states have 29.
 Body states are derived by FK, never predicted independently. All quaternions are xyzw.
 """
 
@@ -19,24 +20,29 @@ class StateLayout:
     bodies: int = 14
 
     @property
+    def action_dim(self):
+        """Controlled joints; specialized layouts may also simulate passive joints."""
+        return self.joints
+
+    @property
     def physical_dim(self):
         return 2 * self.joints + 13
 
     @property
     def state_dim(self):
-        return self.physical_dim + self.joints
+        return self.physical_dim + self.action_dim
 
     @property
     def observation_dim(self):
-        return 3 * self.joints + 12  # proprioception plus reference-relative orientation (6D)
+        return 3 * self.action_dim + 12  # proprioception plus reference-relative orientation (6D)
 
     @property
     def goal_frame_dim(self):
-        return 2 * self.joints + 15  # root displacement/orientation, local v/omega, q/dq
+        return 2 * self.action_dim + 15  # root displacement/orientation, local v/omega, active q/dq
 
     @property
     def context_dim(self):
-        return self.joints + 4
+        return self.action_dim + 4
 
     @property
     def feature_dim(self):
@@ -59,6 +65,31 @@ class StateLayout:
         return torch.cat((q, dq, root, previous_action), -1)
 
 
+@dataclass(frozen=True)
+class PassiveStateLayout(StateLayout):
+    """Legacy actor protocol with all 33 physical coordinates in the dynamics."""
+    joints: int = 33
+
+    def __post_init__(self):
+        if self.joints != 33:
+            raise ValueError("Passive A3U requires 29 active plus four passive joints")
+
+    @property
+    def action_dim(self):
+        return 29
+
+    def pack(self, q, dq, root, previous_action):
+        def padded(value):
+            if value.shape[-1] == self.joints:
+                return value
+            if value.shape[-1] != self.action_dim:
+                raise ValueError("Passive A3U references require 29 active or 33 simulated coordinates")
+            return torch.cat((value, value.new_zeros(*value.shape[:-1], self.joints - self.action_dim)), -1)
+        if previous_action.shape[-1] != self.action_dim:
+            raise ValueError("Passive A3U has 29 policy actions")
+        return super().pack(padded(q), padded(dq), root, previous_action)
+
+
 class TrackingMath(nn.Module):
     def __init__(self, layout, default_q, lower, upper, dt=0.02, kinematics=None, reward_body_velocity="link_origin"):
         super().__init__()
@@ -70,15 +101,16 @@ class TrackingMath(nn.Module):
         self.register_buffer("default_q", default_q.clone())
         self.register_buffer("lower", lower.clone())
         self.register_buffer("upper", upper.clone())
+        active_default = default_q[:layout.action_dim]
         self.register_buffer(
             "obs_noise",
             torch.cat(
                 (
-                    torch.full_like(default_q, 0.01),
-                    torch.full_like(default_q, 0.5),
+                    torch.full_like(active_default, 0.01),
+                    torch.full_like(active_default, 0.5),
                     default_q.new_full((3,), 0.2),
                     default_q.new_full((3,), 0.05),
-                    torch.zeros_like(default_q),
+                    torch.zeros_like(active_default),
                     default_q.new_full((6,), 0.05),
                 )
             ),
@@ -86,7 +118,7 @@ class TrackingMath(nn.Module):
         self.register_buffer(
             "context_scale",
             torch.cat(
-                (default_q.new_ones(1), torch.full_like(default_q, 0.01), default_q.new_tensor([0.025, 0.05, 0.05]))
+                (default_q.new_ones(1), torch.full_like(active_default, 0.01), default_q.new_tensor([0.025, 0.05, 0.05]))
             ),
         )
         self.register_buffer(
@@ -131,13 +163,14 @@ class TrackingMath(nn.Module):
 
     def observation(self, state, context, reference):
         q, dq, root, prev = self.layout.unpack(state)
+        n = self.layout.action_dim
         _, _, ref_root, _ = self.layout.unpack(reference)
         inv = quat_inv(unit_quat(root[..., 3:7]))
         gravity = rotate(inv, state.new_tensor([0.0, 0.0, -1.0]))
         omega = rotate(inv, root[..., 10:13])
         relative = rotation_6d(quat_mul(inv, unit_quat(ref_root[..., 3:7])))
         return torch.cat(
-            (q - self.default_q - context[..., 1 : 1 + self.layout.joints], dq, omega, gravity, prev, relative), -1
+            (q[..., :n] - self.default_q[:n] - context[..., 1 : 1 + n], dq[..., :n], omega, gravity, prev, relative), -1
         )
 
     def noisy_observation(self, state, context, reference):
@@ -161,8 +194,8 @@ class TrackingMath(nn.Module):
                 ori,
                 rotate(inv_root, root[..., 7:10]),
                 rotate(inv_root, root[..., 10:13]),
-                q - self.default_q,
-                dq / 10,
+                q[..., :self.layout.action_dim] - self.default_q[:self.layout.action_dim],
+                dq[..., :self.layout.action_dim] / 10,
             ),
             -1,
         ).flatten(-2)
@@ -211,10 +244,10 @@ class TrackingMath(nn.Module):
                 error_body_rot_global=angle_squared(r[..., 3:7], b[..., 3:7]).sqrt().mean(-1),
                 error_body_lin_vel=(r[..., 7:10] - b[..., 7:10]).norm(dim=-1).mean(-1),
                 error_body_ang_vel=(r[..., 10:13] - b[..., 10:13]).norm(dim=-1).mean(-1),
-                error_joint_pos=(q - rq).norm(dim=-1),
-                error_joint_vel=(dq - rdq).norm(dim=-1),
-                error_joint_pos_rms=(q - rq).square().mean(-1).sqrt(),
-                error_joint_vel_rms=(dq - rdq).square().mean(-1).sqrt(),
+                error_joint_pos=(q - rq)[..., :self.layout.action_dim].norm(dim=-1),
+                error_joint_vel=(dq - rdq)[..., :self.layout.action_dim].norm(dim=-1),
+                error_joint_pos_rms=(q - rq)[..., :self.layout.action_dim].square().mean(-1).sqrt(),
+                error_joint_vel_rms=(dq - rdq)[..., :self.layout.action_dim].square().mean(-1).sqrt(),
             )
             diagnostics["mpjpe"] = diagnostics["error_body_pos"] * 1000
         return {

@@ -67,6 +67,23 @@ validate_contract = load_contract_functions()
 
 
 class GmtContractTests(unittest.TestCase):
+    def test_material_binding_repair_accepts_only_the_verified_asset_pair(self):
+        from whole_body_tracking.supermimic.asset_compat import (
+            PASSIVE_MATERIAL_REPAIR_NEW, PASSIVE_MATERIAL_REPAIR_OLD,
+        )
+
+        actual = {"asset_hash": PASSIVE_MATERIAL_REPAIR_NEW, "step_dt": .02}
+        saved = {"asset_hash": PASSIVE_MATERIAL_REPAIR_OLD, "step_dt": .02}
+        validate_contract(actual, saved)
+        for changed in (
+            dict(actual, asset_hash="different asset"),
+            dict(actual, step_dt=.01),
+        ):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                validate_contract(changed, saved)
+        with self.assertRaises(ValueError):
+            validate_contract(saved, actual)
+
     def test_train_snapshot_matches_play_after_randomization_and_resets(self):
         train, play = environment(), environment(play=True)
         train.gmt_nominal_robot_contract = contract.snapshot_nominal_robot(train.scene["robot"], BODY_ORDER)

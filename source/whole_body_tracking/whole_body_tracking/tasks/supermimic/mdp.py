@@ -19,17 +19,22 @@ def tensor(value):
 
 
 def tracking_math(env):
+    if getattr(getattr(env, "cfg", None), "gmt_variant", False):
+        from . import gmt_mdp
+
+        return gmt_mdp.tracking_math(env)
     if not hasattr(env, "supermimic_math"):
         robot = env.scene["robot"]
         cmd = env.command_manager.get_term("motion")
         limits = tensor(robot.data.soft_joint_pos_limits)[0]
+        layout, kinematics = cmd.reference_bank.layout, cmd.reference_bank.kinematics
         env.supermimic_math = TrackingMath(
-            StateLayout(len(robot.joint_names), len(cmd.cfg.body_names)),
+            layout,
             tensor(robot.data.default_joint_pos)[0],
             limits[:, 0],
             limits[:, 1],
             dt=env.step_dt,
-            kinematics=A3UKinematics(robot.joint_names, cmd.cfg.body_names),
+            kinematics=kinematics,
             reward_body_velocity=env.cfg.reward_body_velocity,
         )
     return env.supermimic_math
@@ -60,6 +65,10 @@ def next_reference(env):
 
 
 def fallen(env):
+    if getattr(getattr(env, "cfg", None), "passive_foot", False):
+        from .passive_mdp import finite_step_data
+
+        return finite_step_data(env, tracking_math(env))["fallen"]
     return tracking_math(env).terminated(state_observation(env), next_reference(env))
 
 
@@ -70,6 +79,11 @@ def clip_end(env):
 
 def capture_reward(env):
     """The returned reward is dt-compensated because RewardManager multiplies by dt."""
+    if getattr(getattr(env, "cfg", None), "passive_foot", False):
+        from .passive_mdp import capture_finite_transition, finite_step_data
+
+        math = tracking_math(env)
+        return capture_finite_transition(env, math, finite_step_data(env, math))
     start = env.supermimic_transition
     next_state = state_observation(env).clone()
     action = env.action_manager.action.clone()
@@ -162,11 +176,8 @@ def calibration_and_com(env, env_ids):
     robot = env.scene["robot"]
     math = tracking_math(env)
     ids = torch.arange(env.num_envs, device=env.device) if env_ids is None else env_ids.to(env.device).long()
-    offset = torch.empty(len(ids), math.layout.joints, device=env.device).uniform_(-0.01, 0.01)
-    tensor(robot.data.default_joint_pos)[ids] = math.default_q + offset
-    env.action_manager.get_term("joint_pos")._offset[ids] = math.default_q + offset
+    reset_calibration(env, ids)
     context = sim_context(env)
-    context[ids, 1 : 1 + math.layout.joints] = offset
     body_ids = torch.tensor([robot.body_names.index("torso_Link")], device=env.device, dtype=torch.int32)
     if not hasattr(env, "supermimic_nominal_com"):
         env.supermimic_nominal_com = tensor(robot.data.body_com_pose_b).clone()
@@ -183,11 +194,16 @@ def calibration_and_com(env, env_ids):
 
 def reset_calibration(env, ids):
     """vibed resamples encoder/setpoint offsets each episode, with fixed friction/COM."""
+    if getattr(getattr(env, "cfg", None), "gmt_variant", False):
+        from . import gmt_mdp
+
+        return gmt_mdp.reset_calibration(env, ids)
     math = tracking_math(env)
-    offset = torch.empty(len(ids), math.layout.joints, device=env.device).uniform_(-0.01, 0.01)
-    tensor(env.scene["robot"].data.default_joint_pos)[ids] = math.default_q + offset
-    env.action_manager.get_term("joint_pos")._offset[ids] = math.default_q + offset
-    sim_context(env)[ids, 1 : 1 + math.layout.joints] = offset
+    n = math.layout.action_dim
+    offset = torch.empty(len(ids), n, device=env.device).uniform_(-0.01, 0.01)
+    tensor(env.scene["robot"].data.default_joint_pos)[ids, :n] = math.default_q[:n] + offset
+    env.action_manager.get_term("joint_pos")._offset[ids] = math.default_q[:n] + offset
+    sim_context(env)[ids, 1 : 1 + n] = offset
 
 
 class SuperMimicMotionCommand(MotionCommand):
@@ -205,15 +221,18 @@ class SuperMimicMotionCommand(MotionCommand):
         if not isfinite(cfg.reset_min_remaining_s) or cfg.reset_min_remaining_s < 0:
             raise ValueError("reset_min_remaining_s must be finite and nonnegative")
         self.return_sampler = ReturnSampler(
-            self.motion_lengths, fps, min_remaining_steps=max(1, ceil(cfg.reset_min_remaining_s * fps))
+            self.motion_lengths,
+            fps,
+            min_remaining_steps=max(1, ceil(cfg.reset_min_remaining_s * fps)),
+            numerical_safety=getattr(getattr(env, "cfg", None), "sampler_numerical_safety", False),
         )
-        layout = StateLayout(len(self.robot.joint_names), len(cfg.body_names))
+        layout, kinematics = self._reference_layout_and_kinematics()
         self.reference_bank = ReferenceBank(
             self.motion_tensors,
             self.motion_offsets,
             self.motion_lengths,
             layout,
-            A3UKinematics(self.robot.joint_names, cfg.body_names),
+            kinematics,
             motion_velocity_modes(self.motion_files, cfg.reference_velocity),
         )
         modes = self.reference_bank.velocity_modes
@@ -225,6 +244,22 @@ class SuperMimicMotionCommand(MotionCommand):
         self.start_bin = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         self.failed = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
         self.return_lengths = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+
+    def _reference_layout_and_kinematics(self):
+        if getattr(self._env.cfg, "passive_foot", False):
+            from whole_body_tracking.supermimic.passive_kinematics import PassiveA3UKinematics
+            from whole_body_tracking.supermimic.state import PassiveStateLayout
+
+            layout = PassiveStateLayout(len(self.robot.joint_names), len(self.cfg.body_names))
+            if getattr(self._env.cfg, "gmt_variant", False):
+                from whole_body_tracking.supermimic.gmt_state import GmtStateLayout
+
+                layout = GmtStateLayout(layout.joints, layout.bodies, active_joints=29, mass_bodies=34)
+            return layout, PassiveA3UKinematics(self.robot.joint_names, self.cfg.body_names)
+        return (
+            StateLayout(len(self.robot.joint_names), len(self.cfg.body_names)),
+            A3UKinematics(self.robot.joint_names, self.cfg.body_names),
+        )
 
     def _update_metrics(self):
         # Runner logs pre-reset diagnostics from capture_reward. Calling the parent's
@@ -248,7 +283,8 @@ class SuperMimicMotionCommand(MotionCommand):
             root[:, :3] += noise(self.cfg.pose_range, ("x", "y", "z"))
             root[:, 3:7] = quat_mul(quat_exp(noise(self.cfg.pose_range, ("roll", "pitch", "yaw"))), root[:, 3:7])
             root[:, 7:] += noise(self.cfg.velocity_range, ("x", "y", "z", "roll", "pitch", "yaw"))
-            q += torch.empty_like(q).uniform_(*self.cfg.joint_position_range)
+            active = self.reference_bank.layout.action_dim
+            q[:, :active] += torch.empty_like(q[:, :active]).uniform_(*self.cfg.joint_position_range)
             reset_calibration(self._env, env_ids)
         limits = tensor(
             self.robot.data.joint_pos_limits if self.cfg.reset_hard_limits else self.robot.data.soft_joint_pos_limits

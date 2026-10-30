@@ -350,6 +350,7 @@ def proprioception_observations(
     history_length: int = 10,
     apply_noise: bool = True,
     history_key: str | None = None,
+    asset_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
 ) -> torch.Tensor:
     """获取本体感受观测信息。
     
@@ -374,11 +375,11 @@ def proprioception_observations(
     if apply_noise:
         base_ang = base_ang + torch.empty_like(base_ang).uniform_(-0.2, 0.2)
     
-    joint_pos = mdp.joint_pos(env)
+    joint_pos = mdp.joint_pos(env, asset_cfg)
     if apply_noise:
         joint_pos = joint_pos + torch.empty_like(joint_pos).uniform_(-0.01, 0.01)
     
-    joint_vel = mdp.joint_vel(env)
+    joint_vel = mdp.joint_vel(env, asset_cfg)
     if apply_noise:
         joint_vel = joint_vel + torch.empty_like(joint_vel).uniform_(-0.5, 0.5)
     

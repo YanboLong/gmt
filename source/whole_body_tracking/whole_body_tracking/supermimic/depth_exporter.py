@@ -89,7 +89,7 @@ def load_depth_actor(checkpoint):
     payload = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
     if payload.get("format_version") != 2:
         raise ValueError("Depth SuperMimic requires checkpoint format_version=2")
-    from .protocol import policy_types
+    from .protocol import GMT_TASKS, policy_types
 
     contract = payload["contract"]
     _, map_cfg = _validate_perception_contract(contract)
@@ -98,11 +98,26 @@ def load_depth_actor(checkpoint):
     cfg.validate()
     state = payload["algorithm"]["actor"]
     with torch.random.fork_rng(devices=[]):
-        fk = A3UKinematics(contract["joint_names"], contract["tracked_body_names"])
-        if fk.asset_hash != contract["asset_hash"]:
+        if contract.get("passive_foot", False):
+            from .gmt_state import GmtStateLayout
+            from .passive_kinematics import PassiveA3UKinematics
+            from .state import PassiveStateLayout
+
+            sim_names, active_names = contract["sim_joint_names"], contract["joint_names"]
+            if len(sim_names) != 33 or len(active_names) != 29 or sim_names[:29] != active_names:
+                raise ValueError("Passive-foot checkpoint joint order must be 29 active then 4 passive joints")
+            fk = PassiveA3UKinematics(sim_names, contract["tracked_body_names"])
+            layout = (GmtStateLayout(33, len(fk.body_names), active_joints=29, mass_bodies=34)
+                      if contract["task"] in GMT_TASKS else PassiveStateLayout(33, len(fk.body_names)))
+        else:
+            fk = A3UKinematics(contract["joint_names"], contract["tracked_body_names"])
+            layout = layout_type(len(contract["joint_names"]), len(contract["tracked_body_names"]))
+        from .asset_compat import asset_hashes_match
+
+        if not asset_hashes_match(fk.asset_hash, contract["asset_hash"]):
             raise ValueError("Checkpoint and current A3U asset differ")
         math = math_type(
-            layout_type(len(contract["joint_names"]), len(contract["tracked_body_names"])),
+            layout,
             state["math.default_q"],
             state["math.lower"],
             state["math.upper"],
@@ -255,9 +270,9 @@ def export_depth_checkpoint(checkpoint, output=None):
             [1, 7],
         ],
         output_name="actions",
-        output_shape=[1, math.layout.joints],
+        output_shape=[1, math.layout.action_dim],
         contract=payload["contract"],
-        default_q=math.default_q.tolist(),
+        default_q=math.default_q[:math.layout.action_dim].tolist(),
         history_length=cfg["history_length"],
         future_frames=cfg["future_frames"],
         training_config=cfg,
