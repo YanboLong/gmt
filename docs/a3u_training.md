@@ -75,6 +75,25 @@ A3U Sonic 的 `desired_kl` 为 `0.015`。熵系数前 20,000 轮保持 `0.01`，
 丢弃该轮尚未更新的完整 rollout、重置全部环境，并重试同一 PPO 迭代。连续 5 次失败则停止，
 以免在持续异常下无限重试；记录写入运行目录的 `discarded_rollouts.log`。
 
+多卡训练使用 `torchrun`；`--num_envs` 是每张卡的环境数，例如 8 卡 × 8192 共
+65,536 个环境。任意 rank 发现非有限采样时，所有 rank 在进入 PPO 更新前统一丢弃
+该轮，并恢复观察归一化统计。环境重置与正常采样都在 `torch.inference_mode()` 内执行，
+避免修改采样期间生成的 inference tensor 时抛异常。
+
+```bash
+GMT_VALIDATE_FINITE=1 python -m torch.distributed.run --standalone --nproc_per_node=8 \
+  scripts/train.py --task Tracking-Flat-A3U-Sonic-v0 --motion_file ./data \
+  --num_envs 8192 --max_iterations 100000 --logger tensorboard \
+  --run_name a3u_gmt_8gpu --distributed --viz none
+```
+
+动作数组全为有限值仍可能包含不合理的初始化跳变。原始 `xsens/20261026.npz`
+在首个 20 ms 内根位置跳变 2.84 m，导出的刚体线速度最高约 150 m/s；单卡对照中，
+原始文件连续 5 次采样失败，裁去开头 3 帧并重新计算速度后完成两轮训练。
+`tools/trim_motion_prefix.py SOURCE DESTINATION --frames 3` 可复现该修复：只写新文件，
+保留其余姿态及名称，并记录源文件哈希、裁剪帧数和时长。先备份原数据，再替换训练文件；
+已经带有 `prefix_trim` 记录的修复文件不应重复处理。不要通过关闭有限值检查来隐藏异常。
+
 `GMT_VALIDATE_FINITE=1` 检查原始观察、奖励、动作、损失和策略参数，避免观察值清理掩盖
 无效数值。运行结果将解析后的配置、关节与刚体布局、TensorBoard 数据、checkpoint、
 `iteration_timings.csv`、`startup_timing.json` 和 `training_completion.json` 写入

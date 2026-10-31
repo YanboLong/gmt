@@ -76,6 +76,34 @@ class OnPolicyRunner:
         if str(self.device).startswith("cuda"):
             torch.cuda.synchronize(self.device)
 
+    def _synchronize_rollout_error(self, error):
+        """All ranks must discard together before any rank enters PPO collectives."""
+        if not self.is_distributed:
+            return error
+        # Collectives may write their output outside the calling inference context.
+        with torch.inference_mode(False):
+            failed = torch.tensor(int(error is not None), device=self.device)
+            torch.distributed.all_reduce(failed, op=torch.distributed.ReduceOp.MAX)
+            if not failed.item():
+                return None
+            errors = [None] * torch.distributed.get_world_size()
+            torch.distributed.all_gather_object(errors, str(error) if error is not None else None)
+        return FloatingPointError("; ".join(f"rank {rank}: {message}" for rank, message in enumerate(errors) if message))
+
+    @torch.inference_mode()
+    def _reset_after_discard(self):
+        # Simulator metrics and recurrent state may have been created during rollout.
+        raw_obs, info = self.env.reset()
+        obs, extras = split_rsl_rl_obs(raw_obs, info)
+        obs = obs.to(self.device)
+        critic = extras["observations"].get(self.privileged_obs_type, obs).to(self.device)
+        command = None
+        if self.clean_command_obs_type is not None:
+            command = extras["observations"][self.clean_command_obs_type].to(self.device)
+        self._check_finite(reset_observations=obs, reset_critic=critic, reset_command=command)
+        self.alg.policy.reset(torch.ones(self.env.num_envs, dtype=torch.bool, device=self.device))
+        return obs.clamp(-50.0, 50.0), critic.clamp(-50.0, 50.0), command
+
     def __init__(self, env: VecEnv, train_cfg: dict, log_dir: str | None = None, device="cpu"):
         self.cfg = train_cfg
         self.alg_cfg = train_cfg["algorithm"]
@@ -473,6 +501,8 @@ class OnPolicyRunner:
                             cur_ereward_sum[new_ids] = 0
                             cur_ireward_sum[new_ids] = 0
 
+                if self.discard_nonfinite_rollouts:
+                    rollout_error = self._synchronize_rollout_error(rollout_error)
                 if rollout_error is None:
                     self._sync_timing()
                     stop = time.perf_counter()
@@ -490,7 +520,7 @@ class OnPolicyRunner:
                     f"{rollout_error}"
                 )
                 print(message)
-                if self.log_dir is not None:
+                if self.log_dir is not None and not self.disable_logs:
                     with open(os.path.join(self.log_dir, "discarded_rollouts.log"), "a", encoding="utf-8") as stream:
                         stream.write(message + "\n")
                 if consecutive_discarded_rollouts >= self.max_consecutive_discarded_rollouts:
@@ -501,17 +531,7 @@ class OnPolicyRunner:
                 self.alg.storage.clear()
                 self.obs_normalizer.load_state_dict(normalizer_state)
                 self.privileged_obs_normalizer.load_state_dict(privileged_normalizer_state)
-                reset_raw_obs, reset_info = self.env.reset()
-                reset_obs, reset_extras = split_rsl_rl_obs(reset_raw_obs, reset_info)
-                obs = reset_obs.to(self.device)
-                privileged_obs = reset_extras["observations"].get(self.privileged_obs_type, obs).to(self.device)
-                clean_cmd = None
-                if self.clean_command_obs_type is not None:
-                    clean_cmd = reset_extras["observations"][self.clean_command_obs_type].to(self.device)
-                self._check_finite(reset_observations=obs, reset_critic=privileged_obs, reset_command=clean_cmd)
-                obs = obs.clamp(-50.0, 50.0)
-                privileged_obs = privileged_obs.clamp(-50.0, 50.0)
-                self.alg.policy.reset(torch.ones(self.env.num_envs, dtype=torch.bool, device=self.device))
+                obs, privileged_obs, clean_cmd = self._reset_after_discard()
                 ep_infos.clear()
                 cur_reward_sum.zero_()
                 cur_episode_length.zero_()

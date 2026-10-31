@@ -24,7 +24,7 @@ rsync_args=(
 printf 'Source: %s/\nDestination (shared by 570 and 580): %s\n' "$source_dir" "$destination"
 if [[ "$mode" == '--apply' ]]; then
     printf 'Backups of overwritten/deleted files: %s\n' "$backup_dir"
-    rsync_args+=(--backup "--backup-dir=$backup_dir" --info=progress2)
+    rsync_args+=(--backup "--backup-dir=$backup_dir")
 else
     rsync_args+=(--dry-run)
 fi

@@ -1,6 +1,9 @@
 """Check that a rejected rollout never reaches the PPO update."""
 
 import unittest
+import datetime
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import torch
@@ -72,6 +75,7 @@ class _Environment:
 
     def __init__(self, always_bad=False):
         self.always_bad = always_bad
+        self.bad_steps = {2}
         self.steps = 0
         self.resets = 0
         self.episode_length_buf = torch.zeros(1, dtype=torch.long)
@@ -81,11 +85,14 @@ class _Environment:
 
     def step(self, actions):
         self.steps += 1
-        bad = self.always_bad or self.steps == 2
+        # Isaac Lab command metrics are replaced with tensors made during rollout.
+        self.metric = torch.zeros(1)
+        bad = self.always_bad or self.steps in self.bad_steps
         policy = torch.tensor([[float("nan") if bad else 0.0]])
         return {"policy": policy, "critic": torch.zeros((1, 1))}, torch.zeros(1), torch.zeros(1), {}
 
     def reset(self):
+        self.metric[:] = 0
         self.resets += 1
         return self.get_observations(), {}
 
@@ -148,6 +155,48 @@ class NonfiniteRolloutRecoveryTest(unittest.TestCase):
         with self.assertRaisesRegex(FloatingPointError, "2 consecutive discarded rollouts"):
             runner.learn(1)
         self.assertEqual(runner.alg.updates, 0)
+
+    def test_one_rank_failure_discards_on_every_rank(self):
+        import torch.multiprocessing as mp
+
+        with tempfile.TemporaryDirectory() as directory:
+            rendezvous = str(Path(directory) / "gloo")
+            context = mp.get_context("spawn")
+            processes = [context.Process(target=_distributed_recovery, args=(rank, rendezvous)) for rank in range(2)]
+            try:
+                for process in processes:
+                    process.start()
+                for process in processes:
+                    process.join(timeout=40)
+                    self.assertFalse(process.is_alive(), "Rollout recovery desynchronized distributed ranks")
+                    self.assertEqual(process.exitcode, 0)
+            finally:
+                for process in processes:
+                    if process.is_alive():
+                        process.terminate()
+                    process.join(timeout=5)
+
+
+def _distributed_recovery(rank, rendezvous):
+    dist = torch.distributed
+    dist.init_process_group("gloo", init_method=f"file://{rendezvous}", rank=rank, world_size=2,
+                            timeout=datetime.timedelta(seconds=20))
+    try:
+        env = _Environment()
+        env.bad_steps = {1} if rank == 0 else set()
+        runner = _runner(env)
+        runner.is_distributed = True
+        runner.gpu_global_rank = rank
+        runner.alg.broadcast_parameters = lambda: None
+        runner.learn(1)
+        assert env.resets == 1, (rank, env.resets)
+        assert runner.alg.updates == 1
+        assert runner.alg.returns == 1
+        assert runner.alg.storage_clears == 1
+        assert int(runner.obs_normalizer.calls) == 2
+        dist.barrier()
+    finally:
+        dist.destroy_process_group()
 
 
 if __name__ == "__main__":
