@@ -1,0 +1,32 @@
+{
+  "baseline": {
+    "update_s": 1.7021920389961451,
+    "storage_mib": 4297.6875,
+    "peak_allocated_mib": 12188.84765625,
+    "exact_equal": true
+  },
+  "input_grad": {
+    "update_s": 1.492295213000034,
+    "storage_mib": 4297.6875,
+    "peak_allocated_mib": 11486.39111328125,
+    "exact_equal": true
+  },
+  "finite_checks": {
+    "update_s": 1.5456969229999231,
+    "storage_mib": 4297.6875,
+    "peak_allocated_mib": 12187.49853515625,
+    "exact_equal": true
+  },
+  "buffers": {
+    "update_s": 1.5104086930077756,
+    "storage_mib": 2532.1875,
+    "peak_allocated_mib": 9656.26171875,
+    "exact_equal": true
+  },
+  "combined": {
+    "update_s": 1.3966410870052641,
+    "storage_mib": 2532.1875,
+    "peak_allocated_mib": 8957.5107421875,
+    "exact_equal": true
+  }
+}

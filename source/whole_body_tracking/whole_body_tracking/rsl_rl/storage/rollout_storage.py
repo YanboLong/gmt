@@ -42,6 +42,7 @@ class RolloutStorage:
         rnd_state_shape=None,
         clean_command_shape=None,
         device="cpu",
+        store_next_privileged_observations=True,
     ):
         # store inputs
         self.training_type = training_type
@@ -52,6 +53,7 @@ class RolloutStorage:
         self.privileged_obs_shape = privileged_obs_shape
         self.rnd_state_shape = rnd_state_shape
         self.clean_command_shape = clean_command_shape
+        self.store_next_privileged_observations = store_next_privileged_observations
         self.actions_shape = actions_shape
 
         # Core
@@ -60,8 +62,9 @@ class RolloutStorage:
             self.privileged_observations = torch.zeros(
                 num_transitions_per_env, num_envs, *privileged_obs_shape, device=self.device
             )
-            self.next_privileged_observations = torch.zeros(
-                num_transitions_per_env, num_envs, *privileged_obs_shape, device=self.device
+            self.next_privileged_observations = (
+                torch.zeros(num_transitions_per_env, num_envs, *privileged_obs_shape, device=self.device)
+                if store_next_privileged_observations else None
             )
         else:
             self.privileged_observations = None
@@ -109,7 +112,7 @@ class RolloutStorage:
         self.observations[self.step].copy_(transition.observations)
         if self.privileged_observations is not None:
             self.privileged_observations[self.step].copy_(transition.privileged_observations)
-            if transition.next_privileged_observations is not None:
+            if self.next_privileged_observations is not None and transition.next_privileged_observations is not None:
                 self.next_privileged_observations[self.step].copy_(transition.next_privileged_observations)
         if self.clean_command_observations is not None and transition.clean_command_observations is not None:
             self.clean_command_observations[self.step].copy_(transition.clean_command_observations)
@@ -227,10 +230,13 @@ class RolloutStorage:
         observations = self.observations.flatten(0, 1)
         if self.privileged_observations is not None:
             privileged_observations = self.privileged_observations.flatten(0, 1)
-            next_privileged_observations = self.next_privileged_observations.flatten(0, 1)
+            next_privileged_observations = (
+                self.next_privileged_observations.flatten(0, 1)
+                if self.next_privileged_observations is not None else None
+            )
         else:
             privileged_observations = observations
-            next_privileged_observations = observations
+            next_privileged_observations = observations if self.store_next_privileged_observations else None
 
         if self.clean_command_observations is not None:
             clean_command_observations = self.clean_command_observations.flatten(0, 1)
@@ -262,7 +268,9 @@ class RolloutStorage:
                 # -- Core
                 obs_batch = observations[batch_idx]
                 privileged_observations_batch = privileged_observations[batch_idx]
-                next_privileged_observations_batch = next_privileged_observations[batch_idx]
+                next_privileged_observations_batch = (
+                    next_privileged_observations[batch_idx] if next_privileged_observations is not None else None
+                )
                 actions_batch = actions[batch_idx]
 
                 # -- For PPO
@@ -296,10 +304,13 @@ class RolloutStorage:
         padded_obs_trajectories, trajectory_masks = split_and_pad_trajectories(self.observations, self.dones)
         if self.privileged_observations is not None:
             padded_privileged_obs_trajectories, _ = split_and_pad_trajectories(self.privileged_observations, self.dones)
-            padded_next_privileged_obs_trajectories, _ = split_and_pad_trajectories(self.next_privileged_observations, self.dones)
+            padded_next_privileged_obs_trajectories = (
+                split_and_pad_trajectories(self.next_privileged_observations, self.dones)[0]
+                if self.next_privileged_observations is not None else None
+            )
         else:
             padded_privileged_obs_trajectories = padded_obs_trajectories
-            padded_next_privileged_obs_trajectories = padded_obs_trajectories
+            padded_next_privileged_obs_trajectories = padded_obs_trajectories if self.store_next_privileged_observations else None
 
         if self.rnd_state_shape is not None:
             padded_rnd_state_trajectories, _ = split_and_pad_trajectories(self.rnd_state, self.dones)
@@ -323,7 +334,10 @@ class RolloutStorage:
                 masks_batch = trajectory_masks[:, first_traj:last_traj]
                 obs_batch = padded_obs_trajectories[:, first_traj:last_traj]
                 privileged_obs_batch = padded_privileged_obs_trajectories[:, first_traj:last_traj]
-                next_privileged_obs_batch = padded_next_privileged_obs_trajectories[:, first_traj:last_traj]
+                next_privileged_obs_batch = (
+                    padded_next_privileged_obs_trajectories[:, first_traj:last_traj]
+                    if padded_next_privileged_obs_trajectories is not None else None
+                )
 
                 if padded_rnd_state_trajectories is not None:
                     rnd_state_batch = padded_rnd_state_trajectories[:, first_traj:last_traj]

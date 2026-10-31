@@ -1,0 +1,188 @@
+{
+  "env_repeat_v3": {
+    "motion_global_anchor_pos": {
+      "mean_abs_diff": 3.733421387148788e-06,
+      "mean": 0.28479427099227905
+    },
+    "motion_global_anchor_ori": {
+      "mean_abs_diff": 1.3523813188597369e-05,
+      "mean": 0.20130029320716858
+    },
+    "motion_body_pos": {
+      "mean_abs_diff": 1.5737408284810517e-05,
+      "mean": 0.5789366364479065
+    },
+    "motion_body_ori": {
+      "mean_abs_diff": 3.3846879685810404e-06,
+      "mean": 0.10975173860788345
+    },
+    "motion_body_lin_vel": {
+      "mean_abs_diff": 6.917415023774965e-05,
+      "mean": 0.4203333854675293
+    },
+    "motion_body_ang_vel": {
+      "mean_abs_diff": 0.0002687266350221762,
+      "mean": 0.49181312322616577
+    },
+    "tracking_vr_5point_local": {
+      "mean_abs_diff": 6.263248143648682e-07,
+      "mean": 0.14200766384601593
+    },
+    "anti_shake_ang_vel": {
+      "mean_abs_diff": 1.5091964021151533e-05,
+      "mean": -0.09282736480236053
+    },
+    "joint_acc": {
+      "mean_abs_diff": 0.0020916919730552762,
+      "mean": -0.17906376719474792
+    },
+    "action_rate_l2": {
+      "mean_abs_diff": 0.0,
+      "mean": -0.0061885761097073555
+    },
+    "energy_consumption": {
+      "mean_abs_diff": 1.894877887025359e-05,
+      "mean": -0.02326008304953575
+    },
+    "undesired_contacts": {
+      "mean_abs_diff": 0.0012890625221189111,
+      "mean": -0.028593635186553
+    },
+    "joint_limit": {
+      "mean_abs_diff": 0.000303338533058195,
+      "mean": -0.5526621341705322
+    },
+    "validation": {
+      "torque_limit_excess_max": 0.0,
+      "joint_stiffness_equal": true,
+      "joint_damping_equal": true,
+      "effort_limits_equal": true,
+      "rng_equal": true,
+      "done_equal": true
+    }
+  },
+  "env_prune_v3": {
+    "motion_global_anchor_pos": {
+      "mean_abs_diff": 2.7256585591061994e-06,
+      "mean": 0.28479406237602234
+    },
+    "motion_global_anchor_ori": {
+      "mean_abs_diff": 1.1566963748965709e-05,
+      "mean": 0.20130307972431183
+    },
+    "motion_body_pos": {
+      "mean_abs_diff": 8.615124088656723e-06,
+      "mean": 0.578935980796814
+    },
+    "motion_body_ori": {
+      "mean_abs_diff": 3.6421052402623047e-06,
+      "mean": 0.10975266993045807
+    },
+    "motion_body_lin_vel": {
+      "mean_abs_diff": 4.122276838982586e-05,
+      "mean": 0.42031604051589966
+    },
+    "motion_body_ang_vel": {
+      "mean_abs_diff": 0.00023360326445072134,
+      "mean": 0.4918023943901062
+    },
+    "tracking_vr_5point_local": {
+      "mean_abs_diff": 7.257470146396894e-07,
+      "mean": 0.14200708270072937
+    },
+    "anti_shake_ang_vel": {
+      "mean_abs_diff": 1.0945760282093085e-05,
+      "mean": -0.09282997995615005
+    },
+    "joint_acc": {
+      "mean_abs_diff": 0.0016081996252523822,
+      "mean": -0.17904259264469147
+    },
+    "action_rate_l2": {
+      "mean_abs_diff": 0.0,
+      "mean": -0.0061885761097073555
+    },
+    "energy_consumption": {
+      "mean_abs_diff": 1.682698048171005e-05,
+      "mean": -0.023258889093995094
+    },
+    "undesired_contacts": {
+      "mean_abs_diff": 0.0012500000186264515,
+      "mean": -0.028554577380418777
+    },
+    "joint_limit": {
+      "mean_abs_diff": 0.00039446507573757115,
+      "mean": -0.5528923273086548
+    },
+    "validation": {
+      "torque_limit_excess_max": 0.0,
+      "joint_stiffness_equal": true,
+      "joint_damping_equal": true,
+      "effort_limits_equal": true,
+      "rng_equal": true,
+      "done_equal": true
+    }
+  },
+  "env_native_v3": {
+    "motion_global_anchor_pos": {
+      "mean_abs_diff": 3.7166107651789705e-06,
+      "mean": 0.2847949266433716
+    },
+    "motion_global_anchor_ori": {
+      "mean_abs_diff": 9.554592830622598e-06,
+      "mean": 0.20130041241645813
+    },
+    "motion_body_pos": {
+      "mean_abs_diff": 1.0907811807453482e-05,
+      "mean": 0.578935980796814
+    },
+    "motion_body_ori": {
+      "mean_abs_diff": 3.6077110241479986e-06,
+      "mean": 0.1097516193985939
+    },
+    "motion_body_lin_vel": {
+      "mean_abs_diff": 7.323406202717209e-05,
+      "mean": 0.4203086495399475
+    },
+    "motion_body_ang_vel": {
+      "mean_abs_diff": 0.00023652565432712435,
+      "mean": 0.4918106496334076
+    },
+    "tracking_vr_5point_local": {
+      "mean_abs_diff": 9.418069437710957e-07,
+      "mean": 0.14200790226459503
+    },
+    "anti_shake_ang_vel": {
+      "mean_abs_diff": 9.811745903022377e-06,
+      "mean": -0.09282996505498886
+    },
+    "joint_acc": {
+      "mean_abs_diff": 0.1905185408862053,
+      "mean": -0.1541774421930313
+    },
+    "action_rate_l2": {
+      "mean_abs_diff": 0.0,
+      "mean": -0.0061885761097073555
+    },
+    "energy_consumption": {
+      "mean_abs_diff": 1.7817601565184306e-05,
+      "mean": -0.023258088156580925
+    },
+    "undesired_contacts": {
+      "mean_abs_diff": 0.02148437543073669,
+      "mean": -0.0480075404047966
+    },
+    "joint_limit": {
+      "mean_abs_diff": 0.0002766752941170125,
+      "mean": -0.5527049899101257
+    },
+    "validation": {
+      "torque_limit_excess_max": 0.0,
+      "joint_stiffness_equal": true,
+      "joint_damping_equal": true,
+      "effort_limits_equal": true,
+      "rng_equal": true,
+      "done_equal": true
+    }
+  }
+}

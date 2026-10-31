@@ -159,25 +159,27 @@ class NonfiniteRolloutRecoveryTest(unittest.TestCase):
     def test_one_rank_failure_discards_on_every_rank(self):
         import torch.multiprocessing as mp
 
-        with tempfile.TemporaryDirectory() as directory:
-            rendezvous = str(Path(directory) / "gloo")
-            context = mp.get_context("spawn")
-            processes = [context.Process(target=_distributed_recovery, args=(rank, rendezvous)) for rank in range(2)]
-            try:
-                for process in processes:
-                    process.start()
-                for process in processes:
-                    process.join(timeout=40)
-                    self.assertFalse(process.is_alive(), "Rollout recovery desynchronized distributed ranks")
-                    self.assertEqual(process.exitcode, 0)
-            finally:
-                for process in processes:
-                    if process.is_alive():
-                        process.terminate()
-                    process.join(timeout=5)
+        for batch_checks in (False, True):
+            with self.subTest(batch_finite_checks=batch_checks):
+                with tempfile.TemporaryDirectory() as directory:
+                    rendezvous = str(Path(directory) / "gloo")
+                    context = mp.get_context("spawn")
+                    processes = [context.Process(target=_distributed_recovery, args=(rank, rendezvous, batch_checks)) for rank in range(2)]
+                    try:
+                        for process in processes:
+                            process.start()
+                        for process in processes:
+                            process.join(timeout=40)
+                            self.assertFalse(process.is_alive(), "Rollout recovery desynchronized distributed ranks")
+                            self.assertEqual(process.exitcode, 0)
+                    finally:
+                        for process in processes:
+                            if process.is_alive():
+                                process.terminate()
+                            process.join(timeout=5)
 
 
-def _distributed_recovery(rank, rendezvous):
+def _distributed_recovery(rank, rendezvous, batch_checks=False):
     dist = torch.distributed
     dist.init_process_group("gloo", init_method=f"file://{rendezvous}", rank=rank, world_size=2,
                             timeout=datetime.timedelta(seconds=20))
@@ -185,6 +187,7 @@ def _distributed_recovery(rank, rendezvous):
         env = _Environment()
         env.bad_steps = {1} if rank == 0 else set()
         runner = _runner(env)
+        runner.alg.batch_finite_checks = batch_checks
         runner.is_distributed = True
         runner.gpu_global_rank = rank
         runner.alg.broadcast_parameters = lambda: None

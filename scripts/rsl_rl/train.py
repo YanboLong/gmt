@@ -338,6 +338,12 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if args_cli.motion_file is not None:
         env_cfg.commands.motion.motion_file = args_cli.motion_file
 
+    if not _supermimic:
+        from whole_body_tracking.rsl_rl.utils.performance import prune_clean_command_observation
+
+        if prune_clean_command_observation(env_cfg, agent_cfg.algorithm.to_dict()):
+            print("[PPO] Unused duplicate clean-command observation disabled.", flush=True)
+
     if _supermimic:
         agent_cfg.device = env_cfg.sim.device
         agent_cfg.validate()

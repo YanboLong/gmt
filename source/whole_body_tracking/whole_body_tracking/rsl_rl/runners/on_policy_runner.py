@@ -27,6 +27,7 @@ from whole_body_tracking.rsl_rl.modules import (
     Transformer1ActorCritic,
 )
 from whole_body_tracking.rsl_rl.utils import store_code_state
+from whole_body_tracking.rsl_rl.utils.performance import all_finite, needs_clean_command
 
 
 def _format_duration(seconds: float) -> str:
@@ -43,6 +44,8 @@ class OnPolicyRunner:
 
     def _check_finite(self, **values):
         if self.validate_finite:
+            if getattr(self.alg, "batch_finite_checks", False) and all_finite(values.values()):
+                return
             for name, value in values.items():
                 if value is None:
                     continue
@@ -150,7 +153,7 @@ class OnPolicyRunner:
             num_privileged_obs = num_obs
 
         self.clean_command_obs_type = None
-        if self.training_type == "rl" and "clean_command" in extras["observations"]:
+        if self.training_type == "rl" and "clean_command" in extras["observations"] and needs_clean_command(self.alg_cfg):
             self.clean_command_obs_type = "clean_command"
             num_clean_command = extras["observations"]["clean_command"].shape[1]
         else:

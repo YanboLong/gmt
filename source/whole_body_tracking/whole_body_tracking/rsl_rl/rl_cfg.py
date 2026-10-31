@@ -269,6 +269,15 @@ class RslRlPpoAlgorithmCfg:
     class_name: str = "PPO"
     """The algorithm class name. Default is PPO."""
 
+    optimize_input_grad: bool = False
+    """Skip input cloning/backward when the input-gradient penalty is inactive."""
+
+    batch_finite_checks: bool = False
+    """Aggregate finite flags and logging scalars on-device, retaining anomaly handling."""
+
+    prune_unused_buffers: bool = False
+    """Omit unused next-critic and auxiliary clean-command rollout buffers."""
+
     num_learning_epochs: int = MISSING
     """The number of learning epochs per update."""
 

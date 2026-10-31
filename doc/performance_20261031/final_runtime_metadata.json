@@ -1,0 +1,16 @@
+{
+  "python": "3.12.15 | packaged by Anaconda, Inc. | (main, Oct  1 2026, 20:20:25) [GCC 14.3.0]",
+  "torch": "2.11.0+cu128",
+  "training_matmul_allow_tf32": true,
+  "parity_matmul_allow_tf32": true,
+  "head": "93cfa11958ddfde245488e09ade2da41f37b59be",
+  "files": {
+    "scripts/rsl_rl/train.py": "f33f0f1da9c7ae87758c8594a564424a1043b8d160d2e51e3717fb8fd7da8f27",
+    "scripts/benchmark_ppo_optimizations.py": "29a53cc70bc48ee0c6dcaa12f7dfa720d512e1006ad7b38fd0eb0a4d1d477966",
+    "source/whole_body_tracking/whole_body_tracking/rsl_rl/utils/performance.py": "8c3560598d3e76fe87b157b1f05fa8255303fbabd8a0a2933cbbfc0914865ada",
+    "source/whole_body_tracking/whole_body_tracking/rsl_rl/algorithms/ppo.py": "785ed273c810c63b7af89aadd926948ba6f137bad8b41bd597ca6cd0328e2a61",
+    "source/whole_body_tracking/whole_body_tracking/rsl_rl/runners/on_policy_runner.py": "0e377f7232dddf36456cfc95fb3b82a5fc4f140503d1e7495eafd95dca989f27",
+    "source/whole_body_tracking/whole_body_tracking/rsl_rl/storage/rollout_storage.py": "29a95d096eab1354f350870f27d13cbac3881913244121c2b65c0980fbb51dc9"
+  },
+  "checkpoint_sha256": "bf537d726b846e24845ffb3b9fe3ae42e0c23e65a852a0c014863fdc4ba084d2"
+}

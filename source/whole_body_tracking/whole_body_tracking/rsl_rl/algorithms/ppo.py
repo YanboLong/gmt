@@ -17,6 +17,7 @@ from whole_body_tracking.rsl_rl.modules import ActorCritic
 from whole_body_tracking.rsl_rl.modules.rnd import RandomNetworkDistillation
 from whole_body_tracking.rsl_rl.storage import RolloutStorage
 from whole_body_tracking.rsl_rl.utils import string_to_callable
+from whole_body_tracking.rsl_rl.utils.performance import all_finite
 import numpy as np
 
 
@@ -27,8 +28,9 @@ class AnomalyLogger:
     文件按行追加，使用行缓冲（line-buffered），训练崩溃时仍能读到最后写入的内容。
     """
 
-    def __init__(self, log_dir: str, rank: int) -> None:
+    def __init__(self, log_dir: str, rank: int, batch_finite_checks: bool = False) -> None:
         os.makedirs(log_dir, exist_ok=True)
+        self.batch_finite_checks = batch_finite_checks
         self.rank = rank
         self.path = os.path.join(log_dir, f"anomaly_log_rank{rank}.txt")
         self._f = open(self.path, "a", buffering=1)
@@ -159,6 +161,8 @@ class AnomalyLogger:
         named_params: list[tuple[str, torch.Tensor]],
     ) -> None:
         """记录 optimizer.step() 后参数里出现 NaN/Inf 的情况。"""
+        if self.batch_finite_checks and all_finite(param.detach() for _, param in named_params):
+            return
         bad_params = [
             (name, param)
             for name, param in named_params
@@ -236,10 +240,16 @@ class PPO:
         entropy_coef_final: float | None = None,
         entropy_decay_start_iter: int = 0,
         entropy_decay_iters: int = 0,
+        optimize_input_grad: bool = False,
+        batch_finite_checks: bool = False,
+        prune_unused_buffers: bool = False,
     ):
         # device-related parameters
         print("======ppo device ",device)
         self.device = device
+        self.optimize_input_grad = optimize_input_grad
+        self.batch_finite_checks = batch_finite_checks
+        self.prune_unused_buffers = prune_unused_buffers
         self.is_multi_gpu = multi_gpu_cfg is not None
         # Multi-GPU parameters
         if multi_gpu_cfg is not None:
@@ -418,7 +428,9 @@ class PPO:
         """
         if log_dir is None:
             return
-        self._anomaly_logger = AnomalyLogger(log_dir=log_dir, rank=rank)
+        self._anomaly_logger = AnomalyLogger(
+            log_dir=log_dir, rank=rank, batch_finite_checks=self.batch_finite_checks
+        )
         print(f"[PPO][rank={rank}] AnomalyLogger → {self._anomaly_logger.path}")
 
     # ------------------------------------------------------------------
@@ -461,6 +473,8 @@ class PPO:
         else:
             rnd_state_shape = None
         # create rollout storage
+        if self.prune_unused_buffers and self.motion_reconstruction_coef <= 0 and self.cycle_consistency_coef <= 0:
+            clean_command_shape = None
         self.storage = RolloutStorage(
             training_type,
             num_envs,
@@ -471,6 +485,7 @@ class PPO:
             rnd_state_shape,
             clean_command_shape,
             self.device,
+            store_next_privileged_observations=not self.prune_unused_buffers,
         )
 
     def act(self, obs, critic_obs, clean_command_obs=None):
@@ -485,7 +500,9 @@ class PPO:
         # need to record obs and critic_obs before env.step()
         self.transition.observations = obs
         self.transition.privileged_observations = critic_obs
-        if clean_command_obs is not None:
+        if clean_command_obs is not None and (
+            not self.prune_unused_buffers or self.storage.clean_command_observations is not None
+        ):
             self.transition.clean_command_observations = clean_command_obs.detach()
         else:
             self.transition.clean_command_observations = None
@@ -497,7 +514,7 @@ class PPO:
         self.transition.rewards = rewards.clone()
         self.transition.dones = dones
         # Record next privileged observations for auxiliary losses (e.g., predicting next frame body pos)
-        if next_critic_obs is not None:
+        if next_critic_obs is not None and self.storage.store_next_privileged_observations:
             self.transition.next_privileged_observations = next_critic_obs.clone()
         
         # Compute the intrinsic rewards and add to extrinsic rewards
@@ -616,9 +633,10 @@ class PPO:
                 critic_obs_batch = torch.nan_to_num(
                     critic_obs_batch, nan=0.0, posinf=50.0, neginf=-50.0
                 ).clamp(-50.0, 50.0)
-                next_critic_obs_batch = torch.nan_to_num(
-                    next_critic_obs_batch, nan=0.0, posinf=50.0, neginf=-50.0
-                ).clamp(-50.0, 50.0)
+                if next_critic_obs_batch is not None:
+                    next_critic_obs_batch = torch.nan_to_num(
+                        next_critic_obs_batch, nan=0.0, posinf=50.0, neginf=-50.0
+                    ).clamp(-50.0, 50.0)
                 actions_batch = torch.nan_to_num(actions_batch, nan=0.0, posinf=50.0, neginf=-50.0).clamp(
                     -50.0, 50.0
                 )
@@ -638,8 +656,11 @@ class PPO:
             # Recompute actions log prob and entropy for current batch of transitions
             # Note: we need to do this because we updated the policy with the new parameters
             # -- actor
-            obs_est_batch = obs_batch.clone()     
-            obs_est_batch.requires_grad_()
+            needs_input_grad = self.gradient_penalty_enabled and self.counter > self.gradient_penalty_coef_schedule[2]
+            if not self.optimize_input_grad or needs_input_grad:
+                obs_est_batch = obs_batch.clone().requires_grad_()
+            else:
+                obs_est_batch = obs_batch
             self.policy.act(obs_est_batch, masks=masks_batch, hidden_states=hid_states_batch[0])
             actions_log_prob_batch = self.policy.get_actions_log_prob(actions_batch)
             # -- entropy
@@ -649,7 +670,7 @@ class PPO:
             entropy_batch = self.policy.entropy[:original_batch_size]
 
             # ── 前向异常检测（不计算 stats，只做 isfinite 判断，开销极小）─────────────────
-            _fwd_has_anomaly = (
+            _fwd_has_anomaly = not all_finite((mu_batch, actions_log_prob_batch, sigma_batch)) if self.batch_finite_checks else (
                 not torch.isfinite(mu_batch).all()
                 or not torch.isfinite(actions_log_prob_batch).all()
                 or not torch.isfinite(sigma_batch).all()
@@ -906,7 +927,10 @@ class PPO:
                 if _skip_step:
                     grads_ok = False
                 else:
-                    for param in self.policy.parameters():
+                    parameters_to_check = self.policy.parameters()
+                    if self.batch_finite_checks and all_finite(p.grad for p in self.policy.parameters()):
+                        parameters_to_check = ()
+                    for param in parameters_to_check:
                         if param.grad is not None and not torch.isfinite(param.grad).all():
                             grads_ok = False
                             if self._anomaly_logger is not None:
@@ -967,41 +991,48 @@ class PPO:
                         named_params=list(self.policy.named_parameters()),
                     )
 
-            # ── 安全地累加 loss（nan_to_num 防止单次坏值污染整轮均值）────────────────────
-            # Store the losses
+            # Preserve Python-float accumulation precision; transfer once per update when enabled.
+            def logging_value(value):
+                if not isinstance(value, torch.Tensor):
+                    value = torch.tensor(value, device=self.device)
+                value = torch.nan_to_num(value.detach(), nan=0.0, posinf=0.0, neginf=0.0)
+                return value.to(dtype=torch.float64) if self.batch_finite_checks else float(value.item())
+
             if self.update_step % self.value_update_freq == 0:
-                mean_value_loss += float(torch.nan_to_num(value_loss, nan=0.0, posinf=0.0, neginf=0.0).item())
-            mean_surrogate_loss += float(torch.nan_to_num(surrogate_loss, nan=0.0, posinf=0.0, neginf=0.0).item())
-            mean_entropy += float(torch.nan_to_num(entropy_batch.mean(), nan=0.0, posinf=0.0, neginf=0.0).item())
-            mean_gradient_penalty_loss += float(
-                torch.nan_to_num(gradient_penalty_loss, nan=0.0, posinf=0.0, neginf=0.0).item()
-            )
-            mean_moe_balance_loss += float(torch.nan_to_num(moe_balance_loss, nan=0.0, posinf=0.0, neginf=0.0).item())
+                mean_value_loss += logging_value(value_loss)
+            mean_surrogate_loss += logging_value(surrogate_loss)
+            mean_entropy += logging_value(entropy_batch.mean())
+            mean_gradient_penalty_loss += logging_value(gradient_penalty_loss)
+            mean_moe_balance_loss += logging_value(moe_balance_loss)
             if track_motion_recon:
-                mean_motion_recon_loss += float(
-                    torch.nan_to_num(motion_recon_loss, nan=0.0, posinf=0.0, neginf=0.0).item()
-                )
+                mean_motion_recon_loss += logging_value(motion_recon_loss)
             if track_cycle:
-                mean_cycle_loss += float(
-                    torch.nan_to_num(cycle_loss, nan=0.0, posinf=0.0, neginf=0.0).item()
-                )
+                mean_cycle_loss += logging_value(cycle_loss)
             if track_codebook_entropy:
-                mean_codebook_entropy_loss += float(
-                    torch.nan_to_num(codebook_entropy_loss, nan=0.0, posinf=0.0, neginf=0.0).item()
-                )
-            # -- RND loss
+                mean_codebook_entropy_loss += logging_value(codebook_entropy_loss)
             if mean_rnd_loss is not None:
-                mean_rnd_loss += float(torch.nan_to_num(rnd_loss, nan=0.0, posinf=0.0, neginf=0.0).item())
-            # -- Symmetry loss
+                mean_rnd_loss += logging_value(rnd_loss)
             if mean_symmetry_loss is not None:
-                mean_symmetry_loss += float(torch.nan_to_num(
-                    symmetry_loss if isinstance(symmetry_loss, torch.Tensor)
-                    else torch.tensor(symmetry_loss, device=self.device),
-                    nan=0.0, posinf=0.0, neginf=0.0,
-                ).item())
+                mean_symmetry_loss += logging_value(symmetry_loss)
 
             _local_step += 1
             self.update_step += 1
+        if self.batch_finite_checks:
+            values = [mean_value_loss, mean_surrogate_loss, mean_entropy, mean_gradient_penalty_loss,
+                      mean_moe_balance_loss, mean_motion_recon_loss, mean_cycle_loss,
+                      mean_codebook_entropy_loss, mean_rnd_loss, mean_symmetry_loss]
+            scalars = torch.stack([
+                value if isinstance(value, torch.Tensor)
+                else torch.tensor(0.0 if value is None else value, dtype=torch.float64, device=self.device)
+                for value in values
+            ]).tolist()
+            (mean_value_loss, mean_surrogate_loss, mean_entropy, mean_gradient_penalty_loss,
+             mean_moe_balance_loss, mean_motion_recon_loss, mean_cycle_loss,
+             mean_codebook_entropy_loss) = scalars[:8]
+            if mean_rnd_loss is not None:
+                mean_rnd_loss = scalars[8]
+            if mean_symmetry_loss is not None:
+                mean_symmetry_loss = scalars[9]
         # -- For PPO
         num_updates = self.num_learning_epochs * self.num_mini_batches
         mean_value_loss /= num_updates
@@ -1089,17 +1120,16 @@ class PPO:
         # local_bad 由调用方预设（例如 loss 非有限时跳过 backward，此时梯度全为零但逻辑上"坏"）
         local_has_bad = local_bad
         _bad_named: list[tuple[str, torch.Tensor]] = []
-        for name, param in self.policy.named_parameters():
+        named_grad_params = list(self.policy.named_parameters())
+        if self.rnd:
+            named_grad_params += [(f"rnd.{name}", param) for name, param in self.rnd.named_parameters()]
+        if self.batch_finite_checks and all_finite(param.grad for _, param in named_grad_params):
+            named_grad_params = []
+        for name, param in named_grad_params:
             if param.grad is not None and not torch.isfinite(param.grad).all():
                 local_has_bad = True
                 _bad_named.append((name, param))
                 param.grad.data.zero_()
-        if self.rnd:
-            for name, param in self.rnd.named_parameters():
-                if param.grad is not None and not torch.isfinite(param.grad).all():
-                    local_has_bad = True
-                    _bad_named.append((f"rnd.{name}", param))
-                    param.grad.data.zero_()
 
         if local_has_bad and self._anomaly_logger is not None:
             _bad_names_str = ", ".join(n for n, _ in _bad_named[:20])

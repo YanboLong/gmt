@@ -1,0 +1,9 @@
+{
+  "git_head": "93cfa11958ddfde245488e09ade2da41f37b59be",
+  "gpu": "name, driver_version, memory.total [MiB], power.limit [W], clocks.max.sm [MHz]\nNVIDIA GeForce RTX 4090, 580.95.05, 46068 MiB, 450.00 W, 3105 MHz\nNVIDIA GeForce RTX 4090, 580.95.05, 46068 MiB, 450.00 W, 3105 MHz\nNVIDIA GeForce RTX 4090, 580.95.05, 46068 MiB, 450.00 W, 3105 MHz\nNVIDIA GeForce RTX 4090, 580.95.05, 46068 MiB, 450.00 W, 3105 MHz\nNVIDIA GeForce RTX 4090, 580.95.05, 46068 MiB, 450.00 W, 3105 MHz\nNVIDIA GeForce RTX 4090, 580.95.05, 46068 MiB, 450.00 W, 3105 MHz\nNVIDIA GeForce RTX 4090, 580.95.05, 46068 MiB, 450.00 W, 3105 MHz\nNVIDIA GeForce RTX 4090, 580.95.05, 46068 MiB, 450.00 W, 3105 MHz\n",
+  "files": {
+    "scripts/rsl_rl/train.py": "f33f0f1da9c7ae87758c8594a564424a1043b8d160d2e51e3717fb8fd7da8f27",
+    "source/whole_body_tracking/whole_body_tracking/rsl_rl/utils/performance.py": "e5eda237bdf35597256844bb760eedd8adddbbc5c01334cc5f5c91d2e7c9d741",
+    "source/whole_body_tracking/whole_body_tracking/rsl_rl/algorithms/ppo.py": "785ed273c810c63b7af89aadd926948ba6f137bad8b41bd597ca6cd0328e2a61"
+  }
+}
