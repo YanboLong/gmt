@@ -442,6 +442,7 @@ class IntegrationContractTest(unittest.TestCase):
             num_envs=2,
             device="cpu",
             step_dt=0.02,
+            supermimic_math=SimpleNamespace(max_step_reward=0.1),
             max_episode_length=3,
             termination_manager=SimpleNamespace(terminated=torch.tensor([False, True])),
         )

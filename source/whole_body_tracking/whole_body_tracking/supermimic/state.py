@@ -94,6 +94,11 @@ class TrackingMath(nn.Module):
     def __init__(self, layout, default_q, lower, upper, dt=0.02, kinematics=None, reward_body_velocity="link_origin"):
         super().__init__()
         self.layout, self.dt = layout, dt
+        self.max_step_reward = 5 * dt
+        self.reward_term_names = (
+            "motion_body_pos", "motion_body_ori", "motion_body_lin_vel", "motion_body_ang_vel",
+            "motion_global_root_pos", "motion_global_root_ori", "action_rate_l2", "joint_limit",
+        )
         self.reward_body_velocity = reward_body_velocity
         self.kinematics = (kinematics or A3UKinematics()).to(default_q.device)
         if layout.joints != len(self.kinematics.joint_names) or layout.bodies != len(self.kinematics.body_names):

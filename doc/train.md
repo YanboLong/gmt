@@ -49,7 +49,7 @@ GMT_VALIDATE_FINITE=1 OMP_NUM_THREADS=1 \
   --standalone --nnodes=1 --nproc_per_node=8 \
   scripts/train.py --task Tracking-Flat-A3U-Sonic-v0 \
   --num_envs 8192 --motion_file ./data --distributed --viz none \
-  --logger tensorboard --run_name a3u_gmt_8gpu_private_resume \
+  --logger tensorboard --run_name a3u_gmt_8gpu \
   --resume --load_run 2026-10-31_02-23-52_a3u_gmt_8gpu \
   --checkpoint model_7000.pt --max_iterations 93000 \
   agent.algorithm.optimize_input_grad=true \

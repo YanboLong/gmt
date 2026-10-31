@@ -143,9 +143,10 @@ class PaperMetricsTests(unittest.TestCase):
         self.assertAlmostEqual(policy["critic_loss"], cfg.horizon * policy["critic_loss_per_step"], places=5)
 
     def test_training_loop_publishes_protocol_and_distinct_tensorboard_tags(self):
-        _, cfg, bank, _ = fixture()
+        math, cfg, bank, _ = fixture()
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
             runner = object.__new__(SuperMimicRunner)
+            runner.math = math
             runner.cfg = replace(cfg, max_iterations=1, world_only_iterations=0, world_diagnostic_interval=1)
             runner.iteration, runner.sim_steps = 0, 0
             runner.env, runner.directory = SimpleNamespace(num_envs=2, device="cpu"), Path(directory)

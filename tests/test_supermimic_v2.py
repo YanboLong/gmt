@@ -352,6 +352,7 @@ class CompactModelTest(unittest.TestCase):
         for resumed in (False, True):
             with tempfile.TemporaryDirectory() as directory:
                 runner = object.__new__(SuperMimicRunner)
+                runner.math = self.math
                 runner.cfg = replace(self.cfg, world_only_iterations=2, max_iterations=3)
                 runner.iteration, runner.sim_steps = (2 if resumed else 0), 0
                 runner.env = SimpleNamespace(num_envs=2)
@@ -713,10 +714,12 @@ class TrainingMetricsTest(unittest.TestCase):
     def test_tensorboard_logs_episode_return_and_separate_step_reward(self):
         from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 
-        _, cfg, _, _ = fixture()
+        math, cfg, _, _ = fixture()
         with tempfile.TemporaryDirectory() as directory:
             runner = object.__new__(SuperMimicRunner)
+            runner.math = math
             runner.directory, runner.cfg, runner.iteration = Path(directory), cfg, 5
+            runner.env = SimpleNamespace()
             runner.writer = runner.make_writer()
             metrics = dict(phase="policy", mean_step_reward=0.08, world_loss=0.02, env_steps_per_s=100)
             runner.log_metrics(metrics)

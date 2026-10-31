@@ -47,6 +47,18 @@ def tracking_math(env):
             reward_body_velocity=env.cfg.reward_body_velocity,
             **options,
         )
+        if getattr(env.cfg, "sonic_rewards", False):
+            action = env.action_manager.get_term("joint_pos")
+            if list(action._joint_names) != list(robot.joint_names[:29]):
+                raise ValueError("SONIC rewards require action and state to use the same active joint order")
+            scale = mdp.tensor(action._scale)
+            if scale.ndim != 2 or not torch.allclose(scale, scale[:1].expand_as(scale)):
+                raise ValueError("SONIC rewards require a fixed action scale shared by all environments")
+            env.supermimic_math.configure_sonic_rewards(
+                mdp.tensor(robot.data.joint_stiffness)[0, :29],
+                mdp.tensor(robot.data.joint_damping)[0, :29],
+                scale[0],
+            )
     if not isinstance(env.supermimic_math, GmtTrackingMath):
         raise RuntimeError("SuperMimic-gmt must initialize its math before any legacy observation callback")
     return env.supermimic_math

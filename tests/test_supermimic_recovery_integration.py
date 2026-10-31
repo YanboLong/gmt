@@ -260,7 +260,8 @@ class TaskSplitIntegrationTests(unittest.TestCase):
             cfg=cfg, device="cpu", num_envs=2, step_dt=math.dt,
             scene=Scene(robot=SimpleNamespace(joint_names=math.kinematics.joint_names)),
             command_manager=SimpleNamespace(get_term=lambda _: command),
-            action_manager=SimpleNamespace(get_term=lambda _: SimpleNamespace(_scale=torch.ones(1, 29))),
+            action_manager=SimpleNamespace(get_term=lambda _: SimpleNamespace(
+                _scale=torch.ones(1, 29), _joint_names=list(math.kinematics.joint_names[:29]))),
             supermimic_math=math, gmt_nominal_robot_contract={"test": "cached nominal parameters"},
         )
         runner = object.__new__(GmtSuperMimicRunner)
@@ -280,11 +281,14 @@ class TaskSplitIntegrationTests(unittest.TestCase):
                 env.scene["robot"].data = SimpleNamespace(
                     default_joint_pos=math.default_q[None],
                     soft_joint_pos_limits=torch.stack((math.lower, math.upper), -1)[None],
+                    joint_stiffness=torch.full((1, math.layout.joints), 80.0),
+                    joint_damping=torch.full((1, math.layout.joints), 3.0),
                 )
                 runner.command.reference_bank = SimpleNamespace(kinematics=math.kinematics)
                 with patch.object(gmt_mdp, "snapshot_nominal_robot", return_value={"nominal": True}):
                     actual = gmt_mdp.tracking_math(env)
                 self.assertIs(type(actual), RecoveryTrackingMath if fall else GmtTrackingMath)
+                self.assertEqual(actual.sonic_rewards is not None, not fall)
                 self.assertEqual(actual.layout.state_dim, 108)
                 self.assertEqual(actual.layout.action_dim, 29)
                 self.assertEqual(hasattr(actual, "stand_anchor_z"), fall)

@@ -15,10 +15,11 @@ from .runner import PolicyHistory
 class ClipResults:
     """Track only the first episode in each slot, using pre-reset transitions."""
 
-    def __init__(self, motion_ids, lengths, files, dt):
+    def __init__(self, motion_ids, lengths, files, dt, max_step_reward=None):
         self.ids = list(motion_ids)
         self.lengths = [int(lengths[i]) for i in self.ids]
         self.files, self.dt = files, dt
+        self.max_step_reward = 5 * dt if max_step_reward is None else max_step_reward
         self.steps = [0] * len(self.ids)
         self.returns = [0.0] * len(self.ids)
         self.results = [None] * len(self.ids)
@@ -58,7 +59,7 @@ class ClipResults:
                     failure_frame=self.steps[slot] if failed else None,
                     return_sum=self.returns[slot],
                     # Missing steps after a fall earn zero; never normalize by survival time.
-                    normalized_return=self.returns[slot] / (5 * self.dt * (self.lengths[slot] - 1)),
+                    normalized_return=self.returns[slot] / (self.max_step_reward * (self.lengths[slot] - 1)),
                 )
 
 
@@ -81,7 +82,7 @@ def evaluate_clips(env, actor, cfg, *, bucket_by_length=False):
         # Pad the final batch without counting its extra slots.
         assignment = ids + [ids[-1]] * (env.num_envs - len(ids))
         command.evaluation_motion_ids.copy_(torch.tensor(assignment, device=env.device))
-        tracker = ClipResults(ids, lengths, command.motion_files, env.step_dt)
+        tracker = ClipResults(ids, lengths, command.motion_files, env.step_dt, env.supermimic_math.max_step_reward)
         history = PolicyHistory(env.supermimic_math, cfg.history_length, noisy=False)
         obs, _ = env.reset()
         reference, _ = command.reference_bank.frames(command.motion_indices, command.time_steps, 1)

@@ -105,6 +105,9 @@ class GmtRunnerMixin:
     def make_contract(self):
         result = super().make_contract()
         result.update(gmt_robot_contract(self.env))
+        if self.math.sonic_rewards is not None:
+            result["reward_configuration"] = self.math.sonic_rewards.contract()
+            result["reward_configuration"]["max_step_reward"] = self.math.max_step_reward
         friction = self.env.cfg.events.friction
         physics = self.env.cfg.sim.physics
         solver = physics.solver_cfg

@@ -33,12 +33,12 @@ REWARD_TERMS = (
 class EpisodeStatistics:
     """RSL-RL semantics: accumulate across collection calls and log completed episodes only."""
 
-    def __init__(self, num_envs, device, window=100, max_step_reward=0.1):
+    def __init__(self, num_envs, device, window=100, max_step_reward=0.1, reward_terms=REWARD_TERMS):
         self.returns = torch.zeros(num_envs, device=device)
         self.lengths = torch.zeros(num_envs, device=device)
         self.planned_lengths = torch.zeros(num_envs, device=device)
-        self.terms = {name: torch.zeros(num_envs, device=device) for name in REWARD_TERMS}
-        self.completed = {name: deque(maxlen=window) for name in ("return", "length", "failure", *REWARD_TERMS)}
+        self.terms = {name: torch.zeros(num_envs, device=device) for name in reward_terms}
+        self.completed = {name: deque(maxlen=window) for name in ("return", "length", "failure", *reward_terms)}
         self.window, self.max_step_reward = window, max_step_reward
         self.tracking_sums = {}
         self.count = 0
@@ -86,7 +86,7 @@ class EpisodeStatistics:
             "episode_failure_rate": statistics.mean(self.completed["failure"]),
             "episode_normalized_return": statistics.mean(self.completed["normalized_return"]),
             "mean_episode_planned_length": statistics.mean(self.completed["planned_length"]),
-            **{f"episode_reward/{name}": statistics.mean(self.completed[name]) for name in REWARD_TERMS},
+            **{f"episode_reward/{name}": statistics.mean(self.completed[name]) for name in self.terms},
             **{
                 name: statistics.mean(value)
                 for name, value in self.completed.items()
@@ -186,7 +186,9 @@ class SuperMimicRunner:
         self.algorithm = self.make_algorithm()
         self.replay = self.make_replay()
         self.history = PolicyHistory(self.math, cfg.history_length, observation_fn=self.algorithm._history_observation)
-        self.episodes = EpisodeStatistics(env.num_envs, env.device, cfg.episode_buffer_size, 5 * env.step_dt)
+        self.episodes = EpisodeStatistics(
+            env.num_envs, env.device, cfg.episode_buffer_size, self.math.max_step_reward, self.math.reward_term_names
+        )
         self.motion_stats = MotionStatistics(self.command.motion_files, env.num_envs, env.device)
         self.iteration = 0
         self.sim_steps = 0
@@ -334,7 +336,7 @@ class SuperMimicRunner:
             "mean_episode_planned_length",
             "root_position_error",
             "joint_position_rmse",
-            *[f"episode_reward/{name}" for name in REWARD_TERMS],
+            *[f"episode_reward/{name}" for name in self.math.reward_term_names],
             *[f"motion/{name}" for name in (*TRACKING_METRICS, *EPISODE_METRICS, *SAMPLING_METRICS)],
             *[f"termination/{name}" for name in TERMINATION_METRICS],
             "world_error_first",
@@ -352,7 +354,7 @@ class SuperMimicRunner:
             "imagined_steps",
             "world_updates",
             "replay_transitions",
-            *[f"imagination_reward/{name}" for name in REWARD_TERMS],
+            *[f"imagination_reward/{name}" for name in self.math.reward_term_names],
             "gpu_allocated_gib",
             "gpu_peak_gib",
             *self.extra_metric_tags(),
@@ -363,6 +365,7 @@ class SuperMimicRunner:
                     "version": 2,
                     "paper": "https://arxiv.org/pdf/2610.28480",
                     "episode_normalized_return": "undiscounted return / (entry planned steps * max step reward)",
+                    "max_step_reward": self.math.max_step_reward,
                     "planned_steps": "min(reference transitions remaining, time limit remaining), frozen at entry",
                     "training_population": "recent completed episodes; adaptive reset sampling, exploration on",
                     "world_prediction": "last collected contiguous window, before optimizer updates; terminal included",
@@ -569,8 +572,8 @@ class SuperMimicRunner:
             "world_updates": "Train/world_updates",
             "replay_transitions": "Train/replay_transitions",
             "action_abs_mean": "Policy/action_abs_mean",
-            **{f"episode_reward/{name}": f"Episode_Reward/{name}" for name in REWARD_TERMS},
-            **{f"imagination_reward/{name}": f"Imagination_Reward/{name}" for name in REWARD_TERMS},
+            **{f"episode_reward/{name}": f"Episode_Reward/{name}" for name in self.math.reward_term_names},
+            **{f"imagination_reward/{name}": f"Imagination_Reward/{name}" for name in self.math.reward_term_names},
             **{
                 f"motion/{name}": f"Metrics/motion/{name}"
                 for name in (*TRACKING_METRICS, *EPISODE_METRICS, *SAMPLING_METRICS)

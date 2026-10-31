@@ -84,6 +84,9 @@ def main():
         cfg.sim.device = args.device
     args.device = cfg.sim.device
     cfg.reward_body_velocity = checkpoint["contract"]["reward_body_velocity"]
+    from whole_body_tracking.supermimic.sonic_rewards import restore_reward_configuration
+
+    restore_reward_configuration(cfg, checkpoint["contract"], overrides)
     cfg.commands.motion.reset_hard_limits = checkpoint["config"].get("algorithm_revision", 2) >= 4
     if checkpoint["contract"].get("passive_foot", False) or task == GMT_FALL_RECOVERY_TASK:
         from whole_body_tracking.supermimic.recovery import restore_recovery_contract

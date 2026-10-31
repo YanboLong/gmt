@@ -5,6 +5,38 @@
 
 深度相机与地形任务另见 [A3U 单阶段深度与地形 SuperMimic](a3u_supermimic_depth.md)。
 
+## Flat GMT 的四项 SONIC 奖励（2026-10-31）
+
+`Tracking-Flat-A3U-SuperMimic-gmt-v0` 默认启用 `env.sonic_rewards=true`，在原有八项上增加：
+
+- `tracking_vr_5point_local`：权重 `3.0`，位置误差尺度 `0.1 m`。沿用 SONIC 035 的名字与实际配置：
+  **三个点**，分别是 torso 上偏移 `[0.0507937, 0.00056856, 0.55502408] m` 的头部点、左右腕原点。
+  各自在机器人/参考的 **pelvis 完整姿态局部坐标系**中比较；原有全局跟踪锚点仍是 torso。
+- `anti_shake_ang_vel`：权重 `-0.005`，对 torso、左右腕的角速度模长超过 `1.5 rad/s` 的部分平方后取平均。
+- `motor_tn_serial`：权重 `-1.0`，按关节名映射 23 个串联电机的转矩–转速包络。
+- `motor_tn_parallel`：权重 `-1.0`，分别通过左右踝、腰部的双线性 Jacobian 查表，将六个关节的
+  速度/转矩变换到六个并联电机，计算同样的包络惩罚。
+
+电机项使用 SONIC 035 选用的 `reward_024` 保守 T–N 曲线，软惩罚系数 `0.05`、指数 `8`，
+超限惩罚系数 `5`、指数 `2`，利用率上限 `2`。这只限制惩罚函数的幅值，不裁剪执行动作。
+四个被动足关节不参与电机惩罚。Jacobian、曲线和上游许可证均随 GMT 打包，运行不依赖 `sonic_for_a3` 仓库。
+
+真实采样和世界模型想象共用一份可微奖励函数；所有权重仅乘一次控制周期 `0.02 s`。
+为了使想象状态也能计算电机奖励，两条路径都用控制步末状态重建未限幅的 PD 请求：
+`tau = kp * (default_q + calibration + action_scale * action - q) - kd * dq`。
+`kp/kd/action_scale` 从实际环境读取，包含每个 episode 的标定偏移。
+这与 SONIC 直接读取最后物理子步的 `computed_torque` 有一个采样时刻差异；不是逐子步真实转矩积分。
+电机映射和惩罚公式则与上游一致。
+
+终端、CSV、TensorBoard 同时记录四项真实 episode 回报和想象奖励。
+正奖励理论上限由每步 `0.10` 改为 `0.16`，episode、完整动作评估、重采样回报的归一化分母同步更新。
+因此新旧训练的原始总 reward 不宜直接比较。采样比例、片尾修复、actor 输入输出和部署协议保留。
+
+此默认开关仅作用于普通 flat GMT；terrain GMT、fall-recovery 和非 GMT 任务保留原有奖励。
+checkpoint 保存奖励版本、参数和资产哈希，完整续训会检查一致性；旧八项奖励 checkpoint 不能直接作为
+十二项奖励训练的完整恢复点。旧权重仍可导出和播放，play/evaluate 默认恢复其原有奖励集。
+需要按旧奖励完整续训时显式设置 `env.sonic_rewards=false`。
+
 新增任务：`Tracking-Flat-A3U-SuperMimic-v0`。
 
 这是依据 [SuperMimic: Scaling Humanoid Whole-Body Control with One Differentiable World Model](https://arxiv.org/pdf/2610.28480)

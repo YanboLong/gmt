@@ -95,6 +95,7 @@ class GmtTrackingMath(TrackingMath):
         if layout.active_joints != 29 or layout.bodies != 14:
             raise ValueError("GMT SuperMimic requires 29 A3U actions and 14 tracked bodies")
         super().__init__(layout, default_q, lower, upper, dt, kinematics, reward_body_velocity)
+        self.sonic_rewards = None
         self.anchor_name = "torso_Link"
         self.anchor_index = self.kinematics.body_names.index(self.anchor_name)
         node = self.kinematics.tracked[self.anchor_index]
@@ -121,6 +122,17 @@ class GmtTrackingMath(TrackingMath):
                 default_q.new_full((layout.joints,), math.log(2.0)),
             )
         )
+
+    def configure_sonic_rewards(self, kp, kd, action_scale):
+        from .sonic_rewards import REWARD_WEIGHTS, SonicRewards
+
+        if self.sonic_rewards is not None:
+            raise RuntimeError("SONIC rewards have already been configured")
+        self.sonic_rewards = SonicRewards(
+            self.kinematics.joint_names[:29], self.kinematics.body_names, self.default_q[:29], kp, kd, action_scale
+        )
+        self.reward_term_names = (*self.reward_term_names, *REWARD_WEIGHTS)
+        self.max_step_reward += REWARD_WEIGHTS["tracking_vr_5point_local"] * self.dt
 
     def bodies(self, state, context=None):
         # Legacy FK interprets its last three context elements as the torso COM.
@@ -249,7 +261,7 @@ class GmtTrackingMath(TrackingMath):
                 error_joint_vel_rms=(dq - rdq)[..., : self.layout.active_joints].square().mean(-1).sqrt(),
             )
             diagnostics["mpjpe"] = diagnostics["error_body_pos"] * 1000
-        return {
+        terms = {
             "motion_body_pos": self.dt * torch.exp(-(relative_pos - b[..., :3]).square().sum(-1).mean(-1) / 0.3**2),
             "motion_body_ori": self.dt * torch.exp(-angle_squared(relative_ori, b[..., 3:7]).mean(-1) / 0.4**2),
             "motion_body_lin_vel": self.dt * torch.exp(-(r[..., 7:10] - b[..., 7:10]).square().sum(-1).mean(-1)),
@@ -264,6 +276,11 @@ class GmtTrackingMath(TrackingMath):
             "action_rate_l2": -self.dt * 0.1 * (action - previous).square().sum(-1),
             "joint_limit": -self.dt * 2 * ((q - self.upper).relu() + (self.lower - q).relu()).sum(-1),
         }
+        if self.sonic_rewards is not None:
+            calibration = torch.zeros_like(action) if context is None else context[..., CONTEXT_JOINT_OFFSET]
+            extra_terms = self.sonic_rewards(q, dq, action, b, r, calibration)
+            terms.update({name: self.dt * value for name, value in extra_terms.items()})
+        return terms
 
     def critic_features(self, state, reference, goal, context):
         q, _, _, _ = self.layout.unpack(state)

@@ -313,7 +313,8 @@ class SuperMimicMotionCommand(MotionCommand):
         lengths = self.return_lengths[ids]
         gamma = self.return_sampler.gamma
         boot = torch.where(self.failed[ids], 0.0, gamma**lengths * (self.episode_return[ids] / lengths) / (1 - gamma))
-        normalized = (self.discounted_return[ids] + boot) / (5 * self._env.step_dt / (1 - gamma))
+        max_reward = self._env.supermimic_math.max_step_reward
+        normalized = (self.discounted_return[ids] + boot) / (max_reward / (1 - gamma))
         self.return_sampler.update(self.start_bin[ids], normalized)
         self.return_lengths[ids] = 0
         self.episode_return[ids] = 0

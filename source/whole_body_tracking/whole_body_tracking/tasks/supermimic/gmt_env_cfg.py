@@ -42,6 +42,7 @@ def configure_gmt_variant(cfg):
 
 @configclass
 class A3UGmtSuperMimicEnvCfg(A3USuperMimicEnvCfg):
+    sonic_rewards: bool = True
     gmt_variant: bool = True
     passive_foot: bool = True
     fall_recovery: bool = False
@@ -84,6 +85,7 @@ class A3UGmtSuperMimicEnvCfg(A3USuperMimicEnvCfg):
 class A3UGmtSuperMimicFallRecoveryEnvCfg(A3UGmtSuperMimicEnvCfg):
     """Passive-foot tracking with randomized fallen starts and get-up objectives."""
 
+    sonic_rewards: bool = False
     fall_recovery: bool = True
     recovery_probability: float = 0.15
     recovery_grace_s: float = 3.0
