@@ -1,8 +1,0 @@
-Warp CUDA error 100: no CUDA-capable device is detected (in function init_cuda_driver, /builds/omniverse/warp/warp/native/cuda_util.cpp:333)
-Source checkpoint: /home/yanbo/work/code/crc/gmt/logs/rsl_rl/a3u_flat_supermimic/2026-10-25_04-14-36/model_45000.pt
-[0;93m2026-10-25 11:41:33.004056557 [W:onnxruntime:Default, telemetry_1ds.cc:600 operator()] Failed to persist telemetry device ID; using an in-memory identifier[m
-ONNX validated: {'full': 3.337860107421875e-06, 'encoder': 5.960464477539062e-07, 'decoder': 2.7418136596679688e-06}
-Split chain max error: 0.0
-[RKNN] model_45000.pt: converting 3 model(s) on CPU...
-[RKNN] Updated policy.rknn, supermimic_encoder.rknn, supermimic_decoder.rknn (5.2s); details: /home/yanbo/work/code/crc/gmt/tmp/supermimic_latest_export_smoke_20261025/exported/rknn_export.log
-SMOKE PASSED: /home/yanbo/work/code/crc/gmt/tmp/supermimic_latest_export_smoke_20261025
