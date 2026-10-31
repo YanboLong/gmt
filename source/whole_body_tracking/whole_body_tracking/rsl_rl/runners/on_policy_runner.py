@@ -761,6 +761,10 @@ class OnPolicyRunner:
             if "actor_optimizer_state_dict" in loaded_dict and "critic_optimizer_state_dict" in loaded_dict:
                 self.alg.actor_optimizer.load_state_dict(loaded_dict["actor_optimizer_state_dict"])
                 self.alg.critic_optimizer.load_state_dict(loaded_dict["critic_optimizer_state_dict"])
+                # Adaptive LR updates use these scalars, not just the optimizer's
+                # loaded param_groups. Keep the first resumed update continuous.
+                self.alg.learning_rate = self.alg.actor_optimizer.param_groups[0]["lr"]
+                self.alg.critic_learning_rate = self.alg.critic_optimizer.param_groups[0]["lr"]
             elif "optimizer_state_dict" in loaded_dict :
                 self.alg.optimizer.load_state_dict(loaded_dict["optimizer_state_dict"])
                 # old checkpoint with single optimizer: cannot load into separate optimizers, skip

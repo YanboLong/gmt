@@ -104,7 +104,17 @@ def store_code_state(logdir, repositories) -> list:
         # write the diff file
         print(f"Storing git diff for '{repo_name}' in: {diff_file_name}")
         with open(diff_file_name, "x", encoding="utf-8") as f:
-            content = f"--- git status ---\n{repo.git.status()} \n\n\n--- git diff ---\n{repo.git.diff(t)}"
+            # Reading training provenance must not refresh the deployment's Git index.
+            with repo.git.custom_environment(GIT_OPTIONAL_LOCKS="0"):
+                status = repo.git.status()
+                diff = repo.git.diff(t)
+                commit_log = repo.git.log("-1")
+            branch = "(detached HEAD)" if repo.head.is_detached else repo.active_branch.name
+            content = (
+                f"--- git log -1 ---\n{commit_log}\n"
+                f"--- git branch ---\n{branch}\n\n"
+                f"--- git status ---\n{status}\n\n--- git diff ---\n{diff}"
+            )
             f.write(content)
         # add the file path to the list of files to be uploaded
         file_paths.append(diff_file_name)

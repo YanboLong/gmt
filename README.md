@@ -62,6 +62,8 @@ tar -xzf unitree_description.tar.gz -C source/whole_body_tracking/whole_body_tra
 rm unitree_description.tar.gz
 ```
 
+DSW 580 的私有运行副本、同步和 CPFS 续训见 [DSW 部署说明](docs/dsw_private_runtime.md)。
+
 ## Motion Tracking
 
 ### Motion Preprocessing & Registry Setup

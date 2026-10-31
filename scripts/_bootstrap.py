@@ -8,6 +8,8 @@ often still run ``python scripts/...`` from a conda env that already has
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,12 +26,56 @@ ROBOT_CANONICAL = {
 PHYSICS_CHOICES = ("newton_mjwarp", "isaacsim_physx", "ovphysx", "physx")
 
 
+def _deployment_config() -> dict | None:
+    marker = _REPO_ROOT / ".dsw-runtime.json"
+    if not marker.exists():
+        return None
+    config = json.loads(marker.read_text())
+    if not config.get("ready"):
+        raise RuntimeError("DSW code sync is incomplete. Run tools/sync_dsw.sh successfully before training.")
+    if not os.path.ismount(config["shared_mount"]):
+        raise RuntimeError("CPFS is not mounted; refusing to save checkpoints on temporary local storage.")
+    for name in ("data", "logs"):
+        link = _REPO_ROOT / name
+        expected = Path(config[f"{name}_dir"])
+        if not link.is_symlink() or not expected.is_dir() or link.resolve() != expected.resolve():
+            raise RuntimeError(f"Invalid DSW {name} link: {link}; run tools/sync_dsw.sh to check deployment.")
+    return config
+
+
+def acquire_training_lease():
+    """Keep the returned file open for the training process's lifetime."""
+    config = _deployment_config()
+    if config is None:
+        return None
+    import fcntl
+
+    lease = open(config["lock_path"], "a")
+    try:
+        fcntl.flock(lease, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        _deployment_config()  # Recheck after acquiring the lock.
+    except BlockingIOError:
+        lease.close()
+        raise RuntimeError("Code sync is in progress; wait for it to finish before starting training.") from None
+    except Exception:
+        lease.close()
+        raise
+    return lease
+
+
+def training_log_root(experiment_name: str) -> Path:
+    """Local checkout -> local logs; deployed DSW copy -> verified CPFS link."""
+    _deployment_config()
+    return (_REPO_ROOT / "logs" / "rsl_rl" / experiment_name).resolve()
+
+
 def setup() -> Path:
     """Put local source packages on ``sys.path`` and return the repo root."""
     for src in (_REPO_ROOT / "source" / "whole_body_tracking",):
         src_str = str(src)
         if src_str not in sys.path:
             sys.path.insert(0, src_str)
+    _deployment_config()
     return _REPO_ROOT
 
 

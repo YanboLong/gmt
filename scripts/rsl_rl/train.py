@@ -22,6 +22,7 @@ if "--check" in sys.argv:
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _bootstrap
 
+_training_lease = _bootstrap.acquire_training_lease()
 _bootstrap.setup()
 
 
@@ -349,8 +350,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         env_cfg.commands.motion.motion_file = str(motion_path.resolve())
 
     # specify directory for logging experiments
-    log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name)
-    log_root_path = os.path.abspath(log_root_path)
+    log_root_path = str(_bootstrap.training_log_root(agent_cfg.experiment_name))
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
     # resume 须在创建本次 run 目录之前解析，否则新空目录会被 load_run=.* 当成最新 run
     resume_path = None

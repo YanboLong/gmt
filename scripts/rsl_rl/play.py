@@ -108,8 +108,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     print(f"[INFO]: Renderer cfg: {type(getattr(env_cfg, 'renderer', None)).__name__}")
 
     # specify directory for logging experiments
-    log_root_path = os.path.join("logs", "rsl_rl", agent_cfg.experiment_name)
-    log_root_path = os.path.abspath(log_root_path)
+    log_root_path = str(_bootstrap.training_log_root(agent_cfg.experiment_name))
 
     if args_cli.wandb_path:
         import wandb

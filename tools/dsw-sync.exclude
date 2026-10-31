@@ -1,35 +1,41 @@
-# Training data and source assets are included. Generated outputs are excluded.
+# Git is synced separately. Tracked files override exclusions except data/logs.
+# Exclude directory contents too when tracked-file includes allow a parent directory.
+/.git
+/data
+/logs
+/.dsw-runtime.json
 
-/.agents/
-/.codex/
-/.vscode/
-/.venv*/
-/venv/
-/env/
-/tmp/
-/reports/
-/artifacts/
-/docker/artifacts/
+/.agents/***
+/.codex/***
+/.vscode/***
+/.venv*/***
+/venv/***
+/env/***
+/tmp/***
+/reports/***
+/artifacts/***
+/docker/artifacts/***
 /_isaac_sim*
-/_repo/
-/_build/
-logs/
-runs/
-recordings/
-output/
-outputs/
-videos/
-wandb/
-.neptune/
-# Python bytecode uses sender-only exclusions in sync_dsw.sh so remote stale
-# bytecode can be backed up and removed along with obsolete source directories.
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-.cache/
-*.egg-info/
-.idea/
-.thumbs/
+/_repo/***
+/_build/***
+logs/***
+runs/***
+recordings/***
+output/***
+outputs/***
+videos/***
+wandb/***
+.neptune/***
+__pycache__/***
+*.pyc
+*.pyo
+.pytest_cache/***
+.ruff_cache/***
+.mypy_cache/***
+.cache/***
+*.egg-info/***
+.idea/***
+.thumbs/***
 *.dmp
 *.tmp
 .DS_Store
