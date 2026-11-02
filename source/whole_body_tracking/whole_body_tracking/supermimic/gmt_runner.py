@@ -7,9 +7,9 @@ from dataclasses import asdict
 import torch
 
 from .depth_runner import EXTRA_FIELDS, DepthSuperMimicRunner
-from .gmt_algorithm import GmtDepthSuperMimic, GmtSuperMimic
-from .gmt_contract import nominal_robot_contract
-from .gmt_replay import GmtReplayBuffer
+from .learning.gmt_algorithm import GmtDepthSuperMimic, GmtSuperMimic
+from .protocol import nominal_robot_contract
+from .learning.gmt_replay import GmtReplayBuffer
 from .protocol import GMT_DEPTH_TASK, GMT_FALL_RECOVERY_TASK, GMT_FLAT_TASK
 from .runner import SuperMimicRunner, robot_contract
 

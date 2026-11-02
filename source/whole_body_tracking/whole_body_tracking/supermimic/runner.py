@@ -10,11 +10,11 @@ from pathlib import Path
 
 import torch
 
-from .algorithm import SuperMimic
+from .learning.algorithm import SuperMimic
 from .diagnostics import MotionStatistics, format_metrics
 from .exporter import export_checkpoint
 from .metrics import EPISODE_METRICS, SAMPLING_METRICS, TERMINATION_METRICS, TRACKING_METRICS
-from .replay import ReplayBuffer
+from .learning.replay import ReplayBuffer
 
 FORMAT_VERSION = 2
 
@@ -146,8 +146,20 @@ def robot_contract(env):
 
 
 def validate_contract(actual, expected):
+    # Historical checkpoints had these constants in source instead of metadata.
+    # Fill only the new field; every existing robot/algorithm check stays strict.
+    if "mdp_configuration" in actual or "mdp_configuration" in expected:
+        from whole_body_tracking.supermimic.task_config.mdp import resolve_mdp_cfg
+
+        actual, expected = dict(actual), dict(expected)
+        actual["mdp_configuration"] = resolve_mdp_cfg(
+            actual.get("mdp_configuration"), reward_configuration=actual.get("reward_configuration")
+        ).to_dict()
+        expected["mdp_configuration"] = resolve_mdp_cfg(
+            expected.get("mdp_configuration"), reward_configuration=expected.get("reward_configuration")
+        ).to_dict()
     if actual != expected:
-        from whole_body_tracking.supermimic.asset_compat import asset_hashes_match
+        from whole_body_tracking.supermimic.protocol import asset_hashes_match
 
         different = [key for key in actual.keys() | expected.keys() if actual.get(key) != expected.get(key)]
         if "asset_hash" in different and asset_hashes_match(actual.get("asset_hash"), expected.get("asset_hash")):
@@ -209,7 +221,9 @@ class SuperMimicRunner:
         )
 
     def make_contract(self):
-        return robot_contract(self.env)
+        result = robot_contract(self.env)
+        result["mdp_configuration"] = self.math.mdp_cfg.to_dict()
+        return result
 
     def extra_metric_tags(self):
         if getattr(getattr(self.env, "cfg", None), "passive_foot", False):
@@ -629,7 +643,24 @@ class SuperMimicRunner:
             raise ValueError(
                 "SuperMimic algorithm revision mismatch; revision 4 aligns with vibed and requires a fresh run"
             )
-        validate_contract(self.contract, checkpoint["contract"])
+        saved_contract = dict(checkpoint["contract"])
+        if "mdp_configuration" not in saved_contract:
+            from .task_config.mdp import resolve_mdp_cfg
+
+            historical = resolve_mdp_cfg(reward_configuration=saved_contract.get("reward_configuration"))
+            historical.world_error.prediction_scales = tuple(checkpoint["config"].get(
+                "world_error_scales", historical.world_error.prediction_scales))
+            saved_contract["mdp_configuration"] = historical.to_dict()
+        # Prediction scales only label diagnostics; historically they could be
+        # changed on resume. Reward scales and world-loss floors stay strict.
+        if "mdp_configuration" in self.contract:
+            from copy import deepcopy
+
+            saved_contract["mdp_configuration"] = deepcopy(saved_contract["mdp_configuration"])
+            saved_contract["mdp_configuration"]["world_error"]["prediction_scales"] = (
+                self.math.mdp_cfg.to_dict()["world_error"]["prediction_scales"]
+            )
+        validate_contract(self.contract, saved_contract)
         # Architecture and optimization settings must not silently change on resume.
         actual, saved = asdict(self.cfg), checkpoint["config"]
         for key in actual.keys() - {

@@ -22,7 +22,7 @@ REPO = Path(__file__).resolve().parents[2]
 # Import only the pure-Python helper: importing the parent package would load
 # simulator plugins and could create an unwanted CUDA context in the supervisor.
 sys.path.insert(0, str(REPO / "source/whole_body_tracking/whole_body_tracking/supermimic"))
-from convergence import assess_convergence
+from metrics import assess_convergence
 
 
 def write_json(path, value):
@@ -117,11 +117,12 @@ class Experiment:
 
     def inputs_fingerprint(self):
         package = REPO / "source/whole_body_tracking/whole_body_tracking"
-        paths = list((package / "supermimic").glob("*.py")) + list((package / "tasks/supermimic").glob("*.py"))
+        paths = list((package / "supermimic").rglob("*.py")) + list((package / "tasks/supermimic").rglob("*.py"))
         paths += [
             package / relative
             for relative in (
                 "robots/a3u.py",
+                "robots/a3u_names.py",
                 "robots/actuator.py",
                 "tasks/tracking/presets.py",
                 "tasks/tracking/mdp/commands.py",

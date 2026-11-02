@@ -19,9 +19,15 @@ from whole_body_tracking.supermimic.runner import EpisodeStatistics, validate_co
 from whole_body_tracking.supermimic.sonic_rewards import (
     ASSET_DIR, PARALLEL_PAIRS, REWARD_WEIGHTS, SonicRewards, motor_family, restore_reward_configuration,
 )
+from whole_body_tracking.supermimic.task_config.mdp import SonicRewardsCfg, SuperMimicMdpCfg
 
 
-def enable(math):
+def enable(math, *, legacy=False):
+    from whole_body_tracking.tasks.supermimic.gmt_env_cfg import A3UGmtSuperMimicEnvCfg
+
+    math.mdp_cfg.sonic = (
+        SonicRewardsCfg() if legacy else copy.deepcopy(A3UGmtSuperMimicEnvCfg().mdp.sonic)
+    )
     # Deliberately nonuniform parameters expose indexing and calibration bugs.
     math.configure_sonic_rewards(torch.linspace(30, 130, 29), torch.linspace(1, 4, 29), torch.linspace(.1, .7, 29))
     return math.sonic_rewards
@@ -100,7 +106,7 @@ def test_pd_request_uses_calibration_and_is_not_effort_clipped():
 
 def test_three_point_pelvis_frame_and_angular_deadzone_match_035():
     math,_,state,context,_ = gmt_fixture()
-    reward = enable(math)
+    reward = enable(math, legacy=True)
     b = math.bodies(state).detach()
     q,dq,_,_ = math.layout.unpack(state)
     a = torch.zeros_like(q)
@@ -122,6 +128,100 @@ def test_three_point_pelvis_frame_and_angular_deadzone_match_035():
     moved[:,reward.point_indices,10]=torch.tensor([1.5,2.5,3.5])
     actual=reward(q,dq,a,moved,b,context[:,1:30])
     torch.testing.assert_close(actual['anti_shake_ang_vel'],torch.full((2,),-.005*5/3))
+
+
+def test_gmt_four_point_reward_matches_actual_tracking_function_and_gradients():
+    from whole_body_tracking.tasks.tracking.a3u_tracking_env_cfg import RewardsCfg
+
+    math, _, state, _, _ = gmt_fixture(n=6)
+    reward = enable(math)
+    term = RewardsCfg().tracking_vr_5point_local
+    names = list(math.kinematics.body_names)
+    anchor = names.index('torso_Link')
+    torch.manual_seed(704)
+    nominal = math.bodies(state).detach()
+    position = nominal[..., :3].clone().requires_grad_()
+    rotation = (torch.randn(6, len(names), 3) * .3).requires_grad_()
+    reference_position = (position.detach() + torch.randn_like(position) * .03).requires_grad_()
+    reference_rotation = (rotation.detach() + torch.randn_like(rotation) * .06).requires_grad_()
+    # Differentiate physical rotations, as the world model/FK do. A free
+    # quaternion's radial derivative is not a physically valid orientation:
+    # Isaac divides conjugate(q) by ||q||², while shared MDP assumes unit q.
+    bodies = torch.cat((position, quat_exp(rotation), nominal[..., 7:]), -1)
+    reference = torch.cat((reference_position, quat_exp(reference_rotation), nominal[..., 7:]), -1)
+    robot_order, ref_order, math_order = (torch.randperm(len(names)) for _ in range(3))
+    # Independently permute simulator rows, reference rows and differentiable
+    # FK rows: matching only the standard asset order must not pass this test.
+    robot = SimpleNamespace(
+        body_names=[names[i] for i in robot_order],
+        data=SimpleNamespace(
+            body_pos_w=SimpleNamespace(torch=bodies[:, robot_order, :3]),
+            body_quat_w=SimpleNamespace(torch=bodies[:, robot_order, 3:7]),
+        ),
+    )
+    command = SimpleNamespace(
+        device='cpu', robot=robot,
+        cfg=SimpleNamespace(body_names=[names[i] for i in ref_order]),
+        body_pos_w=reference[:, ref_order, :3], body_quat_w=reference[:, ref_order, 3:7],
+        anchor_pos_w=reference[:, anchor, :3], anchor_quat_w=reference[:, anchor, 3:7],
+        robot_anchor_pos_w=bodies[:, anchor, :3], robot_anchor_quat_w=bodies[:, anchor, 3:7],
+    )
+    env = SimpleNamespace(command_manager=SimpleNamespace(get_term=lambda _: command))
+    expected = term.weight * term.func(env, **term.params)
+    permuted = SonicRewards(
+        reward.joint_names, [names[i] for i in math_order], reward.default_q,
+        reward.kp, reward.kd, reward.action_scale, cfg=reward.cfg,
+    )
+    zero = torch.zeros(6, 29)
+    actual = permuted(zero, zero, zero, bodies[:, math_order], reference[:, math_order], zero)[
+        'tracking_vr_5point_local'
+    ]
+    torch.testing.assert_close(actual, expected, rtol=2e-5, atol=2e-6)
+    variables = (position, rotation, reference_position, reference_rotation)
+    expected_grad = torch.autograd.grad(expected.sum(), variables, retain_graph=True)
+    actual_grad = torch.autograd.grad(actual.sum(), variables)
+    for actual_value, expected_value in zip(actual_grad, expected_grad):
+        torch.testing.assert_close(actual_value, expected_value, rtol=3e-5, atol=2e-5)
+        assert actual_value.abs().sum() > 0
+    contract = reward.contract()
+    assert contract['revision'] == 2
+    assert contract['local_anchor'] == 'torso_Link'
+    assert contract['point_bodies'] == term.params['body_names']
+    assert contract['point_offsets'] == term.params['body_offsets']
+    assert contract['weights']['tracking_vr_5point_local'] == term.weight == 2.0
+
+
+def test_new_vr_uses_feet_without_changing_anti_shake_or_motor_terms():
+    math, _, state, context, _ = gmt_fixture()
+    reward = enable(math)
+    legacy = SonicRewards(reward.joint_names, math.kinematics.body_names, reward.default_q,
+                          reward.kp, reward.kd, reward.action_scale, cfg=SonicRewardsCfg())
+    bodies = math.bodies(state).detach()
+    q, dq, _, _ = math.layout.unpack(state)
+    action = torch.randn_like(q) * .2
+    changed = bodies.clone()
+    changed[..., 10:13] = 0
+    feet = [math.kinematics.body_names.index(name)
+            for name in ('left_ankle_roll_Link', 'right_ankle_roll_Link')]
+    changed[:, feet, 10] = 100.0
+    current = reward(q, dq, action, changed, bodies, context[:, 1:30])
+    old = legacy(q, dq, action, changed, bodies, context[:, 1:30])
+    assert torch.equal(current['anti_shake_ang_vel'], torch.zeros(2))
+    for name in ('anti_shake_ang_vel', 'motor_tn_serial', 'motor_tn_parallel'):
+        torch.testing.assert_close(current[name], old[name], rtol=0, atol=0)
+    torch.testing.assert_close(current['tracking_vr_5point_local'], torch.full((2,), 2.0))
+    # A 10 cm foot error changes the four-point mean by .1^2 / 4.
+    changed[:, feet[0], 0] += .1
+    shifted = reward(q, dq, action, changed, bodies, context[:, 1:30])
+    torch.testing.assert_close(shifted['tracking_vr_5point_local'], torch.full((2,), 2 * np.exp(-.25)))
+    anti_ids = [math.kinematics.body_names.index(name)
+                for name in ('torso_Link', 'left_wrist_yaw_Link', 'right_wrist_yaw_Link')]
+    changed[:, anti_ids, 10] = torch.tensor([1.5, 2.5, 3.5])
+    current = reward(q, dq, action, changed, bodies, context[:, 1:30])
+    old = legacy(q, dq, action, changed, bodies, context[:, 1:30])
+    for name in ('anti_shake_ang_vel', 'motor_tn_serial', 'motor_tn_parallel'):
+        torch.testing.assert_close(current[name], old[name], rtol=0, atol=0)
+    torch.testing.assert_close(current['anti_shake_ang_vel'], torch.full((2,), -.005 * 5 / 3))
 
 
 def test_batch_time_dimensions_compilation_and_finite_gradients():
@@ -166,9 +266,9 @@ def test_real_episode_and_full_clip_normalization_include_all_terms():
     q,dq,root,_=math.layout.unpack(state)
     q[:]=math.default_q;dq.zero_();root[:,7:].zero_()
     terms=math.reward_terms(state,torch.zeros(2,29),state,state,context)
-    assert math.max_step_reward==pytest.approx(.16)
+    assert math.max_step_reward==pytest.approx(.14)
     reward=sum(terms.values())
-    torch.testing.assert_close(reward,torch.full((2,),.16))
+    torch.testing.assert_close(reward,torch.full((2,),.14))
     tracker=EpisodeStatistics(2,'cpu',max_step_reward=math.max_step_reward,reward_terms=math.reward_term_names)
     tracker.update(reward,torch.zeros(2,dtype=torch.bool),torch.ones(2,dtype=torch.bool),terms,
                    remaining_steps=torch.ones(2))
@@ -195,6 +295,11 @@ def test_new_rewards_reach_actual_actor_critic_updates_and_resume_contract():
     contract=algorithm.math.sonic_rewards.contract()
     with pytest.raises(ValueError,match='reward_configuration'):
         validate_contract({'reward_configuration':contract},{})
+    old = copy.deepcopy(contract)
+    old['revision'] = 1
+    old['weights']['tracking_vr_5point_local'] = 3.0
+    with pytest.raises(ValueError, match='reward_configuration'):
+        validate_contract({'reward_configuration': contract}, {'reward_configuration': old})
     saved=copy.deepcopy(algorithm.state_dict())
     algorithm.load_state_dict(saved)
 
@@ -221,9 +326,15 @@ def test_task_scope_keeps_other_tasks_unchanged():
         A3UGmtSuperMimicEnvCfg,A3UGmtSuperMimicTerrainEnvCfg,A3UGmtSuperMimicFallRecoveryEnvCfg,
     )
     from whole_body_tracking.tasks.supermimic.env_cfg import A3USuperMimicEnvCfg
-    assert A3UGmtSuperMimicEnvCfg().sonic_rewards
+    current = A3UGmtSuperMimicEnvCfg()
+    assert current.sonic_rewards
+    assert current.mdp.sonic.vr_revision == 2
+    assert current.mdp.sonic.tracking_vr_5point_local.weight == 2.0
+    assert current.mdp.sonic.tracking_vr_5point_local.std == .1
     for cls in (A3USuperMimicEnvCfg,A3UGmtSuperMimicTerrainEnvCfg,A3UGmtSuperMimicFallRecoveryEnvCfg):
-        assert not getattr(cls(),'sonic_rewards',False)
+        cfg = cls()
+        assert not getattr(cfg,'sonic_rewards',False)
+        assert cfg.mdp.to_dict() == SuperMimicMdpCfg().to_dict()
 
 
 def test_playback_restores_old_and_new_reward_sets_and_respects_override():
@@ -232,11 +343,43 @@ def test_playback_restores_old_and_new_reward_sets_and_respects_override():
     assert cfg.sonic_rewards is False
     restore_reward_configuration(cfg, {"reward_configuration": {"revision": 1}})
     assert cfg.sonic_rewards is True
+    assert cfg.mdp.sonic.vr_revision == 1
+    assert cfg.mdp.sonic.tracking_vr_5point_local.weight == 3.0
+    restore_reward_configuration(cfg, {"reward_configuration": {"revision": 2}})
+    assert cfg.sonic_rewards is True
+    assert cfg.mdp.sonic.vr_revision == 2
+    assert cfg.mdp.sonic.tracking_vr_5point_local.weight == 2.0
     cfg.sonic_rewards = False
     restore_reward_configuration(cfg, {"reward_configuration": {"revision": 1}}, ["env.sonic_rewards=false"])
     assert cfg.sonic_rewards is False
     with pytest.raises(ValueError, match="revision"):
-        restore_reward_configuration(cfg, {"reward_configuration": {"revision": 2}})
+        restore_reward_configuration(cfg, {"reward_configuration": {"revision": 99}})
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+@pytest.mark.parametrize('metadata', ['absent', 'historical', 'complete'])
+def test_checkpoint_playback_preserves_recorded_vr_layout_and_weights(legacy, metadata):
+    math, _, state, context, _ = gmt_fixture()
+    reward = enable(math, legacy=legacy)
+    contract = {'reward_configuration': reward.contract()}
+    if metadata != 'absent':
+        contract['mdp_configuration'] = math.mdp_cfg.to_dict()
+        if metadata == 'historical':
+            contract['mdp_configuration']['sonic'].pop('vr_revision')
+    cfg = SimpleNamespace(sonic_rewards=True, mdp=SuperMimicMdpCfg())
+    restore_reward_configuration(cfg, contract)
+    assert cfg.mdp.sonic == math.mdp_cfg.sonic
+    restored = SonicRewards(reward.joint_names, math.kinematics.body_names, reward.default_q,
+                            reward.kp, reward.kd, reward.action_scale, cfg=cfg.mdp.sonic)
+    assert restored.contract() == reward.contract()
+    bodies = math.bodies(state).detach()
+    changed = bodies.clone()
+    changed[:, math.kinematics.body_names.index('left_ankle_roll_Link'), 0] += .1
+    q, dq, _, _ = math.layout.unpack(state)
+    action = torch.zeros_like(q)
+    expected = reward(q, dq, action, changed, bodies, context[:, 1:30])
+    actual = restored(q, dq, action, changed, bodies, context[:, 1:30])
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
 def test_return_sampler_uses_new_reward_ceiling_for_bootstrap():
@@ -245,12 +388,12 @@ def test_return_sampler_uses_new_reward_ceiling_for_bootstrap():
 
     command = object.__new__(SuperMimicMotionCommand)
     command.cfg = SimpleNamespace(play_mode=False)
-    command._env = SimpleNamespace(supermimic_math=SimpleNamespace(max_step_reward=.16))
+    command._env = SimpleNamespace(supermimic_math=SimpleNamespace(max_step_reward=.14))
     command.return_sampler = ReturnSampler(torch.tensor([4, 4]), 50.0)
     gamma = command.return_sampler.gamma
     command.return_lengths = torch.full((2,), 3)
-    command.episode_return = torch.full((2,), .16 * 3)
-    command.discounted_return = torch.full((2,), .16 * (1 + gamma + gamma**2))
+    command.episode_return = torch.full((2,), .14 * 3)
+    command.discounted_return = torch.full((2,), .14 * (1 + gamma + gamma**2))
     command.failed = torch.tensor([False, True])
     command.start_bin = torch.tensor([0, 1])
     command._flush_returns(torch.tensor([0, 1]))

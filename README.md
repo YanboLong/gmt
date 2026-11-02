@@ -183,6 +183,7 @@ The [A3U acceptance report](docs/a3u_acceptance.md) records 4096-environment tra
 `Tracking-Flat-A3U-SuperMimic-v0` adds an independent model-based tracker using a learned
 world model and differentiable policy rollouts. See [the A3U SuperMimic implementation notes](docs/a3u_supermimic.md)
 for the paper analysis, compact FK model, warmup, CPU-only checks, and train/play/evaluation commands.
+See [code layers and task parameters](docs/supermimic_layout.md) for shared MDP configuration and checkpoint compatibility.
 Use the shared training entrypoint to select the algorithm by task:
 
 ```bash

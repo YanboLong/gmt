@@ -366,7 +366,7 @@ def _task_joint_names(agent_entry: str) -> list[str] | None:
     # without importing Isaac Lab, which would require a running simulator.
     if ".config.a3u.agents." not in agent_entry:
         return None
-    path = _PKG_INNER / "robots" / "a3u.py"
+    path = _PKG_INNER / "robots" / "a3u_names.py"
     for node in ast.parse(path.read_text(encoding="utf-8")).body:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == "JOINT_ORDER" for target in node.targets

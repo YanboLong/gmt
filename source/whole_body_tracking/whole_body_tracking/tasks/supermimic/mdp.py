@@ -6,11 +6,11 @@ import torch
 from isaaclab.envs.mdp.events import randomize_rigid_body_material
 from isaaclab.utils import configclass
 
-from whole_body_tracking.supermimic.geometry import quat_exp, quat_mul
-from whole_body_tracking.supermimic.kinematics import A3UKinematics
-from whole_body_tracking.supermimic.reference import ReferenceBank, motion_velocity_modes
-from whole_body_tracking.supermimic.sampling import ReturnSampler
-from whole_body_tracking.supermimic.state import StateLayout, TrackingMath
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_mul
+from whole_body_tracking.supermimic.mdp.kinematics import A3UKinematics
+from whole_body_tracking.supermimic.mdp.reference import ReferenceBank, motion_velocity_modes
+from whole_body_tracking.supermimic.learning.sampling import ReturnSampler
+from whole_body_tracking.supermimic.mdp.state import StateLayout, TrackingMath
 from whole_body_tracking.tasks.tracking.mdp.commands import MotionCommand, MotionCommandCfg
 
 
@@ -36,6 +36,7 @@ def tracking_math(env):
             dt=env.step_dt,
             kinematics=kinematics,
             reward_body_velocity=env.cfg.reward_body_velocity,
+            mdp_cfg=getattr(env.cfg, "mdp", None),
         )
     return env.supermimic_math
 
@@ -94,9 +95,9 @@ def capture_reward(env):
     # Capture flags before automatic reset; manager buffers may change later.
     reasons = {name: env.termination_manager.get_term(name).clone() for name in env.termination_manager.active_terms}
     if "fallen" in reasons:
-        errors = math.termination_features(next_state, reference).abs()
+        height, tilt = math.termination_components(next_state, reference)
         reasons.update(
-            root_height=reasons["fallen"] & (errors[:, 0] > 0.25), root_tilt=reasons["fallen"] & (errors[:, 1] > 0.8)
+            root_height=reasons["fallen"] & height, root_tilt=reasons["fallen"] & tilt
         )
     env.supermimic_termination_reasons = reasons
     reward = sum(terms.values())
@@ -247,12 +248,12 @@ class SuperMimicMotionCommand(MotionCommand):
 
     def _reference_layout_and_kinematics(self):
         if getattr(self._env.cfg, "passive_foot", False):
-            from whole_body_tracking.supermimic.passive_kinematics import PassiveA3UKinematics
-            from whole_body_tracking.supermimic.state import PassiveStateLayout
+            from whole_body_tracking.supermimic.mdp.passive_kinematics import PassiveA3UKinematics
+            from whole_body_tracking.supermimic.mdp.state import PassiveStateLayout
 
             layout = PassiveStateLayout(len(self.robot.joint_names), len(self.cfg.body_names))
             if getattr(self._env.cfg, "gmt_variant", False):
-                from whole_body_tracking.supermimic.gmt_state import GmtStateLayout
+                from whole_body_tracking.supermimic.mdp.gmt_state import GmtStateLayout
 
                 layout = GmtStateLayout(layout.joints, layout.bodies, active_joints=29, mass_bodies=34)
             return layout, PassiveA3UKinematics(self.robot.joint_names, self.cfg.body_names)

@@ -7,16 +7,18 @@ depth noise/dropout here are only a first sensor approximation.
 
 import torch
 
-from whole_body_tracking.supermimic.depth_camera import DepthCameraCfg, LocalMapCfg, camera_pose, project_depth_to_map
-from whole_body_tracking.supermimic.geometry import angle_squared, heading, unit_quat
-from whole_body_tracking.supermimic.terrain import TerrainMap, terrain_ids
+from whole_body_tracking.supermimic.scene_terrain import rasterize_scene
+
+from whole_body_tracking.supermimic.mdp.depth_camera import DepthCameraCfg, LocalMapCfg, camera_pose, project_depth_to_map
+from whole_body_tracking.supermimic.mdp.geometry import angle_squared, heading, unit_quat
+from whole_body_tracking.supermimic.mdp.terrain import TerrainMap, terrain_ids
 
 from .mdp import tensor
 
 
 def terrain_map(env):
     if not hasattr(env, "supermimic_terrain_map"):
-        env.supermimic_terrain_map = TerrainMap.from_scene(env.scene.terrain, env.cfg.terrain_map_resolution)
+        env.supermimic_terrain_map = rasterize_scene(TerrainMap, env.scene.terrain, env.cfg.terrain_map_resolution)
     return env.supermimic_terrain_map
 
 

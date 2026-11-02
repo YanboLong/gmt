@@ -3,14 +3,14 @@
 import torch
 
 from whole_body_tracking.robots.a3u import BODY_ORDER
-from whole_body_tracking.supermimic.gmt_contract import snapshot_nominal_robot
-from whole_body_tracking.supermimic.gmt_randomization import (
+from whole_body_tracking.supermimic.protocol import snapshot_nominal_robot
+from whole_body_tracking.supermimic.mdp.gmt_randomization import (
     advance_push,
     physical_log_ratios,
     sample_dynamics,
     sample_push_countdown,
 )
-from whole_body_tracking.supermimic.gmt_state import GmtStateLayout, GmtTrackingMath
+from whole_body_tracking.supermimic.mdp.gmt_state import GmtStateLayout, GmtTrackingMath
 
 from . import mdp
 
@@ -34,7 +34,7 @@ def tracking_math(env):
         limits = mdp.tensor(robot.data.soft_joint_pos_limits)[0]
         math_type, options = GmtTrackingMath, {}
         if getattr(env.cfg, "fall_recovery", False):
-            from whole_body_tracking.supermimic.recovery import RecoveryConfig, RecoveryTrackingMath
+            from whole_body_tracking.supermimic.mdp.recovery import RecoveryConfig, RecoveryTrackingMath
 
             math_type, options = RecoveryTrackingMath, {"recovery": RecoveryConfig.from_env(env.cfg)}
         env.supermimic_math = math_type(
@@ -45,6 +45,7 @@ def tracking_math(env):
             dt=env.step_dt,
             kinematics=command.reference_bank.kinematics,
             reward_body_velocity=env.cfg.reward_body_velocity,
+            mdp_cfg=getattr(env.cfg, "mdp", None),
             **options,
         )
         if getattr(env.cfg, "sonic_rewards", False):

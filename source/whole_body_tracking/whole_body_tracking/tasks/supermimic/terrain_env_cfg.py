@@ -11,9 +11,9 @@ from isaaclab.sensors.ray_caster.patterns import PinholeCameraPatternCfg
 from isaaclab.terrains import SubTerrainBaseCfg, TerrainGeneratorCfg, TerrainImporterCfg
 from isaaclab.utils import configclass
 
-from whole_body_tracking.supermimic.depth_camera import DepthCameraCfg
-from whole_body_tracking.supermimic.kinematics import USD
-from whole_body_tracking.supermimic.terrain import stepped_tile_mesh
+from whole_body_tracking.supermimic.mdp.depth_camera import DepthCameraCfg
+from whole_body_tracking.supermimic.mdp.kinematics import USD
+from whole_body_tracking.supermimic.mdp.terrain import stepped_tile_mesh
 from whole_body_tracking.tasks.tracking.a3u_tracking_env_cfg import A3USceneCfg
 
 from . import terrain_mdp

@@ -2,7 +2,7 @@
 
 import torch
 
-from whole_body_tracking.supermimic.recovery import (
+from whole_body_tracking.supermimic.mdp.recovery import (
     RecoveryConfig,
     RecoveryTrackingMath,
     fallen_orientation,

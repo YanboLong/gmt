@@ -13,6 +13,20 @@ from experiment import Experiment, blocking_gpu_pids, process_identity
 
 
 class ResourceGuardTest(unittest.TestCase):
+    def test_fingerprint_includes_refactored_implementations_and_shared_names(self):
+        experiment = Experiment.__new__(Experiment)
+        experiment.library = []
+        source = experiment.inputs_fingerprint()["source"]
+        prefix = "source/whole_body_tracking/whole_body_tracking/"
+        for path in (
+            "supermimic/learning/algorithm.py",
+            "supermimic/mdp/rewards.py",
+            "supermimic/task_config/mdp.py",
+            "supermimic/scene_terrain.py",
+            "robots/a3u_names.py",
+        ):
+            self.assertIn(prefix + path, source)
+
     def test_verified_existing_process_can_share_gpu(self):
         pid = os.getpid()
         self.assertEqual(blocking_gpu_pids([pid], {pid: process_identity(pid)}), [])

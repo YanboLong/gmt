@@ -85,12 +85,12 @@ def main():
                 "--task Tracking-Terrain-A3U-SuperMimic-v0 --eval_steps N."
             )
         cfg.reward_body_velocity = checkpoint["contract"]["reward_body_velocity"]
-        from whole_body_tracking.supermimic.sonic_rewards import restore_reward_configuration
+        from whole_body_tracking.supermimic.task_config.mdp import restore_reward_configuration
 
         restore_reward_configuration(cfg, checkpoint["contract"], overrides)
         cfg.commands.motion.reset_hard_limits = checkpoint["config"].get("algorithm_revision", 2) >= 4
         if checkpoint["contract"].get("passive_foot", False) or task == GMT_FALL_RECOVERY_TASK:
-            from whole_body_tracking.supermimic.recovery import restore_recovery_contract
+            from whole_body_tracking.supermimic.task_config.mdp import restore_recovery_contract
 
             restore_recovery_contract(cfg, checkpoint["contract"], overrides)
     if args.check:
@@ -126,7 +126,8 @@ def main():
                 actual = gmt_robot_contract(env)
                 validate_contract(actual, {key: checkpoint["contract"][key] for key in actual})
             else:
-                validate_contract(robot_contract(env), checkpoint["contract"])
+                actual = robot_contract(env)
+                validate_contract(actual, {key: checkpoint["contract"][key] for key in actual})
             actor = actor_type(env.supermimic_math, agent_cfg).to(env.device)
             actor.load_state_dict(checkpoint["algorithm"]["actor"])
             started = time.perf_counter()

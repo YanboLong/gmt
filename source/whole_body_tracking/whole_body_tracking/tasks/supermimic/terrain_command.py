@@ -3,9 +3,9 @@
 import torch
 from isaaclab.utils import configclass
 
-from whole_body_tracking.supermimic.geometry import quat_exp, quat_mul
-from whole_body_tracking.supermimic.terrain import terrain_level_changes
-from whole_body_tracking.supermimic.terrain_reference import TerrainReferenceAdapter
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_mul
+from whole_body_tracking.supermimic.mdp.terrain import terrain_level_changes
+from whole_body_tracking.supermimic.mdp.terrain_reference import TerrainReferenceAdapter
 
 from . import mdp, terrain_mdp
 

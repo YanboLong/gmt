@@ -7,6 +7,7 @@ from isaaclab_newton.sim.schemas import NewtonArticulationCfg
 from isaaclab_physx.sim.schemas import PhysxArticulationCfg
 
 from whole_body_tracking.assets import ASSET_DIR
+from whole_body_tracking.robots.a3u_names import JOINT_ORDER
 from whole_body_tracking.robots.actuator import ScaledImplicitActuatorCfg
 
 # Reflected rotor inertia, same formulas as gear_sonic.utils.a3_motor_params.
@@ -17,37 +18,6 @@ ARMATURE_PFP_59_60 = 10.1374e-6 * 22.136 * 22.136
 ARMATURE_PFP_110_75 = 300.851e-6 * 20.0 * 20.0
 
 # Shared by Newton and PhysX. Native PhysX traversal differs.
-JOINT_ORDER = [
-    "left_hip_pitch_joint",
-    "right_hip_pitch_joint",
-    "waist_yaw_joint",
-    "left_hip_roll_joint",
-    "right_hip_roll_joint",
-    "waist_roll_joint",
-    "left_hip_yaw_joint",
-    "right_hip_yaw_joint",
-    "waist_pitch_joint",
-    "left_knee_joint",
-    "right_knee_joint",
-    "left_shoulder_pitch_joint",
-    "right_shoulder_pitch_joint",
-    "left_ankle_pitch_joint",
-    "right_ankle_pitch_joint",
-    "left_shoulder_roll_joint",
-    "right_shoulder_roll_joint",
-    "left_ankle_roll_joint",
-    "right_ankle_roll_joint",
-    "left_shoulder_yaw_joint",
-    "right_shoulder_yaw_joint",
-    "left_elbow_joint",
-    "right_elbow_joint",
-    "left_wrist_roll_joint",
-    "right_wrist_roll_joint",
-    "left_wrist_pitch_joint",
-    "right_wrist_pitch_joint",
-    "left_wrist_yaw_joint",
-    "right_wrist_yaw_joint",
-]
 BODY_ORDER = [
     "pelvis_link",
     "left_hip_pitch_Link",

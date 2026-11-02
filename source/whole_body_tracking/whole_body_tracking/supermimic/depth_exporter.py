@@ -5,20 +5,19 @@ metric Z conversion, calibrated projection and observed-map memory remain
 explicit deterministic preprocessing shared with the training environment.
 """
 
-import json
-import re
-import tempfile
 from pathlib import Path
 
 import numpy as np
 import torch
 from torch import nn
 
-from .depth_camera import DepthCameraCfg, LocalMapCfg
-from .depth_geometry import MIN_QUERY_COVERAGE, query_depth_map
-from .depth_models import DepthMapRefiner
-from .exporter import MotionEncoder, _export_graph, sha256
-from .kinematics import A3UKinematics
+from .mdp.depth_camera import DepthCameraCfg, LocalMapCfg
+from .mdp.depth_geometry import MIN_QUERY_COVERAGE, query_depth_map
+from .learning.depth_models import DepthMapRefiner
+from .exporter import (
+    MotionEncoder, _export_graph, _export_specifications, _load_math,
+    _checkpoint_manifest, _publish_bundle, _remove_legacy_exports,
+)
 
 TASK = "Tracking-Terrain-A3U-SuperMimic-v0"
 
@@ -89,7 +88,7 @@ def load_depth_actor(checkpoint):
     payload = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
     if payload.get("format_version") != 2:
         raise ValueError("Depth SuperMimic requires checkpoint format_version=2")
-    from .protocol import GMT_TASKS, policy_types
+    from .protocol import policy_types
 
     contract = payload["contract"]
     _, map_cfg = _validate_perception_contract(contract)
@@ -98,33 +97,7 @@ def load_depth_actor(checkpoint):
     cfg.validate()
     state = payload["algorithm"]["actor"]
     with torch.random.fork_rng(devices=[]):
-        if contract.get("passive_foot", False):
-            from .gmt_state import GmtStateLayout
-            from .passive_kinematics import PassiveA3UKinematics
-            from .state import PassiveStateLayout
-
-            sim_names, active_names = contract["sim_joint_names"], contract["joint_names"]
-            if len(sim_names) != 33 or len(active_names) != 29 or sim_names[:29] != active_names:
-                raise ValueError("Passive-foot checkpoint joint order must be 29 active then 4 passive joints")
-            fk = PassiveA3UKinematics(sim_names, contract["tracked_body_names"])
-            layout = (GmtStateLayout(33, len(fk.body_names), active_joints=29, mass_bodies=34)
-                      if contract["task"] in GMT_TASKS else PassiveStateLayout(33, len(fk.body_names)))
-        else:
-            fk = A3UKinematics(contract["joint_names"], contract["tracked_body_names"])
-            layout = layout_type(len(contract["joint_names"]), len(contract["tracked_body_names"]))
-        from .asset_compat import asset_hashes_match
-
-        if not asset_hashes_match(fk.asset_hash, contract["asset_hash"]):
-            raise ValueError("Checkpoint and current A3U asset differ")
-        math = math_type(
-            layout,
-            state["math.default_q"],
-            state["math.lower"],
-            state["math.upper"],
-            dt=contract["step_dt"],
-            kinematics=fk,
-            reward_body_velocity=contract["reward_body_velocity"],
-        )
+        math = _load_math(contract, state, layout_type, math_type)
         actor = actor_type(math, cfg, 2 * map_cfg.ny * map_cfg.nx)
         actor.load_state_dict(state)
         perception = DepthMapRefiner(cfg.perception_width, cfg.perception_max_residual)
@@ -161,8 +134,6 @@ def _depth_probes(actor, history_length, map_cfg):
 
 @torch.no_grad()
 def _export_depth_bundle(actor, perception, directory, filenames, history_length, map_cfg):
-    import onnxruntime as ort
-
     policy = DepthPolicy(actor, perception, history_length, map_cfg).eval()
     probes = _depth_probes(actor, history_length, map_cfg)
     specifications = {
@@ -181,24 +152,7 @@ def _export_depth_bundle(actor, perception, directory, filenames, history_length
             "actions",
         ),
     }
-    reports = {}
-    for role, (model, inputs, names, output) in specifications.items():
-        path = directory / filenames[role]
-        error = _export_graph(model, path, inputs, names, output)
-        reports[role] = dict(
-            file=path.name,
-            sha256=sha256(path),
-            max_abs_error=error,
-            inputs={name: list(value.shape) for name, value in zip(names, inputs[0], strict=True)},
-            output=output,
-            output_shape=list(model(*inputs[0]).shape),
-        )
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = options.inter_op_num_threads = 1
-    sessions = {
-        role: ort.InferenceSession(str(directory / name), sess_options=options, providers=["CPUExecutionProvider"])
-        for role, name in filenames.items()
-    }
+    reports, sessions = _export_specifications(directory, filenames, specifications, export_graph=_export_graph)
     chain_error = 0.0
     for proprio, command, projected_map, query_pose in probes:
         motion = sessions["encoder"].run(None, {"cmd_flat": command.numpy()})[0]
@@ -229,17 +183,7 @@ def _export_depth_bundle(actor, perception, directory, filenames, history_length
 
 
 def _remove_legacy_depth_exports(directory, keep):
-    for path in directory.glob("model*.onnx"):
-        if path.name in keep or not re.fullmatch(r"model(?:_\d+|_final)?\.onnx", path.name):
-            continue
-        sidecar = path.with_suffix(".manifest.json")
-        try:
-            metadata = json.loads(sidecar.read_text())
-        except (OSError, ValueError):
-            continue
-        if metadata.get("contract", {}).get("task") in (TASK, "Tracking-Terrain-A3U-SuperMimic-gmt-v0"):
-            path.unlink()
-            sidecar.unlink()
+    _remove_legacy_exports(directory, keep, tasks=(TASK, "Tracking-Terrain-A3U-SuperMimic-gmt-v0"))
 
 
 def export_depth_checkpoint(checkpoint, output=None):
@@ -257,11 +201,8 @@ def export_depth_checkpoint(checkpoint, output=None):
         depth_encoder=f"{prefix}_depth_encoder.onnx",
         decoder=f"{prefix}_decoder.onnx",
     )
-    manifest = dict(
-        checkpoint=str(checkpoint),
-        checkpoint_sha256=sha256(checkpoint),
-        iteration=payload["iteration"],
-        validation_cases=3,
+    manifest = _checkpoint_manifest(checkpoint, payload, math)
+    manifest.update(
         input_names=["proprio_flat", "cmd_flat", "projected_map", "query_pose"],
         input_shapes=[
             [1, cfg["history_length"] * math.layout.observation_dim],
@@ -269,13 +210,6 @@ def export_depth_checkpoint(checkpoint, output=None):
             [1, 2, map_cfg.ny, map_cfg.nx],
             [1, 7],
         ],
-        output_name="actions",
-        output_shape=[1, math.layout.action_dim],
-        contract=payload["contract"],
-        default_q=math.default_q[:math.layout.action_dim].tolist(),
-        history_length=cfg["history_length"],
-        future_frames=cfg["future_frames"],
-        training_config=cfg,
         preprocessing=dict(
             included_in_onnx=False,
             input="rectified optical-axis Z depth in metres, plus calibrated camera/root poses",
@@ -289,22 +223,8 @@ def export_depth_checkpoint(checkpoint, output=None):
             ),
         ),
     )
-    sidecar = output.with_suffix(".manifest.json")
-    with tempfile.TemporaryDirectory(prefix=sidecar.stem + ".", dir=output.parent) as directory:
-        staging = Path(directory)
-        models, chain_error = _export_depth_bundle(
-            actor, perception, staging, filenames, cfg["history_length"], map_cfg
-        )
-        manifest.update(
-            models=models,
-            split_max_abs_error=chain_error,
-            onnx_sha256=models["full"]["sha256"],
-            onnx_max_abs_error=models["full"]["max_abs_error"],
-        )
-        temporary = staging / sidecar.name
-        temporary.write_text(json.dumps(manifest, indent=2) + "\n")
-        for filename in filenames.values():
-            (staging / filename).replace(output.parent / filename)
-        temporary.replace(sidecar)
+    _publish_bundle(output, filenames, manifest, lambda staging: _export_depth_bundle(
+        actor, perception, staging, filenames, cfg["history_length"], map_cfg
+    ))
     _remove_legacy_depth_exports(output.parent, set(filenames.values()))
     return manifest

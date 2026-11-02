@@ -9,8 +9,8 @@ import numpy as np
 import torch
 import yaml
 from export_deploy import load_actor
-from whole_body_tracking.supermimic.geometry import heading, quat_exp, quat_inv, quat_mul, rotate
-from whole_body_tracking.supermimic.reference import ReferenceBank, motion_velocity_modes
+from whole_body_tracking.supermimic.mdp.geometry import heading, quat_exp, quat_inv, quat_mul, rotate
+from whole_body_tracking.supermimic.mdp.reference import ReferenceBank, motion_velocity_modes
 from whole_body_tracking.supermimic.runner import PolicyHistory
 from whole_body_tracking.utils.helpers import as_xyzw_quats
 from whole_body_tracking.utils.motion_data import load_motion_arrays

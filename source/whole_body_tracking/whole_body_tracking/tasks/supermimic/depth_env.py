@@ -61,9 +61,9 @@ def capture_reward(env):
     env.supermimic_tracking_metrics = {name: value.detach().clone() for name, value in diagnostics.items()}
     reasons = {name: env.termination_manager.get_term(name).clone() for name in env.termination_manager.active_terms}
     if "fallen" in reasons:
-        errors = math.termination_features(next_state, reference).abs()
+        height, tilt = math.termination_components(next_state, reference)
         reasons.update(
-            root_height=reasons["fallen"] & (errors[:, 0] > 0.25), root_tilt=reasons["fallen"] & (errors[:, 1] > 0.8)
+            root_height=reasons["fallen"] & height, root_tilt=reasons["fallen"] & tilt
         )
     env.supermimic_termination_reasons = reasons
     reward = sum(terms.values())

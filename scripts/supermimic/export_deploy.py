@@ -38,7 +38,7 @@ import yaml
 from whole_body_tracking.robots.a3u import A3U_CFG
 from whole_body_tracking.supermimic.exporter import export_checkpoint, load_actor
 from whole_body_tracking.supermimic.protocol import GMT_TASKS
-from whole_body_tracking.supermimic.reference import ReferenceBank, motion_velocity_modes
+from whole_body_tracking.supermimic.mdp.reference import ReferenceBank, motion_velocity_modes
 from whole_body_tracking.utils.helpers import as_xyzw_quats
 from whole_body_tracking.utils.motion_data import load_motion_arrays
 

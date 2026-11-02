@@ -11,7 +11,7 @@ from test_supermimic_depth_algorithm import SOURCE, literal, module
 
 contract = module("gmt_contract")
 BODY_ORDER = literal(SOURCE / "robots/a3u.py", "BODY_ORDER")
-JOINT_ORDER = literal(SOURCE / "robots/a3u.py", "JOINT_ORDER")
+JOINT_ORDER = literal(SOURCE / "robots/a3u_names.py", "JOINT_ORDER")
 
 
 class NominalRobot:

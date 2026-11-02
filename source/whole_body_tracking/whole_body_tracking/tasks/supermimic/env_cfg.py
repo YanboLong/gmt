@@ -17,6 +17,7 @@ from isaaclab.utils import configclass
 from isaaclab.visualizers import VisualizerCfg
 
 from whole_body_tracking.robots.a3u import A3U_ACTION_SCALE, JOINT_ORDER
+from whole_body_tracking.supermimic.task_config import SuperMimicMdpCfg
 from whole_body_tracking.tasks.tracking.a3u_tracking_env_cfg import BODY_NAMES, A3USceneCfg
 from whole_body_tracking.tasks.tracking.presets import A3UPhysicsCfg, TrackingRendererCfg
 
@@ -119,6 +120,7 @@ class EventsCfg:
 
 @configclass
 class A3USuperMimicEnvCfg(ManagerBasedRLEnvCfg):
+    mdp: SuperMimicMdpCfg = SuperMimicMdpCfg()
     passive_foot: bool = True
     fall_recovery: bool = False
     sampler_numerical_safety: bool = True

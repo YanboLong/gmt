@@ -5,7 +5,10 @@ from copy import deepcopy
 from isaaclab.managers import EventTermCfg
 from isaaclab.utils import configclass
 
-from whole_body_tracking.supermimic.gmt_randomization import DEFAULT_DYNAMICS_RANGES, push_interval_steps
+from whole_body_tracking.supermimic.mdp.gmt_randomization import push_interval_steps
+from whole_body_tracking.supermimic.task_config.mdp import (
+    DEFAULT_DYNAMICS_RANGES, GaussianRewardCfg, RecoveryConfig, SonicRewardsCfg, SuperMimicMdpCfg,
+)
 from whole_body_tracking.tasks.tracking.presets import TrackingPhysicsCfg, a3u_passive_physics
 
 from . import gmt_mdp, passive_mdp, recovery_mdp
@@ -42,6 +45,9 @@ def configure_gmt_variant(cfg):
 
 @configclass
 class A3UGmtSuperMimicEnvCfg(A3USuperMimicEnvCfg):
+    mdp: SuperMimicMdpCfg = SuperMimicMdpCfg(
+        sonic=SonicRewardsCfg(tracking_vr_5point_local=GaussianRewardCfg(2.0, 0.1), vr_revision=2)
+    )
     sonic_rewards: bool = True
     gmt_variant: bool = True
     passive_foot: bool = True
@@ -85,17 +91,18 @@ class A3UGmtSuperMimicEnvCfg(A3USuperMimicEnvCfg):
 class A3UGmtSuperMimicFallRecoveryEnvCfg(A3UGmtSuperMimicEnvCfg):
     """Passive-foot tracking with randomized fallen starts and get-up objectives."""
 
+    mdp: SuperMimicMdpCfg = SuperMimicMdpCfg()
     sonic_rewards: bool = False
     fall_recovery: bool = True
-    recovery_probability: float = 0.15
-    recovery_grace_s: float = 3.0
-    recovery_force: bool = False
-    recovery_height_fraction: float = 0.6
-    recovery_upright_min: float = 0.7
-    recovery_align_height: float = 0.2
-    recovery_align_gravity: float = 0.35
-    recovery_height_std: float = 0.6
-    recovery_ground_clearance: float = 0.01
+    recovery_probability: float = RecoveryConfig.probability
+    recovery_grace_s: float = RecoveryConfig.grace_s
+    recovery_force: bool = RecoveryConfig.force
+    recovery_height_fraction: float = RecoveryConfig.height_fraction
+    recovery_upright_min: float = RecoveryConfig.upright_min
+    recovery_align_height: float = RecoveryConfig.align_height
+    recovery_align_gravity: float = RecoveryConfig.align_gravity
+    recovery_height_std: float = RecoveryConfig.height_std
+    recovery_ground_clearance: float = RecoveryConfig.ground_clearance
 
     def __post_init__(self):
         super().__post_init__()

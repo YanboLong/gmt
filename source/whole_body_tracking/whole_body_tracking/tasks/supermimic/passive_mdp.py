@@ -2,9 +2,9 @@
 
 import torch
 
-from whole_body_tracking.supermimic.geometry import quat_exp, quat_mul
-from whole_body_tracking.supermimic.gmt_state import GmtStateLayout, GmtTrackingMath
-from whole_body_tracking.supermimic.passive_kinematics import PassiveA3UKinematics
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_mul
+from whole_body_tracking.supermimic.mdp.gmt_state import GmtStateLayout, GmtTrackingMath
+from whole_body_tracking.supermimic.mdp.passive_kinematics import PassiveA3UKinematics
 
 from . import gmt_mdp, mdp
 
@@ -103,8 +103,7 @@ def finite_step_data(env, math, *, recovery=False, reference=None):
     valid = _finite_rows(start["state"], state, action, reference, reward, *terms.values(), *diagnostics.values())
     if hasattr(env, "supermimic_action_valid"):
         valid &= env.supermimic_action_valid
-    errors = math.termination_features(state, reference).abs()
-    height, tilt = errors[:, 0] > 0.25, errors[:, 1] > 0.8
+    height, tilt = math.termination_components(state, reference)
     if recovery:
         recovery_height, recovery_tilt = math.absolute_fall_components(state)
         active_recovery = start["recovering"] & (start["episode_step"] >= math.recovery_steps)

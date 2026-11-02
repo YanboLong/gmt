@@ -5,12 +5,12 @@ from dataclasses import asdict
 
 import torch
 
-from .depth_algorithm import DepthSuperMimic
-from .depth_camera import DepthCameraCfg, LocalMapCfg
-from .depth_geometry import MIN_QUERY_COVERAGE
-from .depth_odometry import DepthOdometry
+from .learning.depth_algorithm import DepthSuperMimic
+from .mdp.depth_camera import DepthCameraCfg, LocalMapCfg
+from .mdp.depth_geometry import MIN_QUERY_COVERAGE
+from .mdp.depth_odometry import DepthOdometry
 from .metrics import TRACKING_METRICS
-from .replay import ReplayBuffer
+from .learning.replay import ReplayBuffer
 from .runner import SuperMimicRunner, robot_contract
 
 TASK = "Tracking-Terrain-A3U-SuperMimic-v0"
@@ -49,7 +49,7 @@ class DepthSuperMimicRunner(SuperMimicRunner):
         )
 
     def make_contract(self):
-        result = robot_contract(self.env)
+        result = super().make_contract()
         result["task"] = TASK
         terrain = self.algorithm.terrain
         digest = hashlib.sha256()
@@ -109,7 +109,7 @@ class DepthSuperMimicRunner(SuperMimicRunner):
         from whole_body_tracking.tasks.supermimic.mdp import tensor
         from whole_body_tracking.tasks.supermimic.terrain_mdp import current_terrain_ids
 
-        from .geometry import quat_inv, rotate
+        from .mdp.geometry import quat_inv, rotate
 
         if self.obs is None:
             self.obs, _ = self.env.reset()

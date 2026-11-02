@@ -24,7 +24,7 @@ import numpy as np
 import torch
 import yaml
 from matplotlib.animation import FuncAnimation, PillowWriter
-from whole_body_tracking.supermimic.kinematics import A3UKinematics
+from whole_body_tracking.supermimic.mdp.kinematics import A3UKinematics
 
 EDGES = ((0, 1), (1, 2), (2, 3), (0, 4), (4, 5), (5, 6), (0, 7), (7, 8), (8, 9), (9, 10), (7, 11), (11, 12), (12, 13))
 BODY_NAMES = (

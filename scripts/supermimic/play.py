@@ -84,18 +84,18 @@ def main():
         cfg.sim.device = args.device
     args.device = cfg.sim.device
     cfg.reward_body_velocity = checkpoint["contract"]["reward_body_velocity"]
-    from whole_body_tracking.supermimic.sonic_rewards import restore_reward_configuration
+    from whole_body_tracking.supermimic.task_config.mdp import restore_reward_configuration
 
     restore_reward_configuration(cfg, checkpoint["contract"], overrides)
     cfg.commands.motion.reset_hard_limits = checkpoint["config"].get("algorithm_revision", 2) >= 4
     if checkpoint["contract"].get("passive_foot", False) or task == GMT_FALL_RECOVERY_TASK:
-        from whole_body_tracking.supermimic.recovery import restore_recovery_contract
+        from whole_body_tracking.supermimic.task_config.mdp import restore_recovery_contract
 
         restore_recovery_contract(
             cfg, checkpoint["contract"], overrides, training_randomization=args.train_env_cfg
         )
     if depth:
-        from whole_body_tracking.supermimic.depth_camera import DepthCameraCfg, LocalMapCfg
+        from whole_body_tracking.supermimic.mdp.depth_camera import DepthCameraCfg, LocalMapCfg
         from whole_body_tracking.supermimic.depth_inference import restore_reference_contract
 
         agent_cfg = cfg_type(**checkpoint["config"])
@@ -139,7 +139,7 @@ def main():
             math = env.supermimic_math
             if depth:
                 from whole_body_tracking.supermimic.depth_inference import DepthPlaybackPolicy, merge_camera_geometry
-                from whole_body_tracking.supermimic.depth_models import DepthMapRefiner
+                from whole_body_tracking.supermimic.learning.depth_models import DepthMapRefiner
                 from whole_body_tracking.tasks.supermimic.mdp import tensor
                 from whole_body_tracking.tasks.supermimic.terrain_mdp import (
                     camera_geometry_metrics,

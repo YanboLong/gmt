@@ -20,6 +20,7 @@ from isaaclab.visualizers import VisualizerCfg
 
 import whole_body_tracking.tasks.tracking.mdp as mdp
 from whole_body_tracking.robots.a3u import A3U_ACTION_SCALE, JOINT_ORDER
+from whole_body_tracking.robots.a3u_names import TRACKED_BODY_NAMES as BODY_NAMES
 from whole_body_tracking.robots.a3u_passive import A3U_PASSIVE_CFG, PASSIVE_BODY_NAMES
 from whole_body_tracking.tasks.tracking.presets import A3UPhysicsCfg, TrackingRendererCfg
 
@@ -32,22 +33,6 @@ VELOCITY_RANGE = {
     "yaw": (-0.78, 0.78),
 }
 
-BODY_NAMES = [
-    "pelvis_link",
-    "left_hip_roll_Link",
-    "left_knee_Link",
-    "left_ankle_roll_Link",
-    "right_hip_roll_Link",
-    "right_knee_Link",
-    "right_ankle_roll_Link",
-    "torso_Link",
-    "left_shoulder_roll_Link",
-    "left_elbow_Link",
-    "left_wrist_yaw_Link",
-    "right_shoulder_roll_Link",
-    "right_elbow_Link",
-    "right_wrist_yaw_Link",
-]
 HANDS = ["left_wrist_yaw_Link", "right_wrist_yaw_Link"]
 FEET = ["left_ankle_roll_Link", "right_ankle_roll_Link"]
 ELBOWS = ["left_elbow_Link", "right_elbow_Link"]

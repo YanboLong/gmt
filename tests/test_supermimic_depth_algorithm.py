@@ -10,7 +10,6 @@ import copy
 import importlib
 import math
 import sys
-import types
 import unittest
 from pathlib import Path
 
@@ -20,9 +19,15 @@ from torch import nn
 SOURCE = Path(__file__).resolve().parents[1] / "source/whole_body_tracking/whole_body_tracking"
 PACKAGE = "_gmt_depth_algorithm_test"
 if PACKAGE not in sys.modules:
-    package = types.ModuleType(PACKAGE)
-    package.__path__ = [str(SOURCE / "supermimic")]
+    # Execute the pure subpackage initializer, including its compatibility
+    # aliases, without importing whole_body_tracking's IsaacLab registration.
+    spec = importlib.util.spec_from_file_location(
+        PACKAGE, SOURCE / "supermimic/__init__.py",
+        submodule_search_locations=[str(SOURCE / "supermimic")],
+    )
+    package = importlib.util.module_from_spec(spec)
     sys.modules[PACKAGE] = package
+    spec.loader.exec_module(package)
 
 
 def module(name):
@@ -43,8 +48,8 @@ def kinematics():
     kin_module = module("kinematics")
     kin = object.__new__(kin_module.A3UKinematics)
     nn.Module.__init__(kin)
-    kin.joint_names = tuple(literal(SOURCE / "robots/a3u.py", "JOINT_ORDER"))
-    kin.body_names = tuple(literal(SOURCE / "tasks/tracking/a3u_tracking_env_cfg.py", "BODY_NAMES"))
+    kin.joint_names = tuple(literal(SOURCE / "robots/a3u_names.py", "JOINT_ORDER"))
+    kin.body_names = tuple(literal(SOURCE / "robots/a3u_names.py", "TRACKED_BODY_NAMES"))
     nodes, kin.parents, kin.joints, pos, rot, axes, com, kin.asset_hash = kin_module._description(
         kin.joint_names, kin.body_names
     )

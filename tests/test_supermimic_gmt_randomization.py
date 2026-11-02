@@ -46,7 +46,7 @@ class Robot:
     def __init__(self, count=4):
         # Reverse the physics ordering and retain an extra, unrandomized link.
         self.body_names = ["fixed_camera_link", *reversed(literal(SOURCE / "robots/a3u.py", "BODY_ORDER"))]
-        self.joint_names = literal(SOURCE / "robots/a3u.py", "JOINT_ORDER")
+        self.joint_names = literal(SOURCE / "robots/a3u_names.py", "JOINT_ORDER")
         self.data = types.SimpleNamespace(
             body_mass=torch.ones(count, 31),
             body_inertia=torch.ones(count, 31, 9),

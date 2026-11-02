@@ -8,14 +8,9 @@ All A3U tasks use this asset; a3u.A3U_CFG remains the historical rigid-foot pres
 from isaaclab.actuators import ImplicitActuatorCfg
 
 from whole_body_tracking.assets import ASSET_DIR
+from whole_body_tracking.robots.a3u_names import PASSIVE_JOINT_NAMES
 from .a3u import A3U_CFG, BODY_ORDER, JOINT_ORDER
 
-PASSIVE_JOINT_NAMES = [
-    "left_foot_forefoot_joint",
-    "left_foot_toe_joint",
-    "right_foot_forefoot_joint",
-    "right_foot_toe_joint",
-]
 PASSIVE_BODY_NAMES = [name.replace("_joint", "_Link") for name in PASSIVE_JOINT_NAMES]
 SIM_JOINT_ORDER = [*JOINT_ORDER, *PASSIVE_JOINT_NAMES]
 SIM_BODY_ORDER = [*BODY_ORDER, *PASSIVE_BODY_NAMES]
