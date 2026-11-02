@@ -9,6 +9,7 @@ from whole_body_tracking.supermimic.mdp.gmt_randomization import push_interval_s
 from whole_body_tracking.supermimic.task_config.mdp import (
     DEFAULT_DYNAMICS_RANGES, GaussianRewardCfg, RecoveryConfig, SonicRewardsCfg, SuperMimicMdpCfg,
 )
+from whole_body_tracking.supermimic.task_config.sampling import HierarchicalSamplingCfg
 from whole_body_tracking.tasks.tracking.presets import TrackingPhysicsCfg, a3u_passive_physics
 
 from . import gmt_mdp, passive_mdp, recovery_mdp
@@ -32,6 +33,7 @@ def configure_gmt_variant(cfg):
     cfg.sim.dt, cfg.decimation = 0.001, 20
     cfg.sim.render_interval = cfg.decimation
     cfg.commands.motion.anchor_body_name = "torso_Link"
+    cfg.commands.motion.sampling = HierarchicalSamplingCfg()
     cfg.observations.state.value.func = gmt_mdp.state_observation
     cfg.observations.context.value.func = gmt_mdp.sim_context
     cfg.events.friction.func = gmt_mdp.RecordedFriction

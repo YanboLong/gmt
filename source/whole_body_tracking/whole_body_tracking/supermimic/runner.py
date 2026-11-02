@@ -329,6 +329,7 @@ class SuperMimicRunner:
             "imagination_objective",
             "imagination_reward_mean",
             "action_abs_mean",
+            "mean_noise_std",
             "actor_grad_norm",
             "phase",
             "learning_rate",
@@ -382,6 +383,10 @@ class SuperMimicRunner:
                     "max_step_reward": self.math.max_step_reward,
                     "planned_steps": "min(reference transitions remaining, time limit remaining), frozen at entry",
                     "training_population": "recent completed episodes; adaptive reset sampling, exploration on",
+                    "mean_noise_std": (
+                        "mean of action-distribution standard deviations before action clipping, as in GMT-Sonic; "
+                        "SuperMimic uses the same fixed action_noise for every action dimension"
+                    ),
                     "world_prediction": "last collected contiguous window, before optimizer updates; terminal included",
                     "world_prediction_reduction": "mean((state error / fixed nominal scale)**2) at step 1 and k",
                     "world_prediction_window": self.cfg.world_window,
@@ -459,6 +464,10 @@ class SuperMimicRunner:
                     iteration=self.iteration,
                     sim_steps=self.sim_steps,
                     mean_step_reward=reward,
+                    # GMT-Sonic logs policy.action_std.mean(). Collection here uses
+                    # the same fixed Gaussian std for every action/environment, so
+                    # this is its exact analytic mean, not sampled action variance.
+                    mean_noise_std=float(self.cfg.action_noise),
                     learning_rate=lr,
                     iteration_s=updated - started,
                     collection_s=collected - started,
@@ -586,6 +595,7 @@ class SuperMimicRunner:
             "world_updates": "Train/world_updates",
             "replay_transitions": "Train/replay_transitions",
             "action_abs_mean": "Policy/action_abs_mean",
+            "mean_noise_std": "Policy/mean_noise_std",
             **{f"episode_reward/{name}": f"Episode_Reward/{name}" for name in self.math.reward_term_names},
             **{f"imagination_reward/{name}": f"Imagination_Reward/{name}" for name in self.math.reward_term_names},
             **{

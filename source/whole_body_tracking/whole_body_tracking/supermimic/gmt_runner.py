@@ -176,15 +176,6 @@ class GmtSuperMimicRunner(GmtRunnerMixin, SuperMimicRunner):
             {
                 "physics_invalid_steps": "Train/physics_invalid_steps",
                 "termination/physics_invalid": "Episode_Termination/physics_invalid",
-                **{
-                    f"motion/{name}": f"Metrics/motion/{name}"
-                    for name in (
-                        "sampling_safety_nonfinite_returns",
-                        "sampling_safety_return_clamps",
-                        "sampling_safety_history_repairs",
-                        "sampling_safety_logit_clamped_bins",
-                    )
-                },
             }
         )
         if getattr(self.env.cfg, "fall_recovery", False):

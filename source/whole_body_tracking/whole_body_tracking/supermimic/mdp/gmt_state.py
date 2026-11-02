@@ -247,6 +247,7 @@ class GmtTrackingMath(TrackingMath):
             diagnostics.update(
                 error_anchor_pos=(anchor[..., :3] - target[..., :3]).norm(dim=-1),
                 error_anchor_xy=(anchor[..., :2] - target[..., :2]).norm(dim=-1),
+                error_anchor_z=(anchor[..., 2] - target[..., 2]).abs(),
                 error_anchor_rot=angle_squared(anchor[..., 3:7], target[..., 3:7]).sqrt(),
                 error_anchor_lin_vel=(anchor[..., 7:10] - target[..., 7:10]).norm(dim=-1),
                 error_anchor_ang_vel=(anchor[..., 10:13] - target[..., 10:13]).norm(dim=-1),

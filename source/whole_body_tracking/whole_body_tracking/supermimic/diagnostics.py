@@ -38,7 +38,7 @@ def format_metrics(iteration, cfg, metrics, tags):
         if key in metrics
     )
     cells(perf)
-    policy = [f"Exploration std: {cfg.action_noise:.3g}"]
+    policy = [f"Mean action noise std: {metrics.get('mean_noise_std', cfg.action_noise):.3g}"]
     if "learning_rate" in metrics:
         policy.append(f"Learning rate: {metrics['learning_rate']:.6g}")
     cells(policy)

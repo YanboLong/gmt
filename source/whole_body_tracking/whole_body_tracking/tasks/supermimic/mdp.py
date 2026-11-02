@@ -9,7 +9,8 @@ from isaaclab.utils import configclass
 from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_mul
 from whole_body_tracking.supermimic.mdp.kinematics import A3UKinematics
 from whole_body_tracking.supermimic.mdp.reference import ReferenceBank, motion_velocity_modes
-from whole_body_tracking.supermimic.learning.sampling import ReturnSampler
+from whole_body_tracking.supermimic.learning.sampling import HierarchicalSampler, ReturnSampler
+from whole_body_tracking.supermimic.task_config.sampling import HierarchicalSamplingCfg
 from whole_body_tracking.supermimic.mdp.state import StateLayout, TrackingMath
 from whole_body_tracking.tasks.tracking.mdp.commands import MotionCommand, MotionCommandCfg
 
@@ -221,12 +222,18 @@ class SuperMimicMotionCommand(MotionCommand):
             raise ValueError("Each motion needs at least two frames")
         if not isfinite(cfg.reset_min_remaining_s) or cfg.reset_min_remaining_s < 0:
             raise ValueError("reset_min_remaining_s must be finite and nonnegative")
-        self.return_sampler = ReturnSampler(
-            self.motion_lengths,
-            fps,
+        sampling_options = dict(
             min_remaining_steps=max(1, ceil(cfg.reset_min_remaining_s * fps)),
             numerical_safety=getattr(getattr(env, "cfg", None), "sampler_numerical_safety", False),
         )
+        if cfg.sampling is None:
+            self.return_sampler = ReturnSampler(self.motion_lengths, fps, **sampling_options)
+        else:
+            self.return_sampler = HierarchicalSampler(
+                self.motion_lengths, fps, cfg=cfg.sampling,
+                motion_weights=self.motion_sample_weights, **sampling_options,
+            )
+            self._init_sampling_accumulators()
         layout, kinematics = self._reference_layout_and_kinematics()
         self.reference_bank = ReferenceBank(
             self.motion_tensors,
@@ -245,6 +252,20 @@ class SuperMimicMotionCommand(MotionCommand):
         self.start_bin = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         self.failed = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
         self.return_lengths = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+
+    def _init_sampling_accumulators(self):
+        # An episode can cross only this many fixed-duration bins, even when a
+        # library contains hours-long clips. Avoid envs x longest-clip buffers.
+        terminations = getattr(getattr(self._env, "cfg", None), "terminations", None)
+        self._sampling_episode_limit = self.max_episode_steps
+        if terminations is not None and getattr(terminations, "time_out", None) is None:
+            # Explicit no-timeout training can traverse the entire clip. Its
+            # survival denominator and storage must use that actual horizon.
+            self._sampling_episode_limit = int(self.motion_lengths.max()) - 1
+        slots = ceil(self._sampling_episode_limit / self.return_sampler.bin_steps) + 2
+        self._sampler_bin_slots = torch.arange(slots, device=self.device)
+        self._sampler_bin_error_sum = torch.zeros(self.num_envs, slots, device=self.device)
+        self._sampler_bin_steps = torch.zeros_like(self._sampler_bin_error_sum)
 
     def _reference_layout_and_kinematics(self):
         if getattr(self._env.cfg, "passive_foot", False):
@@ -302,6 +323,28 @@ class SuperMimicMotionCommand(MotionCommand):
         self.episode_return += reward
         self.discounted_return += self.return_sampler.gamma**self.return_lengths * reward
         self.failed.copy_(self._env.termination_manager.terminated)
+        if isinstance(self.return_sampler, HierarchicalSampler):
+            # Both flat and terrain capture these BEFORE automatic reset. In
+            # particular, terrain may move its origin before _flush_returns.
+            transition = self._env.supermimic_transition
+            self.failed.copy_(transition["terminated"])
+            diagnostics = self._env.supermimic_tracking_metrics
+            cfg = self.cfg.sampling
+            error = diagnostics["error_body_pos"] + cfg.tracking_anchor_z_weight * diagnostics["error_anchor_z"]
+            valid = torch.isfinite(error)
+            if "physics_valid" in transition:
+                valid &= transition["physics_valid"]
+            # Match Sonic's per-frame warmup gate, including episodes which
+            # straddle the boundary: no cold-start errors enter their EMA.
+            valid &= not self.return_sampler.in_warmup
+            error = torch.nan_to_num(error, nan=0.0, posinf=0.0, neginf=0.0).clamp(0, cfg.tracking_error_clip)
+            # Attribute a transition to its SOURCE frame, including the final
+            # step at a bin boundary. The target frame is source + 1.
+            bins = self.return_sampler.bins(transition["motion"], transition["frame"])
+            slots = bins - self.start_bin
+            rows = self._all_env_ids
+            self._sampler_bin_error_sum[rows, slots] += error * valid
+            self._sampler_bin_steps[rows, slots] += valid.float()
         self.return_lengths += 1
 
     def _flush_returns(self, ids):
@@ -316,7 +359,23 @@ class SuperMimicMotionCommand(MotionCommand):
         boot = torch.where(self.failed[ids], 0.0, gamma**lengths * (self.episode_return[ids] / lengths) / (1 - gamma))
         max_reward = self._env.supermimic_math.max_step_reward
         normalized = (self.discounted_return[ids] + boot) / (max_reward / (1 - gamma))
-        self.return_sampler.update(self.start_bin[ids], normalized)
+        if isinstance(self.return_sampler, HierarchicalSampler):
+            motions = self.motion_indices[ids]
+            # Padding has zero counts; clamp its IDs to the same motion so
+            # scatter operations never cross into another clip's statistics.
+            bin_ids = torch.minimum(
+                self.start_bin[ids, None] + self._sampler_bin_slots,
+                (self.return_sampler.offsets[motions + 1] - 1)[:, None],
+            )
+            self.return_sampler.update_episodes(
+                motions, self.start_time_steps[ids], lengths, self.failed[ids], normalized,
+                bin_ids, self._sampler_bin_error_sum[ids], self._sampler_bin_steps[ids],
+                self._sampling_episode_limit,
+            )
+            self._sampler_bin_error_sum[ids] = 0
+            self._sampler_bin_steps[ids] = 0
+        else:
+            self.return_sampler.update(self.start_bin[ids], normalized)
         self.return_lengths[ids] = 0
         self.episode_return[ids] = 0
         self.discounted_return[ids] = 0
@@ -344,6 +403,8 @@ class SuperMimicMotionCommand(MotionCommand):
 
     def _update_command(self):
         self._global_sim_step += 1
+        if isinstance(getattr(self, "return_sampler", None), HierarchicalSampler) and not self.cfg.play_mode:
+            self.return_sampler.advance()
         # ManagerBasedRLEnv computes command after resetting ended environments.
         self.time_steps += (~self.fresh_reset).long()
         self.fresh_reset.zero_()
@@ -358,3 +419,5 @@ class SuperMimicMotionCommandCfg(MotionCommandCfg):
     reference_velocity: str = "auto"
     # Only constrain reset starts; the policy still tracks the actual clip tail.
     reset_min_remaining_s: float = 1.0
+    # None preserves the original SuperMimic return sampler. GMT tasks opt in.
+    sampling: HierarchicalSamplingCfg | None = None
