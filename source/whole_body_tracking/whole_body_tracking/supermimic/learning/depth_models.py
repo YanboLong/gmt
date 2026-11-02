@@ -74,11 +74,13 @@ class DepthMapRefiner(nn.Module):
         return torch.cat((refined, known), 1)
 
 
-def masked_map_loss(predicted_map, target_height, target_known=None):
+def masked_map_loss(predicted_map, target_height, target_known=None, *, return_weight=False):
     """Mean squared height error over observed, finite, supervised map cells.
 
     Simulator labels outside the camera's observed region contribute no loss.
     A sample with no observed cells produces finite zero loss and zero gradient.
+    ``return_weight`` also exposes the effective supervision weight for pooling
+    diagnostics, without changing the optimizer's clamped denominator.
     """
     if target_height.shape != predicted_map[:, 0].shape:
         raise ValueError("Target heights must match [batch, local_y, local_x]")
@@ -91,7 +93,9 @@ def masked_map_loss(predicted_map, target_height, target_known=None):
         weight = weight * torch.nan_to_num(target_known, nan=0.0).clamp(0, 1)
     weight = torch.where(valid, weight, 0.0)
     target = torch.where(valid, target_height, predicted_map[:, 0].detach())
-    return ((predicted_map[:, 0] - target).square() * weight).sum() / weight.sum().clamp_min(1.0)
+    weight_sum = weight.sum()
+    loss = ((predicted_map[:, 0] - target).square() * weight).sum() / weight_sum.clamp_min(1.0)
+    return (loss, weight_sum) if return_weight else loss
 
 
 class TerrainWorldModel(WorldModel):

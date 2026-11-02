@@ -164,16 +164,40 @@ class SuperMimic:
             self.world_optimizer.zero_grad(set_to_none=True)
             loss.backward()
             grad_norm = self._step(self.world, self.world_optimizer)
-            losses.append(torch.stack((loss.detach(), error_first.detach(), error_last.detach(), grad_norm)))
-        loss, first, last, grad_norm = torch.stack(losses).mean(0).tolist()
-        return dict(
+            # Endpoint diagnostics pool actual valid predictions, rather than
+            # weighting a nearly empty minibatch like a full one. Keep the
+            # optimizer objective and its historical time-sum logging unchanged.
+            valid = batch["valid"].detach()
+            first_count, last_count = valid[:, 0].sum(), valid[:, -1].sum()
+            losses.append(
+                torch.stack((
+                    loss.detach(), error_first.detach() * first_count, error_last.detach() * last_count,
+                    grad_norm, loss.detach() * len(valid), valid.sum(), first_count, last_count,
+                    loss.new_tensor(valid.numel()),
+                ))
+            )
+        loss, first_sum, last_sum, grad_norm, error_sum, valid_count, first_count, last_count, nominal_count = (
+            torch.stack(losses).sum(0).tolist()
+        )
+        loss /= len(losses)
+        metrics = dict(
             world_loss=loss,
+            # Includes padded/invalid slots in the nominal horizon denominator.
             world_loss_per_step=loss / self.cfg.world_window,
             state_loss=loss,
-            world_error_first=first,
-            world_error_last=last,
-            world_grad_norm=grad_norm,
+            world_grad_norm=grad_norm / len(losses),
+            world_valid_step_fraction=valid_count / nominal_count,
+            world_valid_first_windows=int(first_count),
+            world_valid_last_windows=int(last_count),
         )
+        # No observations means no error estimate, not a perfect zero error.
+        if valid_count:
+            metrics["world_loss_per_valid_step"] = error_sum / valid_count
+        if first_count:
+            metrics["world_error_first"] = first_sum / first_count
+        if last_count:
+            metrics["world_error_last"] = last_sum / last_count
+        return metrics
 
     @torch.no_grad()
     def prediction_metrics(self, batch):
@@ -330,11 +354,12 @@ class SuperMimic:
         # Update from all H+1 imagined states AFTER the actor step, then compute
         # lambda targets with that same normalization, as in vibed.policy_update.
         features = self.critic_batch(data.pop("critic_inputs"))
-        with torch.no_grad():
-            critic_value_mean = self._critic_values(features[:-1]).flatten()[active].mean()
         self._critic_normalize(features)
         with torch.no_grad():
             values = self._critic_values(features)
+            # Compare predictions and targets from the same normalizer snapshot.
+            # Updating the normalizer can otherwise look like a value/target gap.
+            critic_value_mean = values[:-1].flatten()[active].mean()
             targets = self._lambda_returns(
                 data["rewards"], data["continuation_steps"], values, self.cfg.gamma, self.cfg.gae_lambda
             ).flatten()[active]
@@ -363,7 +388,7 @@ class SuperMimic:
             imagination_survival=data["survival"][-1].mean().item(),
             imagination_objective=data["objective"].item(),
             imagination_reward_mean=data["reward_mean"].item(),
-            action_abs_mean=data["action_abs_mean"].item(),
+            imagination_action_abs_mean=data["action_abs_mean"].item(),
             actor_grad_norm=actor_grad_norm.item(),
             critic_grad_norm=torch.stack(critic_grad_norms).mean().item(),
             critic_value_mean=critic_value_mean.item(),

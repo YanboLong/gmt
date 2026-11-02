@@ -9,7 +9,7 @@ from .learning.depth_algorithm import DepthSuperMimic
 from .mdp.depth_camera import DepthCameraCfg, LocalMapCfg
 from .mdp.depth_geometry import MIN_QUERY_COVERAGE
 from .mdp.depth_odometry import DepthOdometry
-from .metrics import TRACKING_METRICS
+from .metrics import ActionStatistics, TrackingStatistics
 from .learning.replay import ReplayBuffer
 from .runner import SuperMimicRunner, robot_contract
 
@@ -91,6 +91,7 @@ class DepthSuperMimicRunner(SuperMimicRunner):
             "perception_rmse_m": "Perception/height_rmse_m",
             "perception_known_fraction": "Perception/known_fraction",
             "perception_grad_norm": "Loss/perception_grad_norm",
+            "perception_supervised_weight": "Perception/supervised_weight",
             "imagination_known_fraction": "Imagination/observed_map_fraction",
             "reference_ik_error_m": "Terrain/reference_ik_error_m",
             "reference_foot_clearance_m": "Terrain/reference_foot_clearance_m",
@@ -115,7 +116,9 @@ class DepthSuperMimicRunner(SuperMimicRunner):
             self.obs, _ = self.env.reset()
             self.history.push(self.obs["state"], self.obs["context"], self.raw_reference()[:, 0])
             self._odom_reset.fill_(True)
-        rewards, failed, ended, tracking, joint_errors, odometry_errors, ages = [], [], [], [], [], [], []
+        rewards, failed, ended, odometry_errors, ages = [], [], [], [], []
+        tracking = TrackingStatistics()
+        actions = ActionStatistics()
         for _ in range(steps):
             remaining = self.command.motion_lengths[self.command.motion_indices] - self.command.time_steps - 1
             if "time_out" in self.env.termination_manager.active_terms:
@@ -140,6 +143,7 @@ class DepthSuperMimicRunner(SuperMimicRunner):
             cache = self.env.supermimic_depth_cache
             ages.append(((self.env.common_step_counter - cache["step"]).float() * self.env.step_dt).mean())
             action = self.algorithm._collect_action(self.obs["state"], self.history.value, reference, depth_map, query)
+            actions.update(action)
             action = (action + self.cfg.action_noise * torch.randn_like(action)).clamp(-20, 20)
             self.obs, reward, terminated, truncated, _ = self.env.step(action)
             transition = dict(self.env.supermimic_transition, **extras)
@@ -149,6 +153,7 @@ class DepthSuperMimicRunner(SuperMimicRunner):
                 transition["terminated"],
                 transition["truncated"],
                 self.env.supermimic_tracking_metrics,
+                physics_valid=transition.get("physics_valid"),
             )
             failed.append(transition["terminated"].sum())
             ended.append(done.sum())
@@ -160,11 +165,9 @@ class DepthSuperMimicRunner(SuperMimicRunner):
                 self.env.supermimic_tracking_metrics,
                 self.env.supermimic_termination_reasons,
                 remaining_steps=remaining,
+                physics_valid=transition.get("physics_valid"),
             )
-            tracking.append(
-                torch.stack([self.env.supermimic_tracking_metrics[name].mean() for name in TRACKING_METRICS])
-            )
-            joint_errors.append(self.env.supermimic_tracking_metrics["error_joint_pos_rms"].square().mean().sqrt())
+            tracking.update(self.env.supermimic_tracking_metrics, transition.get("physics_valid"))
             self.replay.append(**transition)
             self.algorithm._observe_transition(transition)
             self.history.push(
@@ -173,13 +176,12 @@ class DepthSuperMimicRunner(SuperMimicRunner):
             self._odom_reset.copy_(terminated | truncated)
             rewards.append(reward.mean())
             self.sim_steps += self.env.num_envs
-        errors = dict(zip(TRACKING_METRICS, torch.stack(tracking).mean(0).cpu().tolist(), strict=True))
         self.collection_metrics = dict(
+            mean_action_std=actions.mean_std(),
+            action_abs_mean=actions.mean_abs(),
             failure_fraction=torch.stack(failed).sum().item() / (steps * self.env.num_envs),
             episodes_ended=torch.stack(ended).sum().item(),
-            root_position_error=errors["error_anchor_pos"],
-            joint_position_rmse=torch.stack(joint_errors).mean().item(),
-            **{f"motion/{name}": value for name, value in errors.items()},
+            **tracking.metrics(),
             **{f"motion/{name}": value for name, value in self.command.return_sampler.metrics().items()},
             **self.episodes.metrics(),
             terrain_level_mean=tensor(self.env.scene.terrain.terrain_levels).float().mean().item(),

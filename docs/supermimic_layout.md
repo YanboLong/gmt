@@ -89,7 +89,7 @@ python scripts/train.py \
 
 新 checkpoint 的 `reward_configuration` 记录 revision 2、四点与 torso 锚点。旧权重仍可按保存的奖励定义 play/evaluate/export；严格续训检查会拒绝新旧奖励目标混用。
 
-## GMT 分层采样与噪声指标
+## GMT 分层采样与动作统计
 
 `Tracking-Flat-A3U-SuperMimic-gmt-v0`、`Tracking-Terrain-A3U-SuperMimic-gmt-v0` 和 `Tracking-Flat-A3U-SuperMimic-gmt-fall-recovery-v0` 默认使用 `learning/sampling.py` 中的 `HierarchicalSampler`。两个原始 SuperMimic 任务仍使用 `ReturnSampler`。训练入口和任务名不变。
 
@@ -111,7 +111,62 @@ python scripts/train.py \
 
 `sampling_return_*` 保留为诊断值，不影响新采样概率。新增采样日志包含动作最大概率、可靠动作占比、物理误差、平均存活率和长期失败 bin 占比。已有 `motion_stats.csv` 继续使用实际采样分布刷新。
 
-`Policy/mean_noise_std` 对齐 GMT-Sonic 的 `policy.action_std.mean()`：记录裁剪前动作噪声分布的标准差均值。SuperMimic 各维使用固定的 `agent.action_noise`，因此默认是 0.1；不是动作本身的波动或实测抖动，也不会随策略训练自动减小。该指标同时写入 TensorBoard、`metrics.csv` 和终端日志，不改变探索噪声。
+`Policy/mean_action_std` 记录策略实际输出的变化：在每轮采集窗口内，对加探索噪声、裁剪及关节目标缩放之前的 actor 输出，分别沿所有环境和控制步计算每个动作维度的总体标准差（`correction=0`），再对动作维度取平均。每轮独立统计，不混合不同关节的均值，也不将各时间步的标准差直接平均。统计使用流式矩合并，不保存整轮动作张量；单位是策略动作空间的数值。CSV 列名为 `mean_action_std`，终端显示 `Mean action std`。
+
+此前新增的 `Policy/mean_noise_std` 记录的是固定 `agent.action_noise`，没有满足“策略实际输出动作标准差”的需求，现已替换。GMT-Sonic 原有的同名噪声指标保持其原本含义；历史日志不会被改写。探索噪声及实际执行动作的计算方式没有变化。
+
+## 统计口径与收敛判断（metrics protocol v3）
+
+每次启动训练会在日志目录保存 `metrics_protocol.json`，包含版本、实际 TensorBoard tag 映射、各类指标的样本来源、统计窗口、单位和归一化定义。在线日志与离线 `scripts/supermimic/export_tensorboard.py` 共用映射；离线工具优先读取该次训练保存的映射。checkpoint 格式仍为 v2，此处 v3 仅指统计协议。
+
+本次纠正以下统计错误，不修改奖励、采样概率、探索噪声、梯度或优化目标：
+
+- `Policy/mean_action_std` 统计真实采集的原始 actor 输出标准差；`Policy/action_abs_mean` 统计同一批输出的绝对值均值。此前 `action_abs_mean` 来自世界模型想象轨迹，现单独记录为 `Imagination/action_abs_mean`。标准差跨环境和时间统计，受参考动作多样性影响，不是时间差分抖动指标。
+- GMT 使用 torso 锚点；原 `Tracking/root_position_error_m` 名称不准确，改为 `Tracking/anchor_position_error_m`。计算中的锚点不变。
+- `Tracking/joint_position_rmse_rad` 先合并所有有效环境、时间步及主动关节的平方误差，再开方。此前先对每步开方再平均，不能称为整个采集窗口的 RMSE。`Metrics/motion/error_joint_pos_rms` 则继续表示逐帧关节 RMS 的均值，两者有意保留不同定义。
+- 无效物理状态携带的零占位误差不再参与跟踪均值。`Tracking/valid_samples` 和 `valid_fraction` 报告有效样本覆盖率；完全没有有效样本时误差缺失，不制造完美的零误差。失败、轨迹长度和回报仍包含这些失败事件。
+- `Critic/value_mean` 与 `target_mean` 使用更新后的同一个输入 normalizer 和相同有效掩码，避免使用两个归一化快照比较。
+- 世界模型首、末步误差按有效窗口数合并各优化 batch；depth 首步也应用有效掩码。无有效窗口时省略误差。新增 `train_scaled_mse_valid_steps`、`train_valid_step_fraction`、首末有效窗口数；原 `Loss/world` 仍是优化时的时间求和目标。
+- 感知地图 RMSE 按有效监督权重合并，零监督时不再报零误差；`Perception/supervised_weight` 显式报告监督量。训练目标 `height_mse` 保留原优化 batch 平均。
+- 采样器内部存活 EMA 更名为 `sampling_survival_ema_visited_mean`，只汇总已完成过 episode 的动作；它有 EMA 初始化偏差，不是当前 episode 成功率。尚无可靠跟踪样本时采样误差均值/最大值缺失。
+
+### 真实仿真：逐步统计和完整 episode 统计
+
+`Train/mean_step_reward` 是本轮采集的全部环境 × 控制步平均，包括终止步。`Train/mean_reward`、`Episode_Reward/*`、`mean_episode_length`、`episode_failure_rate` 和 `Episode_Termination/*` 使用最近 `agent.episode_buffer_size` 个已完成 episode（默认 100，不足时使用已有数量；下文 100 均指这个默认窗口），每个 episode 权重相同。奖励项是逐步加权奖励的轨迹累积和，各项相加等于 `mean_reward`，不除以 episode 长度。`Train/episodes_ended` 则只计本轮结束数量；它不是上述滚动均值的样本权重。
+
+`episode_normalized_return` 为每个 episode 的未折扣回报除以“进入时计划步数 × 最大单步奖励”，再对最近完成的 episode 求平均。计划步数取剩余参考长度与剩余时间上限的较小值，早摔不缩短分母，负惩罚可使结果为负。它比原始回报更适合不同片段长度的比较，但仍受自适应起点和动作分布影响。`mean_episode_length` 被正常 `clip_end` 限制，不能单独等同于站稳/存活能力。
+
+`episode_failure_rate` 的分母是最近完成的 episode；`Collect/terminated_transition_fraction` 的分母是本轮所有 transition，两者不能混用。终止原因非互斥：`fallen` 包含 `root_height`、`root_tilt`、无效物理等；同一步还可能同时达到超时或片尾，所以各项不要求相加等于 1。
+
+`Metrics/motion/error_*` 是本轮全部有效 transition 的均值；`ep_error_*` 先计算每个 episode 有效帧均值，再在最近 100 个完成 episode 中等权平均。完全无效的 episode 仍推进该窗口，只是不提供误差样本；避免长期失败后仍显示过期的低误差。位置单位 m，姿态角 rad，速度 m/s 或 rad/s，`mpjpe` 为 mm。`error_joint_pos` 是主动关节误差的 L2 范数，不是单关节平均误差。
+
+### 世界模型与想象轨迹
+
+`WorldModel/train_scaled_mse_1step` / `...Nstep` 先除以训练中的动态输出标准差与配置误差下限的逐维较大值，再平方归一化，数据来自 replay。`WorldModel/online_prediction_nse_*` 使用固定物理尺度，采集后、世界模型更新前计算；这里 NSE 指 normalized squared error，不是 Nash–Sutcliffe efficiency。固定尺度更适合看预测误差变化，但在线状态分布依然变化，不能冒充固定验证集性能。
+
+`Loss/world_per_step = Loss/world / world_window` 的分母含无效时隙；新增 `train_scaled_mse_valid_steps` 只除以有效预测步数，结合有效比例判断误差下降是否只是无效样本增加。`Loss/critic` 是各 critic minibatch 平方误差总和除以“优化 epoch 数 × rollout batch 大小”；`Loss/critic_per_step` 除以各 epoch 有效 transition 总数，仅全 H 步均有效时等于 `Loss/critic / H`；`Loss/*grad_norm` 为裁剪前范数。
+
+`Imagination/mean_step_reward` 和 `Imagination_Reward/*` 是 H × batch 的单步平均，参考无效位置置零，未乘 survival。`Imagination/survival` 是完整 H 步软 continuation 乘积的均值，不能当真实成功率。`Imagination/survival_weighted_undiscounted_return` 是乘此前 survival 的无折扣奖励和，不含终端 critic bootstrap。`Imagination/objective` 则包含折扣和终端价值，与 `Loss/actor` 符号相反。这些指标改善，不能单独证明真实控制改善。
+
+### 与 GMT-Sonic、历史日志的比较限制
+
+GMT-Sonic 的 IsaacLab `Episode_Reward/*` 将 episode 奖励项之和除以配置的 `max_episode_length_s`；SuperMimic 保留用户要求的整条轨迹奖励。Sonic 的同名瞬时跟踪项主要来自 reset 时刻，并按 reset 批次汇总；SuperMimic 使用当前采集窗口全部 transition。相同 tag 不代表相同统计窗口，不能直接叠图解释量级差异。
+
+`sampling_return_*` 是采样器带 bootstrap 的折扣回报 EMA，既不是 `episode_normalized_return`，也不是新 GMT 分层采样的难度依据。`sampling_entropy` 是全局“动作 × bin”联合分布归一化熵，Sonic 的 bin 熵为条件分布聚合；`sampling_top1_bin` 是展平 bin 索引除以总 bin 数；`sampling_visited_fraction` 统计作为已完成 episode 起点的有效 bin，不能视为遍历过全部帧的比例。
+
+`motion_stats.csv` 使用每个报告窗口的统计并以 EMA 0.2 平滑，不是最近 100 个 episode。为兼容既有消费者，旧列 `root_xy_m` 保留名字，实际为配置锚点（GMT 是 torso）的 XY 误差；`joint_rmse_rad` 为逐帧关节 RMS 平均的 EMA。新增 `valid_tracking_steps` 与原始 `observed_steps` 区分跟踪有效帧和真实采集步数，旧 checkpoint 恢复时无法追溯历史无效帧，旧计数按原有效计数解释。
+
+旧训练 event 不改写，也无法从旧标量还原原始动作标准差。离线导出旧 CSV 保留旧噪声指标含义，将历史想象动作均值归入 `Imagination`；新训练使用协议 v3。比较修复前后的关节 RMSE、有效误差和动作指标时应分段，不能将统计修正造成的跳变判断为策略变化。
+
+### 应当如何判断收敛
+
+训练期间联合看真实 `episode_normalized_return`、`episode_failure_rate`、`ep_error_*` 和逐动作报告，同时查看采样分布与有效样本覆盖率。原始 reward、episode 长度、actor loss、想象 survival 和动作标准差都不能单独作为收敛依据。
+
+比较 checkpoint 是否退化，需要固定同一组完整参考、起点、仿真参数、随机种子和关闭探索噪声的评估，按动作等权汇总成功率、归一化回报及物理跟踪误差。行走能力应单独保留固定的站立/行走验证子集；这只改变评估，不改变训练能力配额。训练均值下降既可能是采样变难，也可能是真实退化，只有固定评估能区分。这次不自动开始长程训练或全库评估。
+
+2026-11-02 回归：统计、历史日志工具、checkpoint 恢复和采样相关测试 74 passed（沙箱跳过 1 个 CUDA 测试）；学习/深度编译测试 26 passed；真实 RTX 4090 上 CUDA/Inductor/BF16 与采样测试 16 passed。平地 20 轮、地形 12 轮小规模训练完成，分别逐项核对 127/130 个 CSV 与 TensorBoard 指标一致，奖励分项相加等于完整 episode 回报。梯度一致性测试确认诊断修正不改变原优化目标。完整验证记录在 `tmp/supermimic_metric_audit/validation.json`。
+
+该次地形冒烟的 PT、完整/分离 ONNX 正常保存；RKNN 完整模型动作校验通过，但分离 encoder 校验最大差异为 0.25，未通过原有容差，导出器拒绝发布整个 RKNN bundle。本次未修改转换器或放宽校验，该问题不计入通过项。平地完整/分离 ONNX、RKNN 导出通过。
 
 ## 恢复与部署兼容
 

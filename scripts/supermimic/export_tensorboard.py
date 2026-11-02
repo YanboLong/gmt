@@ -7,6 +7,7 @@ export time: historical CSV rows do not record their original Unix timestamps.
 import argparse
 import csv
 import fcntl
+import importlib.util
 import json
 import math
 import time
@@ -17,7 +18,7 @@ from tensorboard.compat.proto.event_pb2 import Event
 from tensorboard.compat.proto.summary_pb2 import Summary
 from tensorboard.summary.writer.event_file_writer import EventFileWriter
 
-TAGS = {
+LEGACY_TAGS = {
     "reward": "Train/reward",
     "world_loss": "Loss/world",
     "state_loss": "Loss/state",
@@ -38,6 +39,67 @@ TAGS = {
         for key in ("iteration_s", "collection_s", "world_update_s", "policy_update_s", "checkpoint_s", "wall_s")
     },
 }
+
+
+def metric_tags_for_run(run, fields):
+    """Use the run's saved logging schema; infer only historical schemas.
+
+    Load the pure helper by path: importing whole_body_tracking would register
+    simulator tasks, which this offline exporter deliberately does not require.
+    """
+    protocol_path = run / "metrics_protocol.json"
+    protocol = json.loads(protocol_path.read_text()) if protocol_path.exists() else {}
+    if "tags" in protocol:
+        tags = protocol["tags"]
+        if not isinstance(tags, dict) or not all(
+            isinstance(key, str) and isinstance(tag, str) and tag for key, tag in tags.items()
+        ):
+            raise ValueError(f"Invalid saved metric tags: {protocol_path}")
+        return tags
+    if "mean_reward" not in fields and "mean_step_reward" not in fields:
+        return {
+            **LEGACY_TAGS,
+            "mean_noise_std": "Policy/mean_noise_std",
+            "mean_action_std": "Policy/mean_action_std",
+        }
+    helper_path = (Path(__file__).resolve().parents[2] / "source/whole_body_tracking/whole_body_tracking"
+                   / "supermimic/metrics.py")
+    spec = importlib.util.spec_from_file_location("_supermimic_metric_tags", helper_path)
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    config_path = run / "config.json"
+    config = json.loads(config_path.read_text()) if config_path.exists() else {}
+    window = protocol.get("world_prediction_window", config.get("world_window", 8))
+    rewards = sorted({key.split("/", 1)[1] for key in fields
+                      if key.startswith(("episode_reward/", "imagination_reward/"))})
+    tags = helper.metric_tags(int(window), rewards)
+    for key in fields:
+        if key.startswith("motion/"):
+            tags[key] = f"Metrics/{key}"
+        elif key.startswith("termination/"):
+            tags[key] = "Episode_Termination/" + key.split("/", 1)[1]
+    tags.update({
+        "mean_noise_std": "Policy/mean_noise_std",
+        "root_position_error": "Tracking/root_position_error_m",
+        # Historical v2 recorded imagined actions under this ambiguous column.
+        "action_abs_mean": "Imagination/action_abs_mean",
+        "imagination_action_abs_mean": "Imagination/action_abs_mean",
+        "physics_invalid_steps": "Train/physics_invalid_steps",
+        "recovery_survival_time": "Train/recovery_survival_time",
+        "recovery_steps": "Train/recovery_sample_count",
+        "recovery_episodes_ended": "Train/recovery_episodes_ended",
+        "perception_loss": "Perception/height_mse",
+        "perception_rmse_m": "Perception/height_rmse_m",
+        "perception_known_fraction": "Perception/known_fraction",
+        "perception_grad_norm": "Loss/perception_grad_norm",
+        "imagination_known_fraction": "Imagination/observed_map_fraction",
+        "reference_ik_error_m": "Terrain/reference_ik_error_m",
+        "reference_foot_clearance_m": "Terrain/reference_foot_clearance_m",
+        "terrain_level_mean": "Terrain/level_mean",
+        "camera_age_s": "Perception/camera_age_s",
+        "odometry_error_m": "Perception/short_term_odometry_error_m",
+    })
+    return tags
 
 
 def source_runs(state):
@@ -64,7 +126,7 @@ class Exporter:
         for path in sorted(output.glob("events.out.tfevents.*")):
             for event in LegacyEventFileLoader(str(path)).Load():
                 tags = {value.tag for value in event.summary.value}
-                if "Train/reward" in tags:
+                if tags & {"Train/policy_phase", "Train/reward", "Train/mean_reward", "Train/mean_step_reward"}:
                     self.last_train = max(self.last_train, event.step)
                 if "Eval/mean_normalized_return" in tags:
                     self.last_eval = max(self.last_eval, event.step)
@@ -91,6 +153,7 @@ class Exporter:
         if identity != previous_identity or stat.st_size < offset:
             raise ValueError(f"Metrics were replaced or truncated: {path}")
         count = 0
+        tags = metric_tags_for_run(run, fields) if fields is not None else None
         with path.open("rb") as stream:
             stream.seek(offset)
             while True:
@@ -102,8 +165,9 @@ class Exporter:
                 cells = next(csv.reader([line.decode("utf-8")]))
                 if fields is None:
                     fields = cells
-                    if not {"iteration", "reward", "phase"}.issubset(fields):
+                    if not {"iteration", "phase"}.issubset(fields):
                         raise ValueError(f"Missing metric columns: {path}")
+                    tags = metric_tags_for_run(run, fields)
                 else:
                     if len(cells) != len(fields):
                         raise ValueError(f"Incomplete CSV row: {path}:{start}")
@@ -112,7 +176,7 @@ class Exporter:
                     if step > self.last_train:
                         if self.last_train and step != self.last_train + 1:
                             raise ValueError(f"Noncontiguous training steps: {self.last_train} -> {step}")
-                        values = {tag: float(row[key]) for key, tag in TAGS.items() if row.get(key)}
+                        values = {tag: float(row[key]) for key, tag in tags.items() if row.get(key)}
                         if row["phase"] not in ("world_warmup", "policy"):
                             raise ValueError(f"Unknown training phase: {row['phase']}")
                         values["Train/policy_phase"] = float(row["phase"] == "policy")
@@ -184,10 +248,12 @@ def main():
         )
         metadata = dict(
             source=source,
-            format_version=1,
+            format_version=2,
             step="original global training iteration",
             wall_time="export time, not historical training time",
-            reward="raw mean per-control-step training reward (not normalized evaluation return)",
+            reward="legacy reward/current mean_step_reward: per-control-step; mean_reward: rolling completed-episode return",
+            metric_tags="saved metrics_protocol.json tags are authoritative; historical CSVs use schema-aware fallback",
+            action_std="mean_action_std is empirical actor-output std; mean_noise_std remains exploration-distribution std",
             evaluation="formal full-library evaluation summaries from supervisor state only",
         )
         manifest = args.output / "source.json"

@@ -85,12 +85,17 @@ class DepthSuperMimic(SuperMimic):
         # Retain fp32 height regression and geometry under MLP mixed precision.
         return self.perception(projected.float())
 
-    def perception_loss(self, projected, map_pose, terrain_ids):
+    def perception_loss(self, projected, map_pose, terrain_ids, *, return_weight=False):
         prediction = self.perception_forward(projected)
         # Supervision uses the camera CAPTURE pose and only observed cells.
         with torch.no_grad():
             truth = self.terrain.scan(map_pose, terrain_ids)
-        return masked_map_loss(prediction, -truth[:, 0], truth[:, 1]), prediction[:, 1].mean()
+        result = masked_map_loss(prediction, -truth[:, 0], truth[:, 1], return_weight=return_weight)
+        known = prediction[:, 1].mean()
+        if return_weight:
+            loss, weight = result
+            return loss, known, weight
+        return result, known
 
     @torch.no_grad()
     def collect_action(self, state, history, reference, depth_map, query_pose):
@@ -148,25 +153,36 @@ class DepthSuperMimic(SuperMimic):
             if t + 1 < self.cfg.world_window:
                 state = torch.where(batch["valid"][:, t + 1, None], state, batch["state"][:, t + 1])
         last = batch["valid"][:, -1]
-        return total / len(state), errors[0].mean(), (errors[-1] * last).sum() / last.sum().clamp_min(1)
+        first = batch["valid"][:, 0]
+        error_first = (errors[0] * first).sum() / first.sum().clamp_min(1)
+        return total / len(state), error_first, (errors[-1] * last).sum() / last.sum().clamp_min(1)
 
     def fit_world(self, replay, bank=None):
         metrics = super().fit_world(replay, bank)
         values = []
         for _ in range(self.cfg.perception_updates):
             batch = replay.seeds(self.cfg.perception_batch_size, 1, self.math.default_q.device)
-            loss, known = self._perception_loss(batch["depth_map"], batch["map_pose"], batch["terrain_id"])
+            loss, known, weight = self._perception_loss(
+                batch["depth_map"], batch["map_pose"], batch["terrain_id"], return_weight=True
+            )
             self.perception_optimizer.zero_grad(set_to_none=True)
             loss.backward()
             norm = self._step(self.perception, self.perception_optimizer)
-            values.append(torch.stack((loss.detach(), known.detach(), norm)))
-        loss, known, norm = torch.stack(values).mean(0).tolist()
+            # The optimizer retains its per-update objective. The RMSE pools
+            # observed supervised cells, not updates with unequal visibility.
+            weight = weight.detach()
+            values.append(
+                torch.stack((loss.detach(), known.detach(), norm, loss.detach() * weight.clamp_min(1), weight))
+            )
+        loss, known, norm, error_sum, weight = torch.stack(values).sum(0).tolist()
         metrics.update(
-            perception_loss=loss,
-            perception_rmse_m=loss**0.5,
-            perception_known_fraction=known,
-            perception_grad_norm=norm,
+            perception_loss=loss / len(values),
+            perception_known_fraction=known / len(values),
+            perception_grad_norm=norm / len(values),
+            perception_supervised_weight=weight,
         )
+        if weight:
+            metrics["perception_rmse_m"] = (error_sum / weight) ** 0.5
         return metrics
 
     @torch.no_grad()

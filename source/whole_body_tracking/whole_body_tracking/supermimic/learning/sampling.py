@@ -429,7 +429,12 @@ class HierarchicalSampler:
         available = self.lengths[self.motion_ids] - 1
         widths = (self.bin_end - self.bin_start).clamp_min(1)
         short_starts = (self.bin_end - torch.maximum(self.bin_start, available - 2)).clamp_min(0)
-        reliable = self.motion_tracking_steps >= self.cfg.tracking_min_steps
+        reliable = ((self.motion_tracking_steps >= self.cfg.tracking_min_steps)
+                    & torch.isfinite(self.motion_tracking_steps) & torch.isfinite(self.motion_tracking_error))
+        # Survival is an internal zero-initialized EMA, not the measured mean
+        # survival of completed episodes. Unvisited clips have no estimate yet.
+        survival_observed = (self._sum_by_motion((self.visits > 0).float()) > 0) & torch.isfinite(
+            self.motion_survival_ratio)
         _, hard = self._bin_terms()
         values = dict(
             sampling_entropy=entropy(probability[self.eligible]), sampling_top1_prob=probability.max(),
@@ -441,11 +446,13 @@ class HierarchicalSampler:
             sampling_short_tail_prob=(probability * short_starts / widths).sum(),
             sampling_motion_max_prob=motion_probability.max(), sampling_progress=probability.new_tensor(self.progress),
             sampling_reliable_motion_fraction=reliable.float().mean(),
-            sampling_tracking_error_mean=(self.motion_tracking_error * reliable).sum() / reliable.sum().clamp_min(1),
-            sampling_tracking_error_max=torch.where(reliable, self.motion_tracking_error, 0.0).max(),
-            sampling_survival_ratio=self.motion_survival_ratio.mean(),
             sampling_hard_bin_fraction=hard.sum() / self.eligible_count,
         )
+        if reliable.any():
+            values.update(sampling_tracking_error_mean=self.motion_tracking_error[reliable].mean(),
+                          sampling_tracking_error_max=self.motion_tracking_error[reliable].max())
+        if survival_observed.any():
+            values["sampling_survival_ema_visited_mean"] = self.motion_survival_ratio[survival_observed].mean()
         if visited.any():
             values.update(sampling_return_mean=self.returns[visited].mean(), sampling_return_min=self.returns[visited].min(),
                           sampling_return_max=self.returns[visited].max())

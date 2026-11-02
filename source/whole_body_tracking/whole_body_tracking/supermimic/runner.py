@@ -2,6 +2,7 @@
 
 import csv
 import json
+import math
 import statistics
 import time
 from collections import deque
@@ -13,7 +14,10 @@ import torch
 from .learning.algorithm import SuperMimic
 from .diagnostics import MotionStatistics, format_metrics
 from .exporter import export_checkpoint
-from .metrics import EPISODE_METRICS, SAMPLING_METRICS, TERMINATION_METRICS, TRACKING_METRICS
+from .metrics import (
+    ActionStatistics, TrackingStatistics, EPISODE_METRICS, SAMPLING_METRICS,
+    TERMINATION_METRICS, TRACKING_METRICS, METRIC_DEFINITIONS, metric_tags,
+)
 from .learning.replay import ReplayBuffer
 
 FORMAT_VERSION = 2
@@ -31,7 +35,12 @@ REWARD_TERMS = (
 
 
 class EpisodeStatistics:
-    """RSL-RL semantics: accumulate across collection calls and log completed episodes only."""
+    """Equal-weight means over the last N completed episodes across collections.
+
+    Returns and lengths include every transition. Each episode's tracking mean
+    uses physics-valid, finite observations of that metric; a missing estimate
+    advances the same episode window without contributing a zero error.
+    """
 
     def __init__(self, num_envs, device, window=100, max_step_reward=0.1, reward_terms=REWARD_TERMS):
         self.returns = torch.zeros(num_envs, device=device)
@@ -41,10 +50,12 @@ class EpisodeStatistics:
         self.completed = {name: deque(maxlen=window) for name in ("return", "length", "failure", *reward_terms)}
         self.window, self.max_step_reward = window, max_step_reward
         self.tracking_sums = {}
+        self.tracking_counts = {}
         self.count = 0
 
     @torch.no_grad()
-    def update(self, reward, terminated, truncated, terms, tracking=None, reasons=None, *, remaining_steps):
+    def update(self, reward, terminated, truncated, terms, tracking=None, reasons=None, *, remaining_steps,
+               physics_valid=None):
         # Freeze the denominator at episode entry, before early failure or auto-reset.
         # Training episodes start at sampled frames and may end at the time limit.
         self.planned_lengths.copy_(torch.where(self.lengths == 0, remaining_steps, self.planned_lengths))
@@ -56,7 +67,14 @@ class EpisodeStatistics:
             if tracking is not None and source in tracking:
                 if name not in self.tracking_sums:
                     self.tracking_sums[name] = torch.zeros_like(self.returns)
-                self.tracking_sums[name] += tracking[source]
+                    self.tracking_counts[name] = torch.zeros_like(self.returns)
+                valid = torch.isfinite(tracking[source])
+                if physics_valid is not None:
+                    valid &= physics_valid
+                # Invalid physics carries finite zero placeholders for replay;
+                # those are missing observations, not perfect tracking samples.
+                self.tracking_sums[name] += torch.where(valid, tracking[source], 0.0)
+                self.tracking_counts[name] += valid.float()
         done = terminated | truncated
         if not done.any():
             return
@@ -64,11 +82,16 @@ class EpisodeStatistics:
         values["normalized_return"] = self.returns / (self.max_step_reward * self.planned_lengths.clamp_min(1))
         values["planned_length"] = self.planned_lengths
         values.update(
-            {f"motion/{name}": value / self.lengths.clamp_min(1) for name, value in self.tracking_sums.items()}
+            {f"motion/{name}": torch.where(
+                self.tracking_counts[name] > 0, value / self.tracking_counts[name].clamp_min(1), float("nan")
+            ) for name, value in self.tracking_sums.items()}
         )
         values.update({f"termination/{name}": value.float() for name, value in (reasons or {}).items()})
         completed_values = torch.stack([value[done] for value in values.values()]).cpu().tolist()
         for name, value in zip(values, completed_values, strict=True):
+            # Keep a NaN placeholder for wholly invalid episodes so every metric
+            # advances over the same completed-episode window. Filtering here
+            # would retain stale tracking estimates after repeated failures.
             self.completed.setdefault(name, deque(maxlen=self.window)).extend(value)
         self.count += len(completed_values[0])
         self.returns[done], self.lengths[done] = 0, 0
@@ -76,10 +99,18 @@ class EpisodeStatistics:
             value[done] = 0
         for value in self.tracking_sums.values():
             value[done] = 0
+        for value in self.tracking_counts.values():
+            value[done] = 0
 
     def metrics(self):
         if not self.completed["return"]:
             return {}
+        diagnostics = {}
+        for name, history in self.completed.items():
+            if name.startswith(("motion/", "termination/")):
+                valid = [value for value in history if math.isfinite(value)]
+                if valid:
+                    diagnostics[name] = statistics.mean(valid)
         return {
             "mean_reward": statistics.mean(self.completed["return"]),
             "mean_episode_length": statistics.mean(self.completed["length"]),
@@ -87,11 +118,7 @@ class EpisodeStatistics:
             "episode_normalized_return": statistics.mean(self.completed["normalized_return"]),
             "mean_episode_planned_length": statistics.mean(self.completed["planned_length"]),
             **{f"episode_reward/{name}": statistics.mean(self.completed[name]) for name in self.terms},
-            **{
-                name: statistics.mean(value)
-                for name, value in self.completed.items()
-                if name.startswith(("motion/", "termination/")) and value
-            },
+            **diagnostics,
         }
 
 
@@ -241,7 +268,9 @@ class SuperMimicRunner:
             ref, _ = self.bank.frames(self.command.motion_indices, self.command.time_steps, 1)
             self.history.push(self.obs["state"], self.obs["context"], ref[:, 0])
         rewards = []
-        failed, ended, tracking, joint_errors = [], [], [], []
+        actions = ActionStatistics()
+        failed, ended = [], []
+        tracking = TrackingStatistics()
         for _ in range(steps):
             remaining_steps = self.command.motion_lengths[self.command.motion_indices] - self.command.time_steps - 1
             if "time_out" in self.env.termination_manager.active_terms:
@@ -252,6 +281,7 @@ class SuperMimicRunner:
                 self.command.motion_indices, self.command.time_steps, self.cfg.future_frames + 1
             )
             action = self.algorithm._collect_action(self.obs["state"], self.history.value, reference)
+            actions.update(action)
             # vibed uses the executed noisy action in both simulator history and
             # dynamics replay. Imagined rollouts remain deterministic.
             action = (action + self.cfg.action_noise * torch.randn_like(action)).clamp(-20, 20)
@@ -265,6 +295,7 @@ class SuperMimicRunner:
                 transition["terminated"],
                 transition["truncated"],
                 self.env.supermimic_tracking_metrics,
+                physics_valid=transition.get("physics_valid"),
             )
             failed.append(transition["terminated"].sum())
             ended.append(done.sum())
@@ -276,24 +307,21 @@ class SuperMimicRunner:
                 self.env.supermimic_tracking_metrics,
                 self.env.supermimic_termination_reasons,
                 remaining_steps=remaining_steps,
+                physics_valid=transition.get("physics_valid"),
             )
-            tracking.append(
-                torch.stack([self.env.supermimic_tracking_metrics[name].mean() for name in TRACKING_METRICS])
-            )
-            joint_errors.append(self.env.supermimic_tracking_metrics["error_joint_pos_rms"].square().mean().sqrt())
+            tracking.update(self.env.supermimic_tracking_metrics, transition.get("physics_valid"))
             self.replay.append(**transition)
             self.algorithm._observe_transition(transition)
             ref, _ = self.bank.frames(self.command.motion_indices, self.command.time_steps, 1)
             self.history.push(self.obs["state"], self.obs["context"], ref[:, 0], terminated | truncated)
             rewards.append(reward.mean())
             self.sim_steps += self.env.num_envs
-        errors = dict(zip(TRACKING_METRICS, torch.stack(tracking).mean(0).cpu().tolist(), strict=True))
         self.collection_metrics = dict(
+            mean_action_std=actions.mean_std(),
+            action_abs_mean=actions.mean_abs(),
             failure_fraction=torch.stack(failed).sum().item() / (steps * self.env.num_envs),
             episodes_ended=torch.stack(ended).sum().item(),
-            root_position_error=errors["error_anchor_pos"],
-            joint_position_rmse=torch.stack(joint_errors).mean().item(),
-            **{f"motion/{name}": value for name, value in errors.items()},
+            **tracking.metrics(),
             **{f"motion/{name}": value for name, value in self.command.return_sampler.metrics().items()},
             **self.episodes.metrics(),
         )
@@ -320,6 +348,10 @@ class SuperMimicRunner:
             "mean_step_reward",
             "world_loss",
             "world_loss_per_step",
+            "world_loss_per_valid_step",
+            "world_valid_step_fraction",
+            "world_valid_first_windows",
+            "world_valid_last_windows",
             "state_loss",
             "world_error_last",
             "actor_loss",
@@ -329,7 +361,8 @@ class SuperMimicRunner:
             "imagination_objective",
             "imagination_reward_mean",
             "action_abs_mean",
-            "mean_noise_std",
+            "imagination_action_abs_mean",
+            "mean_action_std",
             "actor_grad_norm",
             "phase",
             "learning_rate",
@@ -349,7 +382,9 @@ class SuperMimicRunner:
             "episode_failure_rate",
             "episode_normalized_return",
             "mean_episode_planned_length",
-            "root_position_error",
+            "anchor_position_error",
+            "tracking_valid_samples",
+            "tracking_valid_fraction",
             "joint_position_rmse",
             *[f"episode_reward/{name}" for name in self.math.reward_term_names],
             *[f"motion/{name}" for name in (*TRACKING_METRICS, *EPISODE_METRICS, *SAMPLING_METRICS)],
@@ -377,15 +412,20 @@ class SuperMimicRunner:
         self.directory.joinpath("metrics_protocol.json").write_text(
             json.dumps(
                 {
-                    "version": 2,
+                    "version": 3,
+                    "tags": metric_tags(self.cfg.world_window, self.math.reward_term_names, self.extra_metric_tags()),
+                    "definitions": METRIC_DEFINITIONS,
+                    "tracking_anchor": getattr(self, "contract", {}).get("tracking_anchor", "pelvis_link"),
+                    "episode_window": self.episodes.window if hasattr(self, "episodes") else 100,
                     "paper": "https://arxiv.org/pdf/2610.28480",
                     "episode_normalized_return": "undiscounted return / (entry planned steps * max step reward)",
                     "max_step_reward": self.math.max_step_reward,
                     "planned_steps": "min(reference transitions remaining, time limit remaining), frozen at entry",
                     "training_population": "recent completed episodes; adaptive reset sampling, exploration on",
-                    "mean_noise_std": (
-                        "mean of action-distribution standard deviations before action clipping, as in GMT-Sonic; "
-                        "SuperMimic uses the same fixed action_noise for every action dimension"
+                    "mean_action_std": (
+                        "per-action-dimension population std (correction=0) over all environments and control "
+                        "steps in this iteration's collection window, then mean over action dimensions; "
+                        "raw actor outputs before exploration noise, clipping and joint target scaling"
                     ),
                     "world_prediction": "last collected contiguous window, before optimizer updates; terminal included",
                     "world_prediction_reduction": "mean((state error / fixed nominal scale)**2) at step 1 and k",
@@ -464,10 +504,6 @@ class SuperMimicRunner:
                     iteration=self.iteration,
                     sim_steps=self.sim_steps,
                     mean_step_reward=reward,
-                    # GMT-Sonic logs policy.action_std.mean(). Collection here uses
-                    # the same fixed Gaussian std for every action/environment, so
-                    # this is its exact analytic mean, not sampled action variance.
-                    mean_noise_std=float(self.cfg.action_noise),
                     learning_rate=lr,
                     iteration_s=updated - started,
                     collection_s=collected - started,
@@ -548,63 +584,7 @@ class SuperMimicRunner:
         return writer
 
     def log_metrics(self, metrics):
-        tags = {
-            "mean_reward": "Train/mean_reward",
-            "mean_episode_length": "Train/mean_episode_length",
-            "mean_step_reward": "Train/mean_step_reward",
-            "episode_failure_rate": "Train/episode_failure_rate",
-            "episode_normalized_return": "Train/episode_normalized_return",
-            "mean_episode_planned_length": "Train/mean_episode_planned_length",
-            "episodes_ended": "Train/episodes_ended",
-            "world_loss": "Loss/world",
-            "world_loss_per_step": "Loss/world_per_step",
-            "world_error_last": f"WorldModel/train_scaled_mse_{self.cfg.world_window}step",
-            "world_error_first": "WorldModel/train_scaled_mse_1step",
-            "world_prediction_nse_first": "WorldModel/online_prediction_nse_1step",
-            "world_prediction_nse_last": f"WorldModel/online_prediction_nse_{self.cfg.world_window}step",
-            "world_prediction_windows": "WorldModel/online_prediction_valid_windows",
-            "world_diagnostic_s": "Perf/world_diagnostic_time",
-            "world_grad_norm": "Loss/world_grad_norm",
-            "critic_grad_norm": "Loss/critic_grad_norm",
-            "critic_value_mean": "Critic/value_mean",
-            "critic_target_mean": "Critic/target_mean",
-            "actor_loss": "Loss/actor",
-            "critic_loss": "Loss/critic",
-            "critic_loss_per_step": "Loss/critic_per_step",
-            "learning_rate": "Loss/learning_rate",
-            "actor_grad_norm": "Loss/actor_grad_norm",
-            "imagination_survival": "Imagination/survival",
-            "imagination_objective": "Imagination/objective",
-            "imagination_reward_mean": "Imagination/mean_step_reward",
-            "imagination_return": "Imagination/undiscounted_return",
-            "imagination_continuation": "Imagination/continuation_mean",
-            "root_position_error": "Tracking/root_position_error_m",
-            "joint_position_rmse": "Tracking/joint_position_rmse_rad",
-            "env_steps_per_s": "Perf/total_fps",
-            "collection_s": "Perf/collection_time",
-            "learning_s": "Perf/learning_time",
-            "world_update_s": "Perf/world_update_time",
-            "policy_update_s": "Perf/policy_update_time",
-            "elapsed_s": "Perf/elapsed_time",
-            "eta_s": "Perf/eta",
-            "checkpoint_s": "Perf/checkpoint_time",
-            "gpu_allocated_gib": "Perf/gpu_allocated_gib",
-            "gpu_peak_gib": "Perf/gpu_peak_gib",
-            "policy_updates": "Train/policy_updates",
-            "imagined_steps": "Train/imagined_steps",
-            "world_updates": "Train/world_updates",
-            "replay_transitions": "Train/replay_transitions",
-            "action_abs_mean": "Policy/action_abs_mean",
-            "mean_noise_std": "Policy/mean_noise_std",
-            **{f"episode_reward/{name}": f"Episode_Reward/{name}" for name in self.math.reward_term_names},
-            **{f"imagination_reward/{name}": f"Imagination_Reward/{name}" for name in self.math.reward_term_names},
-            **{
-                f"motion/{name}": f"Metrics/motion/{name}"
-                for name in (*TRACKING_METRICS, *EPISODE_METRICS, *SAMPLING_METRICS)
-            },
-            **{f"termination/{name}": f"Episode_Termination/{name}" for name in TERMINATION_METRICS},
-            **self.extra_metric_tags(),
-        }
+        tags = metric_tags(self.cfg.world_window, self.math.reward_term_names, self.extra_metric_tags())
         for key, tag in tags.items():
             if key in metrics:
                 self.writer.add_scalar(tag, metrics[key], self.iteration)

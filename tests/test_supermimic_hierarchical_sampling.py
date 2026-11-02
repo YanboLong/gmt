@@ -121,6 +121,37 @@ class HierarchicalSamplingTests(unittest.TestCase):
         torch.testing.assert_close(sampler.bin_total_counts, torch.tensor([0., 1.]))
         torch.testing.assert_close(sampler.bin_tracking_steps, torch.tensor([0., 52.]))
 
+    def test_metrics_omit_unobserved_estimates_and_do_not_mutate_sampler_or_draws(self):
+        sampler = self.sampler(lengths=(1001, 1001))
+        empty = sampler.metrics()
+        for key in ("sampling_tracking_error_mean", "sampling_tracking_error_max",
+                    "sampling_survival_ema_visited_mean", "sampling_survival_ratio"):
+            self.assertNotIn(key, empty)
+        self.update(sampler, lengths=(500,), error=.25)
+        early = sampler.metrics()
+        self.assertNotIn("sampling_tracking_error_mean", early)
+        # One completed full-length episode moves its clip's internal survival
+        # EMA from zero to .05; the unvisited clip must not halve that estimate.
+        self.assertAlmostEqual(early["sampling_survival_ema_visited_mean"], .05)
+        self.assertNotIn("sampling_survival_ratio", early)
+        sampler.motion_tracking_steps[0] = sampler.cfg.tracking_min_steps
+        sampler.motion_tracking_error[1] = float("nan")
+        fields = (*sampler._bin_fields, *sampler._motion_fields)
+        before = {name: getattr(sampler, name).clone() for name in fields}
+        counters = {name: value.clone() for name, value in sampler._safety_counts.items()}
+        probability = sampler.probabilities().clone()
+        rng = torch.get_rng_state().clone()
+        metrics = sampler.metrics()
+        self.assertAlmostEqual(metrics["sampling_tracking_error_mean"], .25)
+        self.assertAlmostEqual(metrics["sampling_tracking_error_max"], .25)
+        self.assertEqual(metrics["sampling_reliable_motion_fraction"], .5)
+        for name, value in before.items():
+            torch.testing.assert_close(getattr(sampler, name), value, equal_nan=True)
+        for name, value in counters.items():
+            torch.testing.assert_close(sampler._safety_counts[name], value)
+        torch.testing.assert_close(sampler.probabilities(), probability)
+        self.assertTrue(torch.equal(torch.get_rng_state(), rng))
+
     def test_warmup_and_ramp_are_control_time_not_number_of_environments(self):
         sampler = self.sampler(cfg=HierarchicalSamplingCfg(warmup_s=2, ramp_s=4))
         self.update(sampler)
