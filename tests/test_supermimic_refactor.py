@@ -1,13 +1,10 @@
 """Layer boundaries, task parameter propagation and historical checkpoint contracts."""
 
 import copy
-import importlib
 import json
-import pickle
 import subprocess
 import sys
 from dataclasses import asdict
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -23,20 +20,6 @@ from whole_body_tracking.supermimic.runner import validate_contract
 from whole_body_tracking.supermimic.task_config.mdp import (
     SuperMimicMdpCfg, bind_world_error_scales, resolve_mdp_cfg, restore_mdp_configuration,
 )
-
-
-@pytest.mark.parametrize('group,names', [
-    ('learning', 'algorithm config models replay sampling gmt_algorithm gmt_config gmt_models gmt_replay '
-                 'depth_algorithm depth_config depth_models'),
-    ('mdp', 'state gmt_state geometry kinematics passive_kinematics sonic_rewards recovery reference '
-            'gmt_randomization terrain terrain_reference depth_camera depth_geometry depth_odometry'),
-])
-def test_old_imports_are_identical_modules_including_private_names(group, names):
-    for name in names.split():
-        old = importlib.import_module('whole_body_tracking.supermimic.' + name)
-        new = importlib.import_module(f'whole_body_tracking.supermimic.{group}.{name}')
-        assert old is new
-        assert Path(new.__file__).parent.name == group
 
 
 def test_mdp_and_task_schema_imports_do_not_import_learning_or_simulator():
@@ -91,69 +74,6 @@ def test_task_configs_serialize_and_apply_nested_mdp_overrides_independently():
         assert cfg.mdp.termination.root_height == .45
         fresh, _ = resolve_env_cfg_with_presets(task, agent_cfg_entry_point='supermimic_cfg_entry_point')
         assert fresh.mdp.to_dict() == task_defaults
-
-
-def test_historical_pickled_agent_class_resolves_without_changing_defaults():
-    # Protocol-0 GLOBAL encodes the old module path, as historical pickle files do.
-    old = pickle.loads(b'cwhole_body_tracking.supermimic.gmt_config\nGmtSuperMimicCfg\n.')
-    new = importlib.import_module('whole_body_tracking.supermimic.learning.gmt_config').GmtSuperMimicCfg
-    assert old is new
-    assert old().to_dict() == new().to_dict()
-
-
-@pytest.mark.parametrize('old,new', [
-    ('learning.depth_config', 'learning.config'),
-    ('learning.gmt_config', 'learning.config'),
-    ('task_config.recovery', 'task_config.mdp'),
-    ('task_config.randomization', 'task_config.mdp'),
-    ('gmt_contract', 'protocol'),
-    ('asset_compat', 'protocol'),
-    ('convergence', 'metrics'),
-])
-def test_consolidated_module_aliases_preserve_identity(old, new):
-    prefix = 'whole_body_tracking.supermimic.'
-    assert importlib.import_module(prefix + old) is importlib.import_module(prefix + new)
-
-
-@pytest.mark.parametrize('path,name', [
-    ('depth_config', 'DepthSuperMimicCfg'),
-    ('gmt_config', 'GmtSuperMimicCfg'),
-    ('gmt_config', 'GmtDepthSuperMimicCfg'),
-    ('gmt_config', 'GmtFallRecoverySuperMimicCfg'),
-    ('learning.depth_config', 'DepthSuperMimicCfg'),
-    ('learning.gmt_config', 'GmtSuperMimicCfg'),
-    ('learning.gmt_config', 'GmtDepthSuperMimicCfg'),
-    ('learning.gmt_config', 'GmtFallRecoverySuperMimicCfg'),
-    ('task_config.recovery', 'RecoveryConfig'),
-    ('gmt_contract', 'snapshot_nominal_robot'),
-    ('asset_compat', 'asset_hashes_match'),
-    ('convergence', 'assess_convergence'),
-])
-def test_moved_public_objects_still_unpickle_from_old_paths(path, name):
-    module_path = 'whole_body_tracking.supermimic.' + path
-    historical = pickle.loads(f'c{module_path}\n{name}\n.'.encode())
-    current = getattr(importlib.import_module(module_path), name)
-    assert historical is current
-    assert pickle.loads(pickle.dumps(current)) is current
-
-
-def test_consolidated_helpers_and_configs_remain_stdlib_only():
-    code = '''
-import sys
-import types
-import importlib
-from pathlib import Path
-package = types.ModuleType('whole_body_tracking')
-package.__path__ = [str(Path('source/whole_body_tracking/whole_body_tracking').resolve())]
-sys.modules[package.__name__] = package
-prefix = 'whole_body_tracking.supermimic.'
-for name in ('asset_compat', 'gmt_contract', 'convergence', 'learning.gmt_config',
-             'learning.depth_config', 'task_config.recovery', 'task_config.randomization'):
-    importlib.import_module(prefix + name)
-assert not any(name.split('.')[0] in ('torch', 'pxr', 'isaaclab', 'numpy') for name in sys.modules)
-'''
-    result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, result.stderr
 
 
 def rebuild(math, cfg):

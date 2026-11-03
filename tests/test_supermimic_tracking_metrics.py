@@ -14,7 +14,7 @@ from whole_body_tracking.supermimic.depth_runner import DepthSuperMimicRunner
 from whole_body_tracking.supermimic.diagnostics import MotionStatistics
 from whole_body_tracking.supermimic.metrics import TRACKING_METRICS, TrackingStatistics
 from whole_body_tracking.supermimic.runner import EpisodeStatistics, SuperMimicRunner
-from whole_body_tracking.supermimic.sampling import ReturnSampler
+from whole_body_tracking.supermimic.learning.sampling import ReturnSampler
 
 
 def tracking(values):

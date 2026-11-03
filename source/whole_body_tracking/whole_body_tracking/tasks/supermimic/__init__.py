@@ -8,7 +8,7 @@ gym.register(
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.env_cfg:A3USuperMimicEnvCfg",
-        "supermimic_cfg_entry_point": "whole_body_tracking.supermimic.config:SuperMimicCfg",
+        "supermimic_cfg_entry_point": "whole_body_tracking.supermimic.learning.config:SuperMimicCfg",
     },
 )
 
@@ -18,7 +18,7 @@ gym.register(
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.terrain_env_cfg:A3USuperMimicTerrainEnvCfg",
-        "supermimic_cfg_entry_point": "whole_body_tracking.supermimic.depth_config:DepthSuperMimicCfg",
+        "supermimic_cfg_entry_point": "whole_body_tracking.supermimic.learning.config:DepthSuperMimicCfg",
     },
 )
 
@@ -28,7 +28,7 @@ gym.register(
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.gmt_env_cfg:A3UGmtSuperMimicEnvCfg",
-        "supermimic_cfg_entry_point": "whole_body_tracking.supermimic.gmt_config:GmtSuperMimicCfg",
+        "supermimic_cfg_entry_point": "whole_body_tracking.supermimic.learning.config:GmtSuperMimicCfg",
     },
 )
 
@@ -38,7 +38,7 @@ gym.register(
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.gmt_env_cfg:A3UGmtSuperMimicFallRecoveryEnvCfg",
-        "supermimic_cfg_entry_point": "whole_body_tracking.supermimic.gmt_config:GmtFallRecoverySuperMimicCfg",
+        "supermimic_cfg_entry_point": "whole_body_tracking.supermimic.learning.config:GmtFallRecoverySuperMimicCfg",
     },
 )
 
@@ -48,6 +48,6 @@ gym.register(
     disable_env_checker=True,
     kwargs={
         "env_cfg_entry_point": f"{__name__}.gmt_env_cfg:A3UGmtSuperMimicTerrainEnvCfg",
-        "supermimic_cfg_entry_point": "whole_body_tracking.supermimic.gmt_config:GmtDepthSuperMimicCfg",
+        "supermimic_cfg_entry_point": "whole_body_tracking.supermimic.learning.config:GmtDepthSuperMimicCfg",
     },
 )

@@ -4,8 +4,8 @@ import unittest
 
 import torch
 import torch.nn.functional as F
-from whole_body_tracking.supermimic.depth_geometry import MIN_QUERY_COVERAGE, _bilinear_sample, query_depth_map
-from whole_body_tracking.supermimic.geometry import quat_exp
+from whole_body_tracking.supermimic.mdp.depth_geometry import MIN_QUERY_COVERAGE, _bilinear_sample, query_depth_map
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp
 
 
 class DepthGeometryTests(unittest.TestCase):

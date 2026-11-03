@@ -9,10 +9,10 @@ from test_supermimic_depth_algorithm import fixture, module
 
 def flat_checkpoint(tmp_path):
     depth, replay, bank = fixture()
-    cls = module("config").SuperMimicCfg
+    cls = module("learning.config").SuperMimicCfg
     values = asdict(depth.cfg)
     cfg = cls(**{f.name: values[f.name] for f in fields(cls)})
-    flat = module("algorithm").SuperMimic(depth.math, cfg)
+    flat = module("learning.algorithm").SuperMimic(depth.math, cfg)
     contract = {
         "task": "Tracking-Flat-A3U-SuperMimic-v0",
         "asset_hash": depth.math.kinematics.asset_hash,

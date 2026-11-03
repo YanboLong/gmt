@@ -3,7 +3,7 @@
 import unittest
 
 import torch
-from whole_body_tracking.supermimic.gmt_replay import GmtReplayBuffer
+from whole_body_tracking.supermimic.learning.gmt_replay import GmtReplayBuffer
 
 
 class GmtReplayTests(unittest.TestCase):

@@ -10,8 +10,8 @@ from test_supermimic_depth_algorithm import fixture as depth_fixture
 from test_supermimic_depth_algorithm import module as depth_module
 from test_supermimic_gmt_algorithm import algorithm_fixture as gmt_fixture
 
-from whole_body_tracking.supermimic.algorithm import SuperMimic
-from whole_body_tracking.supermimic.replay import ReplayBuffer
+from whole_body_tracking.supermimic.learning.algorithm import SuperMimic
+from whole_body_tracking.supermimic.learning.replay import ReplayBuffer
 
 
 class LearningMetricsTests(unittest.TestCase):
@@ -134,7 +134,7 @@ class LearningMetricsTests(unittest.TestCase):
             self.assertNotIn(key, metrics)
 
     def test_perception_weight_tracks_observed_finite_supervision_without_changing_gradients(self):
-        loss_fn = depth_module("depth_models").masked_map_loss
+        loss_fn = depth_module("learning.depth_models").masked_map_loss
         predicted = torch.tensor([[[[2.0, 4.0, 7.0, 8.0]], [[1.0, 0.5, 0.0, 1.0]]]], requires_grad=True)
         target = torch.tensor([[[0.0, 0.0, 0.0, float("nan")]]])
         known = torch.tensor([[[1.0, 0.5, 1.0, 1.0]]])

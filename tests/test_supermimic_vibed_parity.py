@@ -19,9 +19,9 @@ from unittest.mock import patch
 
 import torch
 from test_supermimic import fixture
-from whole_body_tracking.supermimic.algorithm import SuperMimic
-from whole_body_tracking.supermimic.geometry import quat_exp
-from whole_body_tracking.supermimic.models import frozen
+from whole_body_tracking.supermimic.learning.algorithm import SuperMimic
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp
+from whole_body_tracking.supermimic.learning.models import frozen
 
 SOURCE = os.environ.get("SUPERMIMIC_VIBED_PATH")
 

@@ -19,8 +19,8 @@ from torch import nn
 SOURCE = Path(__file__).resolve().parents[1] / "source/whole_body_tracking/whole_body_tracking"
 PACKAGE = "_gmt_depth_algorithm_test"
 if PACKAGE not in sys.modules:
-    # Execute the pure subpackage initializer, including its compatibility
-    # aliases, without importing whole_body_tracking's IsaacLab registration.
+    # Execute the pure subpackage initializer without importing
+    # whole_body_tracking's IsaacLab registration.
     spec = importlib.util.spec_from_file_location(
         PACKAGE, SOURCE / "supermimic/__init__.py",
         submodule_search_locations=[str(SOURCE / "supermimic")],
@@ -45,7 +45,7 @@ def literal(path, name):
 
 def kinematics():
     """Construct production A3U FK without its Isaac task-registration imports."""
-    kin_module = module("kinematics")
+    kin_module = module("mdp.kinematics")
     kin = object.__new__(kin_module.A3UKinematics)
     nn.Module.__init__(kin)
     kin.joint_names = tuple(literal(SOURCE / "robots/a3u_names.py", "JOINT_ORDER"))
@@ -66,7 +66,7 @@ def kinematics():
 
 
 def fixture():
-    state_module = module("state")
+    state_module = module("mdp.state")
     layout = state_module.StateLayout()
     kin = kinematics()
     default = torch.zeros(29)
@@ -78,7 +78,7 @@ def fixture():
     tracking = state_module.TrackingMath(
         layout, default, torch.full((29,), -2.0), torch.full((29,), 2.0), kinematics=kin
     )
-    cfg = module("depth_config").DepthSuperMimicCfg(
+    cfg = module("learning.config").DepthSuperMimicCfg(
         compile_kernels=False,
         amp_dtype="none",
         device="cpu",
@@ -115,14 +115,14 @@ def fixture():
         "body_lin_vel_w": bodies[:, :, 7:10].expand(length, -1, -1).clone(),
         "body_ang_vel_w": bodies[:, :, 10:13].expand(length, -1, -1).clone(),
     }
-    bank = module("reference").ReferenceBank(
+    bank = module("mdp.reference").ReferenceBank(
         tensors, torch.tensor([0]), torch.tensor([length]), layout, kinematics=kin, velocity_modes=["link"]
     )
     heights = torch.zeros(2, 81, 81)
     heights[1, :, 43:] = 0.04
-    terrain = module("terrain").TerrainMap(heights, [-2, -2], 0.05)
-    algorithm = module("depth_algorithm").DepthSuperMimic(tracking, cfg, terrain)
-    replay = module("replay").ReplayBuffer(
+    terrain = module("mdp.terrain").TerrainMap(heights, [-2, -2], 0.05)
+    algorithm = module("learning.depth_algorithm").DepthSuperMimic(tracking, cfg, terrain)
+    replay = module("learning.replay").ReplayBuffer(
         cfg.replay_steps, 2, extra_fields=("depth_map", "map_pose", "query_pose", "terrain_id", "reference_origin")
     )
     state = layout.pack(q, dq, root, torch.zeros_like(q)).expand(2, -1).clone()
@@ -155,7 +155,7 @@ def fixture():
             frame=torch.full((2,), 8 + step, dtype=torch.long),
             depth_map=depth_map,
             map_pose=capture,
-            query_pose=module("depth_algorithm").identity_pose(state),
+            query_pose=module("learning.depth_algorithm").identity_pose(state),
             terrain_id=ids,
             reference_origin=reference_origin,
         )
@@ -213,8 +213,8 @@ class DepthAlgorithmTests(unittest.TestCase):
         self.assertTrue((known == 0).any())
 
     def test_imagination_query_starts_at_odometry_estimate_and_ignores_global_translation(self):
-        geometry = module("geometry")
-        query_fn = module("depth_algorithm").predicted_query_pose
+        geometry = module("mdp.geometry")
+        query_fn = module("learning.depth_algorithm").predicted_query_pose
         seed = self.replay.seeds(2, 3, "cpu")
         root = self.algorithm.math.layout.unpack(seed["state"])[2]
         estimated = seed["query_pose"].clone()
@@ -236,7 +236,7 @@ class DepthAlgorithmTests(unittest.TestCase):
         self.assertGreater(next_root.grad.abs().sum().item(), 0)
 
     def test_terminal_masks_ignore_post_reset_world_targets_and_pad_history(self):
-        replay_module = module("replay")
+        replay_module = module("learning.replay")
         replay = replay_module.ReplayBuffer(4, 2, extra_fields=self.replay.extra_fields)
         for step in range(2):
             row = {key: value[step].clone() for key, value in self.replay.data.items() if key != "episode"}
@@ -261,7 +261,7 @@ class DepthAlgorithmTests(unittest.TestCase):
         self.algorithm.fit_world(self.replay)
         self.algorithm.improve_policy(self.replay, self.bank)
         saved = copy.deepcopy(self.algorithm.state_dict())
-        restored = module("depth_algorithm").DepthSuperMimic(
+        restored = module("learning.depth_algorithm").DepthSuperMimic(
             self.algorithm.math, self.algorithm.cfg, self.algorithm.terrain
         )
         restored.load_state_dict(saved)
@@ -291,7 +291,7 @@ class DepthAlgorithmTests(unittest.TestCase):
             cfg = copy.deepcopy(self.algorithm.cfg)
             setattr(cfg, key, value)
             with self.assertRaisesRegex(ValueError, "revision 4"):
-                module("depth_algorithm").DepthSuperMimic(self.algorithm.math, cfg, self.algorithm.terrain)
+                module("learning.depth_algorithm").DepthSuperMimic(self.algorithm.math, cfg, self.algorithm.terrain)
 
 
 if __name__ == "__main__":

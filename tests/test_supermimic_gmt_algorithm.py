@@ -7,12 +7,12 @@ from unittest.mock import patch
 
 import torch
 from test_supermimic_depth_algorithm import fixture as depth_fixture
-from whole_body_tracking.supermimic.gmt_algorithm import GmtDepthSuperMimic, GmtSuperMimic
-from whole_body_tracking.supermimic.gmt_config import GmtDepthSuperMimicCfg, GmtSuperMimicCfg
-from whole_body_tracking.supermimic.gmt_randomization import apply_velocity_push
-from whole_body_tracking.supermimic.gmt_replay import GmtReplayBuffer
-from whole_body_tracking.supermimic.gmt_state import GmtStateLayout, GmtTrackingMath
-from whole_body_tracking.supermimic.models import frozen
+from whole_body_tracking.supermimic.learning.gmt_algorithm import GmtDepthSuperMimic, GmtSuperMimic
+from whole_body_tracking.supermimic.learning.config import GmtDepthSuperMimicCfg, GmtSuperMimicCfg
+from whole_body_tracking.supermimic.mdp.gmt_randomization import apply_velocity_push
+from whole_body_tracking.supermimic.learning.gmt_replay import GmtReplayBuffer
+from whole_body_tracking.supermimic.mdp.gmt_state import GmtStateLayout, GmtTrackingMath
+from whole_body_tracking.supermimic.learning.models import frozen
 
 
 def algorithm_fixture(depth=False, compiled=False):

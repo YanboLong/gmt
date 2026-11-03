@@ -10,13 +10,13 @@ from pathlib import Path
 import torch
 from test_supermimic_depth_algorithm import fixture as depth_fixture
 from test_supermimic_gmt_algorithm import algorithm_fixture as gmt_fixture
-from whole_body_tracking.supermimic.algorithm import SuperMimic
-from whole_body_tracking.supermimic.config import SuperMimicCfg
-from whole_body_tracking.supermimic.depth_config import DepthSuperMimicCfg
+from whole_body_tracking.supermimic.learning.algorithm import SuperMimic
+from whole_body_tracking.supermimic.learning.config import SuperMimicCfg
+from whole_body_tracking.supermimic.learning.config import DepthSuperMimicCfg
 from whole_body_tracking.supermimic.depth_exporter import DepthPolicy
 from whole_body_tracking.supermimic.exporter import FlatPolicy, _export_graph
-from whole_body_tracking.supermimic.gmt_config import GmtDepthSuperMimicCfg, GmtSuperMimicCfg
-from whole_body_tracking.supermimic.models import RunningNorm, frozen
+from whole_body_tracking.supermimic.learning.config import GmtDepthSuperMimicCfg, GmtSuperMimicCfg
+from whole_body_tracking.supermimic.learning.models import RunningNorm, frozen
 
 
 def fixture(*, depth, gmt):

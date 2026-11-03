@@ -5,9 +5,9 @@ from unittest.mock import Mock, patch
 
 import torch
 from test_supermimic import fixture
-from whole_body_tracking.supermimic.geometry import quat_exp
-from whole_body_tracking.supermimic.terrain import TerrainMap
-from whole_body_tracking.supermimic.terrain_reference import TerrainReferenceAdapter
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp
+from whole_body_tracking.supermimic.mdp.terrain import TerrainMap
+from whole_body_tracking.supermimic.mdp.terrain_reference import TerrainReferenceAdapter
 from whole_body_tracking.tasks.supermimic import depth_env, mdp
 from whole_body_tracking.tasks.supermimic.depth_env import DepthEnv
 from whole_body_tracking.tasks.supermimic.terrain_command import TerrainMotionCommand

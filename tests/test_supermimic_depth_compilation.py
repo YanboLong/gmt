@@ -10,8 +10,8 @@ from test_supermimic_gmt_algorithm import algorithm_fixture
 
 class DepthCompilationTests(unittest.TestCase):
     def test_odometry_fullgraph_matches_eager_across_frames_and_resets_without_privileged_inputs(self):
-        odometry_type = module("depth_odometry").DepthOdometry
-        quat_exp = module("geometry").quat_exp
+        odometry_type = module("mdp.depth_odometry").DepthOdometry
+        quat_exp = module("mdp.geometry").quat_exp
         for gmt in (False, True):
             with self.subTest(gmt=gmt):
                 torch.manual_seed(420)

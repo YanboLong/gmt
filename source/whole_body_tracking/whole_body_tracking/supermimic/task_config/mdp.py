@@ -306,6 +306,3 @@ def restore_recovery_contract(env_cfg, contract, overrides=(), *, training_rando
         if getattr(env_cfg, "recovery_" + name) != expected:
             raise ValueError(f"Playback {path} differs from the trained recovery contract")
     RecoveryConfig.from_env(env_cfg)
-
-# Old checkpoints/config pickles continue to resolve the same public path.
-RecoveryConfig.__module__ = __package__ + ".recovery"

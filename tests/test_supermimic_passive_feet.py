@@ -8,13 +8,13 @@ import torch
 
 from whole_body_tracking.robots.a3u import A3U_CFG, JOINT_ORDER
 from whole_body_tracking.robots.a3u_passive import A3U_PASSIVE_CFG, PASSIVE_JOINT_NAMES
-from whole_body_tracking.supermimic.geometry import quat_exp, quat_inv, rotate
-from whole_body_tracking.supermimic.gmt_config import GmtSuperMimicCfg
-from whole_body_tracking.supermimic.gmt_models import GmtCritic, GmtMotionPolicy
-from whole_body_tracking.supermimic.gmt_state import GmtStateLayout, GmtTrackingMath
-from whole_body_tracking.supermimic.models import WorldModel
-from whole_body_tracking.supermimic.passive_kinematics import MJCF, PassiveA3UKinematics
-from whole_body_tracking.supermimic.reference import ReferenceBank
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_inv, rotate
+from whole_body_tracking.supermimic.learning.config import GmtSuperMimicCfg
+from whole_body_tracking.supermimic.learning.gmt_models import GmtCritic, GmtMotionPolicy
+from whole_body_tracking.supermimic.mdp.gmt_state import GmtStateLayout, GmtTrackingMath
+from whole_body_tracking.supermimic.learning.models import WorldModel
+from whole_body_tracking.supermimic.mdp.passive_kinematics import MJCF, PassiveA3UKinematics
+from whole_body_tracking.supermimic.mdp.reference import ReferenceBank
 
 
 class PassiveFootTest(unittest.TestCase):

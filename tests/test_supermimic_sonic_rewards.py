@@ -14,9 +14,9 @@ from test_supermimic_gmt_models import gmt_fixture
 from test_supermimic_passive_export import passive_checkpoint_fixture
 from whole_body_tracking.supermimic.evaluation import ClipResults
 from whole_body_tracking.supermimic.exporter import export_checkpoint, load_actor
-from whole_body_tracking.supermimic.geometry import quat_exp, quat_mul, rotate
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_mul, rotate
 from whole_body_tracking.supermimic.runner import EpisodeStatistics, validate_contract
-from whole_body_tracking.supermimic.sonic_rewards import (
+from whole_body_tracking.supermimic.mdp.sonic_rewards import (
     ASSET_DIR, PARALLEL_PAIRS, REWARD_WEIGHTS, SonicRewards, motor_family, restore_reward_configuration,
 )
 from whole_body_tracking.supermimic.task_config.mdp import SonicRewardsCfg, SuperMimicMdpCfg
@@ -383,7 +383,7 @@ def test_checkpoint_playback_preserves_recorded_vr_layout_and_weights(legacy, me
 
 
 def test_return_sampler_uses_new_reward_ceiling_for_bootstrap():
-    from whole_body_tracking.supermimic.sampling import ReturnSampler
+    from whole_body_tracking.supermimic.learning.sampling import ReturnSampler
     from whole_body_tracking.tasks.supermimic.mdp import SuperMimicMotionCommand
 
     command = object.__new__(SuperMimicMotionCommand)

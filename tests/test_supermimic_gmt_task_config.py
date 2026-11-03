@@ -127,7 +127,7 @@ class GmtTaskConfigTests(unittest.TestCase):
             new = gym.spec(f"Tracking-{scene}-A3U-SuperMimic-gmt-v0")
             self.assertNotEqual(old.entry_point, new.entry_point)
             self.assertIn(".gmt_env:", new.entry_point)
-            self.assertIn(".gmt_config:", new.kwargs["supermimic_cfg_entry_point"])
+            self.assertIn(".learning.config:", new.kwargs["supermimic_cfg_entry_point"])
 
     def test_new_tasks_reject_backend_and_integration_overrides(self):
         task = "Tracking-Flat-A3U-SuperMimic-gmt-v0"

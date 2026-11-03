@@ -14,20 +14,20 @@ import onnxruntime as ort
 import torch
 from test_supermimic import fixture
 from test_supermimic_gmt_contract import BODY_ORDER, NominalRobot
-from whole_body_tracking.supermimic.depth_camera import DepthCameraCfg, LocalMapCfg
+from whole_body_tracking.supermimic.mdp.depth_camera import DepthCameraCfg, LocalMapCfg
 from whole_body_tracking.supermimic.depth_exporter import export_depth_checkpoint, load_depth_actor
-from whole_body_tracking.supermimic.depth_geometry import query_depth_map
-from whole_body_tracking.supermimic.depth_models import DepthMapRefiner
+from whole_body_tracking.supermimic.mdp.depth_geometry import query_depth_map
+from whole_body_tracking.supermimic.learning.depth_models import DepthMapRefiner
 from whole_body_tracking.supermimic.exporter import export_checkpoint, load_actor
-from whole_body_tracking.supermimic.gmt_algorithm import GmtDepthSuperMimic, GmtSuperMimic
-from whole_body_tracking.supermimic.gmt_config import GmtDepthSuperMimicCfg, GmtSuperMimicCfg
-from whole_body_tracking.supermimic.gmt_contract import snapshot_nominal_robot
-from whole_body_tracking.supermimic.gmt_models import GmtMotionPolicy, GmtTerrainMotionPolicy
+from whole_body_tracking.supermimic.learning.gmt_algorithm import GmtDepthSuperMimic, GmtSuperMimic
+from whole_body_tracking.supermimic.learning.config import GmtDepthSuperMimicCfg, GmtSuperMimicCfg
+from whole_body_tracking.supermimic.protocol import snapshot_nominal_robot
+from whole_body_tracking.supermimic.learning.gmt_models import GmtMotionPolicy, GmtTerrainMotionPolicy
 from whole_body_tracking.supermimic.gmt_runner import gmt_robot_contract
-from whole_body_tracking.supermimic.gmt_state import GmtStateLayout, GmtTrackingMath
+from whole_body_tracking.supermimic.mdp.gmt_state import GmtStateLayout, GmtTrackingMath
 from whole_body_tracking.supermimic.protocol import GMT_DEPTH_TASK, GMT_FLAT_TASK
 from whole_body_tracking.supermimic.runner import SuperMimicRunner
-from whole_body_tracking.supermimic.terrain import TerrainMap
+from whole_body_tracking.supermimic.mdp.terrain import TerrainMap
 
 
 def checkpoint_fixture(path, *, depth=False):

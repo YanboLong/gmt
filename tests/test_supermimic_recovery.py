@@ -7,10 +7,10 @@ from dataclasses import asdict
 import pytest
 import torch
 
-from whole_body_tracking.supermimic.geometry import quat_exp, quat_inv, rotate
-from whole_body_tracking.supermimic.gmt_state import GmtStateLayout, GmtTrackingMath
-from whole_body_tracking.supermimic.passive_kinematics import PassiveA3UKinematics
-from whole_body_tracking.supermimic.recovery import (
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_inv, rotate
+from whole_body_tracking.supermimic.mdp.gmt_state import GmtStateLayout, GmtTrackingMath
+from whole_body_tracking.supermimic.mdp.passive_kinematics import PassiveA3UKinematics
+from whole_body_tracking.supermimic.mdp.recovery import (
     RecoveryConfig, RecoveryTrackingMath, fallen_orientation, recovery_start_frames, restore_recovery_contract,
 )
 from whole_body_tracking.tasks.supermimic import passive_mdp, recovery_mdp

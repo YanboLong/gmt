@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import torch
 from test_supermimic import fixture
-from whole_body_tracking.supermimic.depth_odometry import DepthOdometry
-from whole_body_tracking.supermimic.geometry import quat_exp, rotate
-from whole_body_tracking.supermimic.state import StateLayout
+from whole_body_tracking.supermimic.mdp.depth_odometry import DepthOdometry
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp, rotate
+from whole_body_tracking.supermimic.mdp.state import StateLayout
 
 
 class TwoFootKinematics:

@@ -7,7 +7,7 @@ import mujoco
 import numpy as np
 from test_supermimic_depth_algorithm import module
 
-terrain = module("terrain")
+terrain = module("mdp.terrain")
 collision = module("gmt_terrain_collision")
 
 

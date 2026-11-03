@@ -7,9 +7,9 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 import torch
-from whole_body_tracking.supermimic.depth_camera import DepthCameraCfg, LocalMapCfg, camera_pose
-from whole_body_tracking.supermimic.geometry import quat_exp
-from whole_body_tracking.supermimic.terrain import (
+from whole_body_tracking.supermimic.mdp.depth_camera import DepthCameraCfg, LocalMapCfg, camera_pose
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp
+from whole_body_tracking.supermimic.mdp.terrain import (
     TerrainMap,
     fuse_observed_maps,
     stepped_tile_mesh,

@@ -5,9 +5,9 @@ import unittest
 import torch
 from test_supermimic import fixture
 from whole_body_tracking.robots.a3u import A3U_CFG
-from whole_body_tracking.supermimic.geometry import quat_exp, quat_mul, rotate
-from whole_body_tracking.supermimic.terrain import TerrainMap
-from whole_body_tracking.supermimic.terrain_reference import TerrainReferenceAdapter
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_mul, rotate
+from whole_body_tracking.supermimic.mdp.terrain import TerrainMap
+from whole_body_tracking.supermimic.mdp.terrain_reference import TerrainReferenceAdapter
 
 
 class TerrainReferenceTests(unittest.TestCase):

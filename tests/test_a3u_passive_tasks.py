@@ -11,17 +11,17 @@ import torch
 import whole_body_tracking.tasks  # noqa: F401
 from whole_body_tracking.robots.a3u import JOINT_ORDER
 from whole_body_tracking.robots.a3u_passive import PASSIVE_BODY_NAMES, SIM_JOINT_ORDER
-from whole_body_tracking.supermimic.depth_camera import DepthCameraCfg, LocalMapCfg
+from whole_body_tracking.supermimic.mdp.depth_camera import DepthCameraCfg, LocalMapCfg
 from whole_body_tracking.supermimic.depth_exporter import export_depth_checkpoint, load_depth_actor
-from whole_body_tracking.supermimic.depth_models import DepthMapRefiner
+from whole_body_tracking.supermimic.learning.depth_models import DepthMapRefiner
 from whole_body_tracking.supermimic.exporter import export_checkpoint, load_actor
-from whole_body_tracking.supermimic.gmt_state import GmtStateLayout, GmtTrackingMath
-from whole_body_tracking.supermimic.models import Critic, MotionPolicy, WorldModel
-from whole_body_tracking.supermimic.passive_kinematics import MJCF, PassiveA3UKinematics
+from whole_body_tracking.supermimic.mdp.gmt_state import GmtStateLayout, GmtTrackingMath
+from whole_body_tracking.supermimic.learning.models import Critic, MotionPolicy, WorldModel
+from whole_body_tracking.supermimic.mdp.passive_kinematics import MJCF, PassiveA3UKinematics
 from whole_body_tracking.supermimic.protocol import DEPTH_TASK, FLAT_TASK, GMT_DEPTH_TASK, policy_types
-from whole_body_tracking.supermimic.state import PassiveStateLayout, TrackingMath
-from whole_body_tracking.supermimic.terrain import TerrainMap
-from whole_body_tracking.supermimic.terrain_reference import TerrainReferenceAdapter
+from whole_body_tracking.supermimic.mdp.state import PassiveStateLayout, TrackingMath
+from whole_body_tracking.supermimic.mdp.terrain import TerrainMap
+from whole_body_tracking.supermimic.mdp.terrain_reference import TerrainReferenceAdapter
 from whole_body_tracking.tasks.supermimic import mdp
 from whole_body_tracking.tasks.tracking.a3u_tracking_env_cfg import UNDESIRED_CONTACT_EXPR
 from whole_body_tracking.tasks.tracking.mdp.commands import MotionCommand
@@ -231,11 +231,11 @@ def test_legacy_calibration_never_offsets_passive_spring_rest_position():
 @pytest.mark.parametrize("gmt", [False, True])
 def test_passive_depth_updates_world_actor_critic_and_perception(gmt):
     from test_supermimic_depth_algorithm import fixture
-    from whole_body_tracking.supermimic.depth_algorithm import DepthSuperMimic
-    from whole_body_tracking.supermimic.gmt_algorithm import GmtDepthSuperMimic
-    from whole_body_tracking.supermimic.gmt_replay import GmtReplayBuffer
-    from whole_body_tracking.supermimic.reference import ReferenceBank
-    from whole_body_tracking.supermimic.replay import ReplayBuffer
+    from whole_body_tracking.supermimic.learning.depth_algorithm import DepthSuperMimic
+    from whole_body_tracking.supermimic.learning.gmt_algorithm import GmtDepthSuperMimic
+    from whole_body_tracking.supermimic.learning.gmt_replay import GmtReplayBuffer
+    from whole_body_tracking.supermimic.mdp.reference import ReferenceBank
+    from whole_body_tracking.supermimic.learning.replay import ReplayBuffer
 
     torch.manual_seed(41)
     original, old_replay, old_bank = fixture()

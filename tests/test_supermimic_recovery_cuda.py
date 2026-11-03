@@ -6,9 +6,9 @@ import pytest
 import torch
 
 from test_supermimic_recovery import fixture
-from whole_body_tracking.supermimic.gmt_algorithm import GmtSuperMimic
-from whole_body_tracking.supermimic.gmt_config import GmtSuperMimicCfg
-from whole_body_tracking.supermimic.gmt_replay import GmtReplayBuffer
+from whole_body_tracking.supermimic.learning.gmt_algorithm import GmtSuperMimic
+from whole_body_tracking.supermimic.learning.config import GmtSuperMimicCfg
+from whole_body_tracking.supermimic.learning.gmt_replay import GmtReplayBuffer
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA learner validation requires a GPU")

@@ -12,15 +12,15 @@ import mujoco
 import numpy as np
 import torch
 from test_supermimic import fixture, transition
-from whole_body_tracking.supermimic.algorithm import SuperMimic
+from whole_body_tracking.supermimic.learning.algorithm import SuperMimic
 from whole_body_tracking.supermimic.evaluation import ClipResults, evaluate_clips, write_report
-from whole_body_tracking.supermimic.geometry import heading, quat_exp, quat_mul, rotate
-from whole_body_tracking.supermimic.kinematics import URDF, USD, A3UKinematics
-from whole_body_tracking.supermimic.models import RunningNorm, WorldModel, frozen
-from whole_body_tracking.supermimic.reference import ReferenceBank, motion_velocity_modes
-from whole_body_tracking.supermimic.replay import ReplayBuffer
+from whole_body_tracking.supermimic.mdp.geometry import heading, quat_exp, quat_mul, rotate
+from whole_body_tracking.supermimic.mdp.kinematics import URDF, USD, A3UKinematics
+from whole_body_tracking.supermimic.learning.models import RunningNorm, WorldModel, frozen
+from whole_body_tracking.supermimic.mdp.reference import ReferenceBank, motion_velocity_modes
+from whole_body_tracking.supermimic.learning.replay import ReplayBuffer
 from whole_body_tracking.supermimic.runner import EpisodeStatistics, SuperMimicRunner, validate_checkpoint
-from whole_body_tracking.supermimic.sampling import ReturnSampler
+from whole_body_tracking.supermimic.learning.sampling import ReturnSampler
 from whole_body_tracking.tasks.supermimic import mdp
 from whole_body_tracking.tasks.supermimic.env_cfg import A3USuperMimicEnvCfg
 from whole_body_tracking.utils.helpers import as_xyzw_quats

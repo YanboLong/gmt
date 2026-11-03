@@ -5,14 +5,14 @@ import unittest
 
 import torch
 from test_supermimic import fixture
-from whole_body_tracking.supermimic.depth_models import (
+from whole_body_tracking.supermimic.learning.depth_models import (
     DepthMapRefiner,
     TerrainCritic,
     TerrainMotionPolicy,
     TerrainWorldModel,
     masked_map_loss,
 )
-from whole_body_tracking.supermimic.models import Critic, MotionPolicy, WorldModel, frozen
+from whole_body_tracking.supermimic.learning.models import Critic, MotionPolicy, WorldModel, frozen
 
 
 class DepthModelTests(unittest.TestCase):

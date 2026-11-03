@@ -13,9 +13,9 @@ from unittest.mock import Mock
 import torch
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
 from test_supermimic import fixture, transition
-from whole_body_tracking.supermimic.algorithm import SuperMimic
+from whole_body_tracking.supermimic.learning.algorithm import SuperMimic
 from whole_body_tracking.supermimic.metrics import TRACKING_METRICS
-from whole_body_tracking.supermimic.replay import ReplayBuffer
+from whole_body_tracking.supermimic.learning.replay import ReplayBuffer
 from whole_body_tracking.supermimic.runner import EpisodeStatistics, SuperMimicRunner
 
 

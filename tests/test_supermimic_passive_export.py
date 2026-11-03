@@ -11,15 +11,15 @@ import numpy as np
 import torch
 from test_supermimic_gmt_export import checkpoint_fixture, sessions_for
 from whole_body_tracking.supermimic.exporter import export_checkpoint, load_actor
-from whole_body_tracking.supermimic.gmt_config import GmtFallRecoverySuperMimicCfg, GmtSuperMimicCfg
-from whole_body_tracking.supermimic.gmt_models import GmtMotionPolicy
-from whole_body_tracking.supermimic.gmt_state import GmtStateLayout, GmtTrackingMath
+from whole_body_tracking.supermimic.learning.config import GmtFallRecoverySuperMimicCfg, GmtSuperMimicCfg
+from whole_body_tracking.supermimic.learning.gmt_models import GmtMotionPolicy
+from whole_body_tracking.supermimic.mdp.gmt_state import GmtStateLayout, GmtTrackingMath
 from whole_body_tracking.supermimic.protocol import GMT_FALL_RECOVERY_TASK, GMT_FLAT_TASK
 
 
 def passive_checkpoint_fixture(path, *, fall_recovery=False):
-    from whole_body_tracking.supermimic.passive_kinematics import PassiveA3UKinematics
-    from whole_body_tracking.supermimic.recovery import RecoveryConfig, RecoveryTrackingMath
+    from whole_body_tracking.supermimic.mdp.passive_kinematics import PassiveA3UKinematics
+    from whole_body_tracking.supermimic.mdp.recovery import RecoveryConfig, RecoveryTrackingMath
 
     fk = PassiveA3UKinematics()
     layout = GmtStateLayout(33, 14, active_joints=29, mass_bodies=34)
@@ -82,7 +82,7 @@ def passive_checkpoint_fixture(path, *, fall_recovery=False):
 
 class PassiveExportTests(unittest.TestCase):
     def test_checkpoint_before_material_binding_repair_remains_exportable(self):
-        from whole_body_tracking.supermimic.asset_compat import PASSIVE_MATERIAL_REPAIR_OLD
+        from whole_body_tracking.supermimic.protocol import PASSIVE_MATERIAL_REPAIR_OLD
 
         with tempfile.TemporaryDirectory() as tmp:
             checkpoint = Path(tmp) / "model.pt"
@@ -102,7 +102,7 @@ class PassiveExportTests(unittest.TestCase):
                 self._check_full_split_actor_roundtrip(fall_recovery)
 
     def _check_full_split_actor_roundtrip(self, fall_recovery):
-        from whole_body_tracking.supermimic.recovery import RecoveryTrackingMath
+        from whole_body_tracking.supermimic.mdp.recovery import RecoveryTrackingMath
 
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)

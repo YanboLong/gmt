@@ -10,18 +10,18 @@ import numpy as np
 import torch
 from test_supermimic import fixture
 from vector_quantize_pytorch import FSQ
-from whole_body_tracking.supermimic.config import SuperMimicCfg
-from whole_body_tracking.supermimic.geometry import quat_exp, quat_inv, rotate
-from whole_body_tracking.supermimic.gmt_config import GmtDepthSuperMimicCfg, GmtSuperMimicCfg
-from whole_body_tracking.supermimic.gmt_models import (
+from whole_body_tracking.supermimic.learning.config import SuperMimicCfg
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_inv, rotate
+from whole_body_tracking.supermimic.learning.config import GmtDepthSuperMimicCfg, GmtSuperMimicCfg
+from whole_body_tracking.supermimic.learning.gmt_models import (
     GmtCritic,
     GmtMotionPolicy,
     GmtTerrainCritic,
     GmtTerrainMotionPolicy,
     MotionFSQ,
 )
-from whole_body_tracking.supermimic.gmt_state import GmtStateLayout, GmtTrackingMath, gmt_rotation_6d
-from whole_body_tracking.supermimic.models import WorldModel
+from whole_body_tracking.supermimic.mdp.gmt_state import GmtStateLayout, GmtTrackingMath, gmt_rotation_6d
+from whole_body_tracking.supermimic.learning.models import WorldModel
 
 
 def gmt_fixture(n=2):

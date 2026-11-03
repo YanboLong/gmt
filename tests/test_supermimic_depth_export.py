@@ -12,11 +12,11 @@ import numpy as np
 import onnxruntime as ort
 import torch
 from test_supermimic import fixture
-from whole_body_tracking.supermimic.depth_camera import DepthCameraCfg, LocalMapCfg
-from whole_body_tracking.supermimic.depth_config import DepthSuperMimicCfg
+from whole_body_tracking.supermimic.mdp.depth_camera import DepthCameraCfg, LocalMapCfg
+from whole_body_tracking.supermimic.learning.config import DepthSuperMimicCfg
 from whole_body_tracking.supermimic.depth_exporter import TASK, export_depth_checkpoint, load_depth_actor
-from whole_body_tracking.supermimic.depth_geometry import query_depth_map
-from whole_body_tracking.supermimic.depth_models import DepthMapRefiner, TerrainMotionPolicy
+from whole_body_tracking.supermimic.mdp.depth_geometry import query_depth_map
+from whole_body_tracking.supermimic.learning.depth_models import DepthMapRefiner, TerrainMotionPolicy
 
 
 def checkpoint_fixture(path):

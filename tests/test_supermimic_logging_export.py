@@ -12,11 +12,11 @@ import numpy as np
 import onnxruntime as ort
 import torch
 from test_supermimic import fixture
-from whole_body_tracking.supermimic.config import SuperMimicCfg
+from whole_body_tracking.supermimic.learning.config import SuperMimicCfg
 from whole_body_tracking.supermimic.diagnostics import MotionStatistics, format_metrics
 from whole_body_tracking.supermimic.exporter import export_checkpoint
-from whole_body_tracking.supermimic.models import MotionPolicy
-from whole_body_tracking.supermimic.sampling import ReturnSampler
+from whole_body_tracking.supermimic.learning.models import MotionPolicy
+from whole_body_tracking.supermimic.learning.sampling import ReturnSampler
 
 
 def tracking(body, root=None):

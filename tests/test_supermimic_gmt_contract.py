@@ -9,7 +9,7 @@ import unittest
 import torch
 from test_supermimic_depth_algorithm import SOURCE, literal, module
 
-contract = module("gmt_contract")
+contract = module("protocol")
 BODY_ORDER = literal(SOURCE / "robots/a3u.py", "BODY_ORDER")
 JOINT_ORDER = literal(SOURCE / "robots/a3u_names.py", "JOINT_ORDER")
 
@@ -68,7 +68,7 @@ validate_contract = load_contract_functions()
 
 class GmtContractTests(unittest.TestCase):
     def test_material_binding_repair_accepts_only_the_verified_asset_pair(self):
-        from whole_body_tracking.supermimic.asset_compat import (
+        from whole_body_tracking.supermimic.protocol import (
             PASSIVE_MATERIAL_REPAIR_NEW, PASSIVE_MATERIAL_REPAIR_OLD,
         )
 

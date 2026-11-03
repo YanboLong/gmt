@@ -217,7 +217,7 @@ def export_depth_checkpoint(checkpoint, output=None):
             query_pose="current root relative to map capture heading: xyz metres + heading quaternion xyzw",
             query_distance_min_coverage=MIN_QUERY_COVERAGE,
             query_distance_low_confidence="distance attenuated by coverage/min_coverage below min_coverage",
-            implementation="whole_body_tracking.supermimic.depth_camera.project_depth_to_map",
+            implementation="whole_body_tracking.supermimic.mdp.depth_camera.project_depth_to_map",
             memory=(
                 "latest camera frame only, held in capture heading between updates; reset on episode/controller entry"
             ),

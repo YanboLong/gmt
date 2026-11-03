@@ -8,8 +8,8 @@ from pathlib import Path
 import torch
 from test_supermimic_depth_algorithm import literal, module
 
-randomization = module("gmt_randomization")
-StateLayout = module("gmt_state").GmtStateLayout
+randomization = module("mdp.gmt_randomization")
+StateLayout = module("mdp.gmt_state").GmtStateLayout
 SOURCE = Path(__file__).resolve().parents[1] / "source/whole_body_tracking/whole_body_tracking"
 
 

@@ -2,7 +2,7 @@
 
 import unittest
 
-from whole_body_tracking.supermimic.convergence import assess_convergence
+from whole_body_tracking.supermimic.metrics import assess_convergence
 
 
 class ConvergenceTest(unittest.TestCase):

@@ -14,14 +14,14 @@ import gymnasium as gym
 import numpy as np
 import torch
 from whole_body_tracking.robots.a3u import JOINT_ORDER
-from whole_body_tracking.supermimic.algorithm import SuperMimic, lambda_returns
-from whole_body_tracking.supermimic.config import SuperMimicCfg
-from whole_body_tracking.supermimic.models import frozen
-from whole_body_tracking.supermimic.reference import ReferenceBank
-from whole_body_tracking.supermimic.replay import ReplayBuffer
+from whole_body_tracking.supermimic.learning.algorithm import SuperMimic, lambda_returns
+from whole_body_tracking.supermimic.learning.config import SuperMimicCfg
+from whole_body_tracking.supermimic.learning.models import frozen
+from whole_body_tracking.supermimic.mdp.reference import ReferenceBank
+from whole_body_tracking.supermimic.learning.replay import ReplayBuffer
 from whole_body_tracking.supermimic.runner import PolicyHistory, SuperMimicRunner, validate_contract
-from whole_body_tracking.supermimic.sampling import ReturnSampler
-from whole_body_tracking.supermimic.state import StateLayout, TrackingMath
+from whole_body_tracking.supermimic.learning.sampling import ReturnSampler
+from whole_body_tracking.supermimic.mdp.state import StateLayout, TrackingMath
 from whole_body_tracking.tasks.supermimic import mdp
 from whole_body_tracking.tasks.supermimic.env import SuperMimicEnv
 from whole_body_tracking.tasks.supermimic.env_cfg import A3USuperMimicEnvCfg

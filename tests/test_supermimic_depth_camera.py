@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import torch
-from whole_body_tracking.supermimic.depth_camera import (
+from whole_body_tracking.supermimic.mdp.depth_camera import (
     DepthCameraCfg,
     LocalMapCfg,
     camera_pose,
@@ -17,7 +17,7 @@ from whole_body_tracking.supermimic.depth_camera import (
     project_depth_to_map,
     ray_distance_to_z,
 )
-from whole_body_tracking.supermimic.geometry import quat_exp, quat_mul, rotate
+from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_mul, rotate
 
 
 class DepthCameraTests(unittest.TestCase):

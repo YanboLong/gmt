@@ -7,13 +7,13 @@ from unittest.mock import patch
 
 import torch
 from test_supermimic_recovery import fixture
-from whole_body_tracking.supermimic.gmt_algorithm import GmtSuperMimic
-from whole_body_tracking.supermimic.gmt_config import GmtFallRecoverySuperMimicCfg, GmtSuperMimicCfg
-from whole_body_tracking.supermimic.gmt_replay import GmtReplayBuffer
+from whole_body_tracking.supermimic.learning.gmt_algorithm import GmtSuperMimic
+from whole_body_tracking.supermimic.learning.config import GmtFallRecoverySuperMimicCfg, GmtSuperMimicCfg
+from whole_body_tracking.supermimic.learning.gmt_replay import GmtReplayBuffer
 from whole_body_tracking.supermimic.gmt_runner import GmtSuperMimicRunner
-from whole_body_tracking.supermimic.gmt_state import GmtTrackingMath
-from whole_body_tracking.supermimic.models import RunningNorm
-from whole_body_tracking.supermimic.reference import ReferenceBank
+from whole_body_tracking.supermimic.mdp.gmt_state import GmtTrackingMath
+from whole_body_tracking.supermimic.learning.models import RunningNorm
+from whole_body_tracking.supermimic.mdp.reference import ReferenceBank
 from whole_body_tracking.supermimic.runner import SuperMimicRunner, validate_contract
 
 
@@ -270,7 +270,7 @@ class TaskSplitIntegrationTests(unittest.TestCase):
         return runner, task
 
     def test_runtime_math_selection_uses_fall_recovery_flag_separately_from_passive_foot(self):
-        from whole_body_tracking.supermimic.recovery import RecoveryTrackingMath
+        from whole_body_tracking.supermimic.mdp.recovery import RecoveryTrackingMath
         from whole_body_tracking.tasks.supermimic import gmt_mdp
 
         for fall in (False, True):
