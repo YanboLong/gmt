@@ -8,6 +8,14 @@ import time
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[4]
+DSW_RKNN_PYTHON = Path("/mnt/workspace/yanbo/miniconda3/envs/rknn/bin/python")
+
+
+def rknn_python() -> Path:
+    """Use the persistent Conda environment for DSW deployments, the repo venv locally."""
+    if (REPOSITORY / ".dsw-runtime.json").is_file():
+        return DSW_RKNN_PYTHON
+    return REPOSITORY / ".venv-rknn/bin/python"
 
 
 def export_checkpoint_rknn(models: dict[str, Path], checkpoint: str | Path) -> dict | None:
@@ -26,10 +34,16 @@ def export_checkpoint_rknn(models: dict[str, Path], checkpoint: str | Path) -> d
         with log_path.open("w") as log:
             log.write(f"Checkpoint: {checkpoint}\n")
             log.flush()
-            python = REPOSITORY / ".venv-rknn/bin/python"
+            python = rknn_python()
             converter = REPOSITORY / "tools/convert_onnx_to_rknn.py"
             if not python.is_file():
-                raise RuntimeError(f"Missing RKNN environment; run: python {REPOSITORY / 'tools/setup_rknn.py'}")
+                raise RuntimeError(
+                    f"Missing RKNN environment at {python}; "
+                    f"run: python {REPOSITORY / 'tools/setup_rknn.py'} "
+                    "(see docs/rknn_export.md for Conda environment creation on DSW)"
+                )
+            log.write(f"RKNN Python: {python}\n")
+            log.flush()
             if not models or any(Path(name).name != name or not name.endswith(".rknn") for name in models):
                 raise ValueError("Expected stable RKNN filenames mapped to the ONNX files from this checkpoint")
             env = dict(os.environ)
@@ -64,6 +78,7 @@ def export_checkpoint_rknn(models: dict[str, Path], checkpoint: str | Path) -> d
                         raise RuntimeError(f"Converter did not produce {filename}")
                 manifest = {
                     "checkpoint": str(checkpoint),
+                    "python": str(python),
                     "models": reports,
                     "elapsed_s": time.monotonic() - started,
                 }

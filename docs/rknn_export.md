@@ -6,21 +6,42 @@ GMT/SONIC 的 `MyOnPolicyRunner`、`MotionOnPolicyRunner` 和 SuperMimic 的
 
 ## 一次性安装
 
-在 GMT 根目录、Python 3.12 的训练环境中执行：
+本地在 GMT 根目录、Python 3.12 的训练环境中执行：
 
 ```bash
 python tools/setup_rknn.py
 ```
 
-安装脚本在当前 GMT 仓库内创建 `.venv-rknn/`，安装固定版本的 RKNN Toolkit2 2.3.2、
+本地安装脚本在当前 GMT 仓库内创建 `.venv-rknn/`，安装固定版本的 RKNN Toolkit2 2.3.2、
 CPU PyTorch 2.4.0、NumPy 1.26.4 等转换依赖，最后运行依赖检查和 Toolkit 导入检查。
 支持 Linux x86_64 训练主机；转换目标为 RK3588，和参考转换脚本一致。
 需要联网从 Python 包源下载一次依赖；之后的转换不需要联网、其他代码仓库或开发板。
 转换代码、依赖清单和安装入口都在 GMT 内，不引用 `a3_deploy` 或临时目录的 Python 环境。
 
+580 使用 CPFS 上独立的 Conda 环境 `/mnt/workspace/yanbo/miniconda3/envs/rknn`。
+先创建 Python 3.12 环境，再在已同步的服务器运行副本中安装依赖：
+
+```bash
+/mnt/workspace/yanbo/miniconda3/bin/conda create -y \
+  -p /mnt/workspace/yanbo/miniconda3/envs/rknn python=3.12 pip 'setuptools<81'
+cd /opt/yanbo/gmt
+/mnt/workspace/yanbo/miniconda3/envs/rknn/bin/python tools/setup_rknn.py
+```
+
+`setup_rknn.py` 和训练导出器都以同步脚本生成的 `.dsw-runtime.json` 识别 DSW 部署：
+有部署标记时使用上述 Conda 环境，无标记的本地仓库使用 `.venv-rknn`。
+DSW 缺少 Conda 环境时明确报错，不会退回仓库内的虚拟环境或修改训练环境。
+训练启动命令不变，不需要 `conda activate rknn`。转换日志和 manifest 会记录实际解释器路径。
+
+环境与代码分开维护：只在服务器安装转换依赖；源码始终在本地修改，然后执行
+`bash tools/sync_dsw.sh --apply` 同步到 `/opt/yanbo/gmt`。
+同步不会传输本地 `.venv-rknn`，也不会删除或重建 CPFS 上的 `rknn` 环境。
+现有同步脚本要求先停止训练；已启动的进程不会自动加载修改后的导出代码。
+该环境随 CPFS 保存，恢复运行副本后可复用；若更换服务器的系统或架构，需要重新验证环境。
+
 **不要把 `tools/requirements-rknn.txt` 安装进训练环境。** Toolkit2 的 NumPy/PyTorch
 版本要求与当前训练环境冲突，所以转换器通过独立 CPU 子进程运行。训练继续使用原来的
-Python 环境，不需要激活 `.venv-rknn`。该目录已加入 `.gitignore`，更换机器后重新执行安装命令。
+Python 环境。`.venv-rknn` 已加入 `.gitignore`；本地更换机器后重新执行安装命令。
 
 ## 文件位置和保留规则
 
@@ -73,8 +94,18 @@ SuperMimic 单独禁用 Toolkit2 2.3.2 的 `remove_reshape_after_div` 编译融�
 
 ## 手动转换已有 ONNX
 
+本地：
+
 ```bash
 .venv-rknn/bin/python -I tools/convert_onnx_to_rknn.py \
+  logs/rsl_rl/<experiment>/<run>/exported/policy.onnx \
+  --output logs/rsl_rl/<experiment>/<run>/exported/policy.rknn --overwrite
+```
+
+580（在 `/opt/yanbo/gmt` 下）：
+
+```bash
+/mnt/workspace/yanbo/miniconda3/envs/rknn/bin/python -I tools/convert_onnx_to_rknn.py \
   logs/rsl_rl/<experiment>/<run>/exported/policy.onnx \
   --output logs/rsl_rl/<experiment>/<run>/exported/policy.rknn --overwrite
 ```

@@ -27,6 +27,7 @@ converter = load_module("gmt_rknn_converter", ROOT / "tools/convert_onnx_to_rknn
 publisher = load_module(
     "gmt_rknn_publisher", ROOT / "source/whole_body_tracking/whole_body_tracking/utils/rknn_export.py"
 )
+installer = load_module("gmt_rknn_installer", ROOT / "tools/setup_rknn.py")
 
 
 def make_model(path, inputs=("observations",), output="actions", width=29, with_motion=False):
@@ -119,6 +120,41 @@ class ConverterTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in directory.iterdir()), ["policy.rknn", "source.onnx"])
 
 
+class InstallationTests(unittest.TestCase):
+    def test_dsw_installs_only_into_existing_shared_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".dsw-runtime.json").write_text('{"ready": true}')
+            environment = root / "conda/envs/rknn"
+            (environment / "conda-meta").mkdir(parents=True)
+            (environment / "bin").mkdir()
+            (environment / "bin/python").touch()
+            with (
+                patch.multiple(installer, ROOT=root, DSW_ENVIRONMENT=environment),
+                patch.object(installer.venv, "EnvBuilder") as venv,
+                patch.object(installer.subprocess, "run") as run,
+            ):
+                installer.main()
+            venv.assert_not_called()
+            self.assertTrue(run.called)
+            for call in run.call_args_list:
+                self.assertEqual(call.args[0][0], str(environment / "bin/python"))
+
+    def test_missing_conda_environment_never_creates_a_repository_venv(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".dsw-runtime.json").write_text('{"ready": true}')
+            with (
+                patch.multiple(installer, ROOT=root, DSW_ENVIRONMENT=root / "absent"),
+                patch.object(installer.venv, "EnvBuilder") as venv,
+                patch.object(installer.subprocess, "run") as run,
+            ):
+                with self.assertRaisesRegex(SystemExit, "conda create"):
+                    installer.main()
+            venv.assert_not_called()
+            run.assert_not_called()
+
+
 class PublicationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -189,6 +225,40 @@ class PublicationTests(unittest.TestCase):
         )
         self.assertIsNone(result)
         self.assertIn("tools/setup_rknn.py", (self.root / "exported/rknn_export.log").read_text())
+
+    def test_local_checkout_keeps_using_venv_even_when_shared_environment_exists(self):
+        shared_python = self.root / "conda/envs/rknn/bin/python"
+        shared_python.parent.mkdir(parents=True)
+        shared_python.touch()
+        with patch.object(publisher, "DSW_RKNN_PYTHON", shared_python):
+            self.assertEqual(publisher.rknn_python(), self.python)
+
+    def test_dsw_save_uses_shared_conda_and_records_interpreter(self):
+        (self.root / ".dsw-runtime.json").write_text('{"ready": true}')
+        self.python = self.root / "conda/envs/rknn/bin/python"
+        self.python.parent.mkdir(parents=True)
+        self.python.touch()
+        source = self.directory / "policy.onnx"
+        source.write_text("current policy")
+        with (
+            patch.object(publisher, "DSW_RKNN_PYTHON", self.python),
+            patch.object(publisher.subprocess, "run", side_effect=self.fake_convert),
+        ):
+            report = publisher.export_checkpoint_rknn({"policy.rknn": source}, self.root / "run/model_100.pt")
+        self.assertEqual(report["python"], str(self.python))
+        self.assertIn(str(self.python), (self.directory / "rknn_export.log").read_text())
+
+    def test_missing_dsw_environment_does_not_fall_back_to_repository_venv(self):
+        (self.root / ".dsw-runtime.json").write_text('{"ready": true}')
+        missing = self.root / "missing-conda/bin/python"
+        with (
+            patch.object(publisher, "DSW_RKNN_PYTHON", missing),
+            patch.object(publisher.subprocess, "run") as run,
+        ):
+            result = publisher.export_checkpoint_rknn({}, self.root / "run/model_100.pt")
+        self.assertIsNone(result)
+        run.assert_not_called()
+        self.assertIn(str(missing), (self.directory / "rknn_export.log").read_text())
 
 
 if __name__ == "__main__":

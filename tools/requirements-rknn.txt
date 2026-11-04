@@ -1,6 +1,7 @@
-# Install with tools/setup_rknn.py, in .venv-rknn (not the training environment).
+# Install with tools/setup_rknn.py: local .venv-rknn or DSW Conda rknn, never the training environment.
 # CPU Torch is installed from the official PyTorch index by the setup script.
 rknn-toolkit2==2.3.2
+setuptools==78.1.0
 torch==2.4.0+cpu
 onnx==1.16.1
 onnxruntime==1.20.1

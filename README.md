@@ -49,8 +49,10 @@ from the GMT root (Linux x86_64, Python 3.12):
 python tools/setup_rknn.py
 ```
 
-Continue using the existing training environment and commands. The converter lives
-in `.venv-rknn/`, independent of the training packages and other repositories.
+Continue using the existing training environment and commands. Local checkouts use
+`.venv-rknn/`; DSW deployments automatically use the persistent Conda environment
+`/mnt/workspace/yanbo/miniconda3/envs/rknn`, independent of the training packages.
+Create that Conda environment once on 580 before running the setup script there.
 See [RKNN export](docs/rknn_export.md) for output paths, validation and failure handling.
 
 - Pull the robot description files from GCS if you do not already have them:
