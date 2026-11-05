@@ -83,7 +83,7 @@ class CommandsCfg:
         asset_name="robot",
         resampling_time_range=(1.0e9, 1.0e9),
         debug_vis=False,
-        anchor_body_name="torso_Link",
+        anchor_body_name="pelvis_link",
         body_names=BODY_NAMES,
         reference_joint_names=tuple(JOINT_ORDER),
         pose_range={

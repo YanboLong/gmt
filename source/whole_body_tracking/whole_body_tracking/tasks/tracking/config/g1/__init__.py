@@ -1,10 +1,5 @@
 import gymnasium as gym
-
 from . import agents, flat_env_cfg
-
-##
-# Register Gym environments.
-##
 
 gym.register(
     id="Tracking-Flat-G1-v0",
