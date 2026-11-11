@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from _dsw_remote import git_state
+from _dsw_remote import GIT_HISTORY_DEPTH, git_state
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = 'dsw-580'
@@ -40,9 +40,9 @@ def tracked_includes():
 
 
 def build_git_snapshot(directory):
-    """Depth-one history plus the local index preserves staged and unstaged state."""
+    """Bounded shallow history plus the index preserves staged/unstaged state."""
     snapshot = Path(directory) / 'git'
-    subprocess.run(['git', 'clone', '--bare', '--depth=3', '--single-branch', '--no-tags',
+    subprocess.run(['git', 'clone', '--bare', f'--depth={GIT_HISTORY_DEPTH}', '--single-branch', '--no-tags',
                     '--quiet', ROOT.as_uri(), str(snapshot)], check=True)
     subprocess.run(['git', '--git-dir', str(snapshot), 'config', 'core.bare', 'false'], check=True)
     shutil.copy2(ROOT / '.git/index', snapshot / 'index')
@@ -98,6 +98,11 @@ def verify(includes):
 
 
 def run(mode, includes, git_snapshot):
+    # Count the actual snapshot: short repositories and merge histories need
+    # not have exactly `depth` reachable commits.
+    snapshot_count = None if git_snapshot is None else int(subprocess.check_output(
+        ['git', '--git-dir', str(git_snapshot), 'rev-list', '--count', 'HEAD'], text=True,
+    ).strip())
     helper = (ROOT / 'tools/_dsw_remote.py').read_text()
     command = shlex.join(['python3', '-u', '-c', helper, mode])
     with subprocess.Popen([*SSH, HOST, command], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -115,7 +120,8 @@ def run(mode, includes, git_snapshot):
                 verify(includes)
                 provenance = git_state(ROOT)
                 remote.stdin.write(json.dumps({
-                    'verified': True, 'source_commit': provenance['commit'], 'git': provenance, 'git_depth': 1,
+                    'verified': True, 'source_commit': provenance['commit'], 'git': provenance,
+                    'git_depth': GIT_HISTORY_DEPTH, 'git_commit_count': snapshot_count,
                     'verified_at': datetime.now(timezone.utc).isoformat(),
                 }) + '\n')
                 remote.stdin.flush()
@@ -125,7 +131,7 @@ def run(mode, includes, git_snapshot):
                 verify(includes)
                 if state['git'] != git_state(ROOT):
                     raise RuntimeError('Git commit, branch or working tree differ from the local repository.')
-                print('Verified: current commit, branch and working tree match; one-commit history is valid.', flush=True)
+                print('Verified: current commit, branch, working tree and recorded snapshot history match.', flush=True)
             else:
                 for snapshot in (None, git_snapshot):
                     # Initial preview uses /opt as an existing parent, without creating anything.
@@ -163,7 +169,7 @@ def main():
     if locks:
         raise RuntimeError('A local Git lock exists. Finish Git operations before syncing.')
     print(f'Source: {ROOT}/\nPrivate runtime: {HOST}:{DESTINATION}', flush=True)
-    print('Syncing code and current commit (depth=1). Local history stays complete; data/logs stay on CPFS.', flush=True)
+    print(f'Syncing code and current commit (depth={GIT_HISTORY_DEPTH}). Local history stays complete; data/logs stay on CPFS.', flush=True)
     with tempfile.TemporaryDirectory(prefix='gmt-sync-') as temporary:
         includes = Path(temporary) / 'includes.txt'
         includes.write_text(tracked_includes())

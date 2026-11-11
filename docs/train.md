@@ -55,6 +55,9 @@ GMT_VALIDATE_FINITE=1 OMP_NUM_THREADS=1 \
   agent.algorithm.optimize_input_grad=true \
   agent.algorithm.batch_finite_checks=true \
   agent.algorithm.prune_unused_buffers=true
+
+--motion_file 支持./source/whole_body_tracking/whole_body_tracking/tasks/tracking/config/a3u/motion_sets/v1_v2/config.yaml
+
 ```
 
 - `GMT_VALIDATE_FINITE=1`：GMT 自定义的 PPO 数值检查开关，检查观察、奖励、动作、损失、策略参数等是否含 NaN/Inf。它有额外开销，不是加速开关，也不会自动修复坏数据。当前 A3U Sonic 配置还设置了 `discard_nonfinite_rollouts=True`，因此即使不写这个环境变量，相关检查仍会启用；采样阶段的异常可按现有机制丢弃重采样，其他阶段仍可能报错退出。该环境变量不是所有 SuperMimic 数值检查的总开关。

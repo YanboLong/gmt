@@ -11,6 +11,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import sync_dsw
+import _dsw_remote
 
 
 class SyncFiltersTest(unittest.TestCase):
@@ -65,7 +66,7 @@ class SyncFiltersTest(unittest.TestCase):
             for name in ('data', 'logs'):
                 (source / name).mkdir()
                 (source / name / 'keep').write_text('not part of Git')
-            for revision in ('first', 'second'):
+            for revision in ('first', 'second', 'third', 'fourth', 'fifth'):
                 (source / 'code.py').write_text(revision)
                 git('add', 'code.py')
                 git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
@@ -83,8 +84,32 @@ class SyncFiltersTest(unittest.TestCase):
             snapshot.rename(target / '.git')
             self.assertEqual(sync_dsw.git_state(source), sync_dsw.git_state(target))
             count = subprocess.check_output(['git', '-C', str(target), 'rev-list', '--count', 'HEAD'], text=True)
-            self.assertEqual(count.strip(), '1')
+            self.assertEqual(int(count), sync_dsw.GIT_HISTORY_DEPTH)
+            with patch.object(_dsw_remote, 'TARGET', target):
+                _dsw_remote.check_git_history(int(count))
+                with self.assertRaisesRegex(RuntimeError, 'history mismatch'):
+                    _dsw_remote.check_git_history(1)
             subprocess.run(['git', '-C', str(target), 'fsck', '--no-reflogs'], check=True)
+
+    def test_short_history_uses_actual_snapshot_count(self):
+        for revisions in (1, 2):
+            with self.subTest(revisions=revisions), tempfile.TemporaryDirectory() as temporary:
+                base = Path(temporary)
+                source = base / 'source'
+                subprocess.run(['git', 'init', '-q', str(source)], check=True)
+                for revision in range(revisions):
+                    (source / 'code.py').write_text(str(revision))
+                    subprocess.run(['git', '-C', str(source), 'add', 'code.py'], check=True)
+                    subprocess.run(['git', '-C', str(source), '-c', 'user.name=Test',
+                                    '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false',
+                                    'commit', '-qm', str(revision)], check=True)
+                with patch.object(sync_dsw, 'ROOT', source):
+                    snapshot = sync_dsw.build_git_snapshot(base)
+                target = base / 'target'
+                target.mkdir()
+                snapshot.rename(target / '.git')
+                with patch.object(_dsw_remote, 'TARGET', target):
+                    _dsw_remote.check_git_history(revisions)
 
 
 if __name__ == '__main__':

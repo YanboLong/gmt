@@ -12,6 +12,7 @@ TARGET = PRIVATE / 'gmt'
 SHARED = Path('/mnt/workspace/yanbo/src/gmt')
 MARKER = TARGET / '.dsw-runtime.json'
 LOCK = PRIVATE / '.gmt-sync.lock'
+GIT_HISTORY_DEPTH = 3
 
 
 def git_state(root):
@@ -29,10 +30,10 @@ def git_state(root):
     }
 
 
-def check_git_history():
+def check_git_history(expected_count):
     count = subprocess.check_output(['git', '-C', str(TARGET), 'rev-list', '--count', 'HEAD'], text=True).strip()
-    if count != '1':
-        raise RuntimeError('Runtime Git history must contain only the current commit.')
+    if type(expected_count) is not int or expected_count < 1 or int(count) != expected_count:
+        raise RuntimeError(f'Runtime Git history mismatch: expected {expected_count} commits, found {count}.')
     subprocess.run(['git', '-C', str(TARGET), 'fsck', '--no-reflogs', '--no-dangling'], check=True,
                    stdout=sys.stderr)
 
@@ -83,10 +84,11 @@ def main():
     if mode != '--apply':
         state = {'exists': TARGET.is_dir()}
         if mode == '--verify' and state['exists']:
-            if not MARKER.is_file() or not json.loads(MARKER.read_text()).get('ready'):
+            config = json.loads(MARKER.read_text()) if MARKER.is_file() else {}
+            if not config.get('ready'):
                 raise RuntimeError('Runtime is incomplete. Run --apply first.')
             check_links()
-            check_git_history()
+            check_git_history(config.get('git_commit_count', config.get('git_depth')))
             state['git'] = git_state(TARGET)
         print(json.dumps(state), flush=True)
         return
@@ -129,7 +131,7 @@ def main():
         check_links()
         if git_state(TARGET) != metadata.get('git'):
             raise RuntimeError('Git commit, branch or working tree differ from the local repository.')
-        check_git_history()
+        check_git_history(metadata.get('git_commit_count'))
         config.update(metadata)
         config['ready'] = True
         write_marker(config)
