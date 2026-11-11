@@ -5,14 +5,11 @@ import math
 import numpy as np
 import os
 import torch
-import yaml
 from collections.abc import Sequence
 from dataclasses import MISSING, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-# 支持的 motion 文件扩展名
-_MOTION_EXTENSIONS = {".npz", ".npy"}
 _MOTION_TENSOR_ATTRS = (
     "joint_pos",
     "joint_vel",
@@ -169,60 +166,15 @@ class MotionCommand(CommandTerm):
         )
 
         motion_files: list[str] = []
-        # 来自 config.yaml：每项为 (folder_name, folder_weight, [file_paths])，用于计算 文件夹权重×时长权重
-        folder_infos: list[tuple[str, float, list[str]]] | None = None
-
-        def _expand_path(p: str):
-            nonlocal folder_infos
-            path = Path(p)
-            if path.is_dir():
-                config_path = path / "config.yaml"
-                if config_path.is_file():
-                    # 从 config.yaml 读取子文件夹及采样权重
-                    with open(config_path, encoding="utf-8") as f:
-                        cfg = yaml.safe_load(f)
-                    subfolders = cfg.get("subfolders", {})
-                    if isinstance(subfolders, list):
-                        # 格式: [{path: "walk", weight: 1.0}, ...]
-                        entries = [(e["path"], float(e.get("weight", 1.0))) for e in subfolders]
-                    else:
-                        # 格式: {walk: 1.0, run: 2.0}
-                        entries = [(k, float(v) if isinstance(v, (int, float)) else 1.0) for k, v in subfolders.items()]
-                    infos: list[tuple[str, float, list[str]]] = []
-                    for sub_path, weight in entries:
-                        sub_dir = (path / sub_path).resolve() if sub_path not in (".", "") else path
-                        if not sub_dir.is_dir():
-                            print(f"[MotionCommand] WARNING: subfolder not found: {sub_dir}")
-                            continue
-                        sub_files = sorted(f for f in sub_dir.rglob("*") if f.is_file() and f.suffix.lower() in _MOTION_EXTENSIONS)
-                        if not sub_files:
-                            print(f"[MotionCommand] WARNING: no motion files in {sub_dir}")
-                            continue
-                        file_paths = [str(f) for f in sub_files]
-                        infos.append((sub_path, weight, file_paths))
-                    if infos:
-                        folder_infos = infos
-                        motion_files.extend(fp for _, _, fps in infos for fp in fps)
-                else:
-                    # 无 config.yaml：递归读取所有 motion 文件
-                    for f in sorted(path.rglob("*")):
-                        if f.is_file() and f.suffix.lower() in _MOTION_EXTENSIONS:
-                            motion_files.append(str(f))
-            elif path.is_file():
-                if path.suffix.lower() in _MOTION_EXTENSIONS:
-                    motion_files.append(str(path))
-                else:
-                    raise ValueError(f"motion_file 扩展名不支持: {path.suffix}，支持 {_MOTION_EXTENSIONS}")
-            else:
-                raise FileNotFoundError(f"motion_file not found: {p}")
+        # config.yaml: (dataset_name, optional weight, files); None keeps global frame weighting.
+        folder_infos: list[tuple[str, float | None, list[str]]] | None = None
 
         if self.cfg.motion_file:
-            _expand_path(self.cfg.motion_file)
-        # if self.cfg.motion_files:
-        #     for p in self.cfg.motion_files:
-        #         _expand_path(p)
+            from whole_body_tracking.utils.motion_data import resolve_motion_source
 
-        assert len(motion_files) > 0, "必须提供至少一个 motion_file 或 motion_files"
+            motion_files, folder_infos = resolve_motion_source(self.cfg.motion_file)
+
+        assert len(motion_files) > 0, "motion_file 必须指定包含动作的文件、目录或 YAML 配置"
         print(f"[MotionCommand] Loading {len(motion_files)} motion files from {self.cfg.motion_file}", flush=True)
 
         # CPU 逐文件加载 → 单次 cat → 一次上传 GPU，避免「每文件一个 MotionLoader@GPU + motion_tensors」双份显存。
@@ -273,8 +225,8 @@ class MotionCommand(CommandTerm):
             self.motion_lengths, 
             torch.tensor(self.max_episode_steps, device=self.device)
         )
-        # 采样权重：config.yaml 时 = 文件夹权重 × (文件时长/文件夹内总时长)；否则纯按时长加权
-        if folder_infos is not None:
+        # Explicit dataset weights select folder priors; omitted weights preserve global frame weighting.
+        if folder_infos and folder_infos[0][1] is not None:
             print(f"[MotionCommand] Sampling configuration: {len(folder_infos)} folders")
             weights_list: list[float] = []
             idx = 0
@@ -398,7 +350,8 @@ class MotionCommand(CommandTerm):
                 for _ in range(n):
                     self._folder_to_indices.setdefault(folder_name, []).append(idx)
                     idx += 1
-                self._folder_to_config_weight[folder_name] = folder_weight
+                if folder_weight is not None:
+                    self._folder_to_config_weight[folder_name] = folder_weight
         else:
             for i, mf in enumerate(motion_files):
                 folder_name = Path(mf).parent.name

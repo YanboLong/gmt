@@ -34,7 +34,10 @@ def add_rsl_rl_args(parser: argparse.ArgumentParser):
     )
     arg_group.add_argument("--load_run", type=str, default=None, help="Name of the run folder to resume from.")
     arg_group.add_argument("--checkpoint", type=str, default=None, help="Checkpoint file to resume from.")
-    arg_group.add_argument("--motion_file", type=str, default=None, help="Motion file to use for training.")
+    arg_group.add_argument(
+        "--motion_file", type=str, default=None,
+        help="Motion source: .npz/.npy file, data directory, or tracking dataset .yaml/.yml config.",
+    )
     # -- logger arguments
     arg_group.add_argument(
         "--logger", type=str, default=None, choices={"wandb", "tensorboard", "neptune"}, help="Logger module to use."

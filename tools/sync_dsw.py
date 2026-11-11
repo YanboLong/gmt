@@ -42,7 +42,7 @@ def tracked_includes():
 def build_git_snapshot(directory):
     """Depth-one history plus the local index preserves staged and unstaged state."""
     snapshot = Path(directory) / 'git'
-    subprocess.run(['git', 'clone', '--bare', '--depth=1', '--single-branch', '--no-tags',
+    subprocess.run(['git', 'clone', '--bare', '--depth=3', '--single-branch', '--no-tags',
                     '--quiet', ROOT.as_uri(), str(snapshot)], check=True)
     subprocess.run(['git', '--git-dir', str(snapshot), 'config', 'core.bare', 'false'], check=True)
     shutil.copy2(ROOT / '.git/index', snapshot / 'index')
