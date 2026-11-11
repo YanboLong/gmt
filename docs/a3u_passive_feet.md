@@ -4,7 +4,7 @@
 
 **当前实现是在原有 29 个主动关节之外，给左右脚各增加一个前掌关节和一个脚趾关节。四个新增关节参与仿真，但不接收策略动作；它们由接触力、弹簧、阻尼和机器人整体运动共同驱动。** Actor 仍输出 29 维动作。SuperMimic 的世界模型和 Critic 接入完整物理状态；Sonic/PPO 保留原有观测协议。
 
-这里描述的是仓库中的仿真模型。参数来自本地 `supermimic` 仓库的 `6a9ba333d91fd05e2c919a76ecb9584d8267f9c9`，来源记录见 [provenance.json](../source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_passive_feet/provenance.json)。不能把这些数值直接视为已经完成 A3U 真机辨识的参数。
+这里描述的是仓库中的仿真模型。参数来自本地 `supermimic` 仓库的 `6a9ba333d91fd05e2c919a76ecb9584d8267f9c9`，来源记录见 [provenance.json](../source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/passive/provenance.json)。不能把这些数值直接视为已经完成 A3U 真机辨识的参数。
 
 ## 1. 哪些任务使用被动足
 
@@ -72,7 +72,7 @@ flowchart LR
 
 因此脚趾弯曲时，其碰撞体也会随脚趾连杆运动；这不只是渲染模型变形。模型还排除了同侧相邻足部连杆及指定膝、踝连杆之间的碰撞，避免结构内部相邻部分产生不合理自碰撞。接触行为应以碰撞体为准，不能仅看外观 mesh。
 
-完整结构见 [被动足 MJCF](../source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_passive_feet/mjcf/a3u_29dof.xml)。文件名仍叫 `a3u_29dof.xml`，其中的 29 指主动控制维度；实际包含 33 个单轴关节。
+完整结构见 [被动足 MJCF](../source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/passive/mjcf/a3u_29dof.xml)。文件名仍叫 `a3u_29dof.xml`，其中的 29 指主动控制维度；实际包含 33 个单轴关节。
 
 ## 3. 被动关节怎样产生力矩
 
@@ -168,7 +168,7 @@ A3U_PASSIVE_CFG.actuators["passive_foot_springs"] = ImplicitActuatorCfg(
 被动足资产集中放在：
 
 ```text
-source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_passive_feet/
+source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/passive/
 ├── mjcf/a3u_29dof.xml
 ├── meshes/...
 ├── usd/a3u_29dof_mjcf/a3u_29dof.usda
@@ -415,7 +415,7 @@ python -m pytest -q \
 
 ## 13. 修改被动足时应该改哪里
 
-- **弹簧、几何、质量、硬限位**：修改 [MJCF](../source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_passive_feet/mjcf/a3u_29dof.xml) 并同步 USD；核对 `Physics=mujoco` variant。
+- **弹簧、几何、质量、硬限位**：修改 [MJCF](../source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/passive/mjcf/a3u_29dof.xml) 并同步 USD；核对 `Physics=mujoco` variant。
 - **被动关节名称、排序、actuator 属性**：修改 [a3u_passive.py](../source/whole_body_tracking/whole_body_tracking/robots/a3u_passive.py)。不要把四个关节加进主动动作列表。
 - **步长、decimation、任务选择**：共同物理预设见 [presets.py](../source/whole_body_tracking/whole_body_tracking/tasks/tracking/presets.py)，任务步长见 A3U 与 SuperMimic 环境配置，保持控制周期与预处理一致。
 - **状态维度、Actor 观测、Critic 特征**：查看 [gmt_state.py](../source/whole_body_tracking/whole_body_tracking/supermimic/gmt_state.py)。改变 Actor 观测意味着还需要修改导出和部署协议。

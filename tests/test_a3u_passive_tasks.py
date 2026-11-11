@@ -10,7 +10,7 @@ import torch
 
 import whole_body_tracking.tasks  # noqa: F401
 from whole_body_tracking.robots.a3u import JOINT_ORDER
-from whole_body_tracking.robots.a3u_passive import PASSIVE_BODY_NAMES, SIM_JOINT_ORDER
+from whole_body_tracking.robots.a3u_passive import PASSIVE_BODY_NAMES, SIM_BODY_ORDER, SIM_JOINT_ORDER
 from whole_body_tracking.supermimic.mdp.depth_camera import DepthCameraCfg, LocalMapCfg
 from whole_body_tracking.supermimic.depth_exporter import export_depth_checkpoint, load_depth_actor
 from whole_body_tracking.supermimic.learning.depth_models import DepthMapRefiner
@@ -56,6 +56,8 @@ def test_every_registered_a3u_task_has_the_same_native_foot_contract():
             validate_a3u_physics(cfg)
             assert cfg.passive_foot
             assert cfg.scene.robot.joint_ordering == SIM_JOINT_ORDER
+            assert cfg.scene.robot.body_ordering == SIM_BODY_ORDER
+            assert len(cfg.scene.robot.body_ordering) == 34
             assert cfg.scene.robot.spawn.variants == {"Physics": "mujoco"}
             assert cfg.actions.joint_pos.joint_names == JOINT_ORDER
             assert cfg.actions.joint_pos.preserve_order

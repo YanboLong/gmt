@@ -1,0 +1,105 @@
+{
+  "source": "2026-10-26_12-33-56 and 2026-10-27_00-51-12 training USD",
+  "source_sha256": "9ffeab3d0f68dce677b356d3279acfdc0d53250e247dab48f221c01a304424cf",
+  "source_path": "rigid/source/a3u_29dof_legacy.usd",
+  "changed_collision_meshes": [
+    {
+      "path": "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_roll_Link_collision_v6_00/left_wrist_roll_Link_collision_v6_00",
+      "piece_paths": [
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_roll_Link_collision_v6_00/left_wrist_roll_Link_collision_v6_00",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_roll_Link_collision_v6_00/left_wrist_roll_Link_collision_v6_00_clearance_1",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_roll_Link_collision_v6_00/left_wrist_roll_Link_collision_v6_00_clearance_2",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_roll_Link_collision_v6_00/left_wrist_roll_Link_collision_v6_00_clearance_3"
+      ],
+      "part_names": null,
+      "estimated_retained_volume_fraction": 0.771960190393769
+    },
+    {
+      "path": "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_roll_Link_collision_v6_01/left_wrist_roll_Link_collision_v6_01",
+      "piece_paths": [
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_roll_Link_collision_v6_01/left_wrist_roll_Link_collision_v6_01",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_roll_Link_collision_v6_01/left_wrist_roll_Link_collision_v6_01_clearance_1",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_roll_Link_collision_v6_01/left_wrist_roll_Link_collision_v6_01_clearance_2",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_roll_Link_collision_v6_01/left_wrist_roll_Link_collision_v6_01_clearance_3"
+      ],
+      "part_names": null,
+      "estimated_retained_volume_fraction": 0.7491034836065574
+    },
+    {
+      "path": "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_roll_Link_collision_v6_00/right_wrist_roll_Link_collision_v6_00",
+      "piece_paths": [
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_roll_Link_collision_v6_00/right_wrist_roll_Link_collision_v6_00",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_roll_Link_collision_v6_00/right_wrist_roll_Link_collision_v6_00_clearance_1",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_roll_Link_collision_v6_00/right_wrist_roll_Link_collision_v6_00_clearance_2",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_roll_Link_collision_v6_00/right_wrist_roll_Link_collision_v6_00_clearance_3"
+      ],
+      "part_names": null,
+      "estimated_retained_volume_fraction": 0.7863905325443787
+    },
+    {
+      "path": "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_roll_Link_collision_v6_01/right_wrist_roll_Link_collision_v6_01",
+      "piece_paths": [
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_roll_Link_collision_v6_01/right_wrist_roll_Link_collision_v6_01",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_roll_Link_collision_v6_01/right_wrist_roll_Link_collision_v6_01_clearance_1",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_roll_Link_collision_v6_01/right_wrist_roll_Link_collision_v6_01_clearance_2"
+      ],
+      "part_names": null,
+      "estimated_retained_volume_fraction": 0.7288092514932012
+    },
+    {
+      "path": "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex",
+      "piece_paths": [
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex_clearance_1",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex_clearance_2",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex_clearance_3",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex_clearance_4",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex_clearance_5",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex_clearance_6",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex_clearance_7",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex_clearance_8"
+      ],
+      "part_names": [
+        "palm_rear",
+        "palm_front",
+        "thumb_base",
+        "thumb_proximal",
+        "thumb_tip",
+        "finger_0",
+        "finger_1",
+        "finger_2",
+        "finger_3"
+      ],
+      "estimated_retained_volume_fraction": null
+    },
+    {
+      "path": "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex",
+      "piece_paths": [
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex_clearance_1",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex_clearance_2",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex_clearance_3",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex_clearance_4",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex_clearance_5",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex_clearance_6",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex_clearance_7",
+        "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex_clearance_8"
+      ],
+      "part_names": [
+        "palm_rear",
+        "palm_front",
+        "thumb_base",
+        "thumb_proximal",
+        "thumb_tip",
+        "finger_0",
+        "finger_1",
+        "finger_2",
+        "finger_3"
+      ],
+      "estimated_retained_volume_fraction": null
+    }
+  ],
+  "collision_exclusions_added": 0,
+  "export_default_gap_m": 0.0,
+  "unchanged": "All original USD properties outside four roll collision meshes and two hand collision meshes. Visuals, yaw housing, cameras, inertia, mass, COM, feet, joint limits, drives and filters remain original."
+}

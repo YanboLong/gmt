@@ -16,7 +16,7 @@ from torch import nn
 from .geometry import quat_exp, quat_mul, rotate, unit_quat
 from .kinematics import A3UKinematics
 
-ASSET = Path(__file__).resolve().parents[2] / "assets/a3_ultra_passive_feet"
+ASSET = Path(__file__).resolve().parents[2] / "assets/a3_ultra_description/passive"
 MJCF = ASSET / "mjcf/a3u_29dof.xml"
 
 

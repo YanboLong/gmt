@@ -1,0 +1,64 @@
+{
+  "usd_byte_identical": true,
+  "models": {
+    "mjcf": {
+      "physical_arrays_exactly_equal": [
+        "body_mass",
+        "body_ipos",
+        "body_inertia",
+        "body_iquat",
+        "body_pos",
+        "body_quat",
+        "jnt_axis",
+        "jnt_pos",
+        "jnt_range",
+        "jnt_stiffness",
+        "dof_damping",
+        "dof_armature",
+        "actuator_gainprm",
+        "actuator_biasprm",
+        "geom_friction",
+        "geom_solref",
+        "geom_solimp",
+        "geom_contype",
+        "geom_conaffinity",
+        "geom_gap",
+        "geom_margin"
+      ],
+      "geoms": 158,
+      "max_body_local_vertex_difference_m": 0.0
+    },
+    "urdf": {
+      "physical_arrays_exactly_equal": [
+        "body_mass",
+        "body_ipos",
+        "body_inertia",
+        "body_iquat",
+        "body_pos",
+        "body_quat",
+        "jnt_axis",
+        "jnt_pos",
+        "jnt_range",
+        "jnt_stiffness",
+        "dof_damping",
+        "dof_armature",
+        "actuator_gainprm",
+        "actuator_biasprm",
+        "geom_friction",
+        "geom_solref",
+        "geom_solimp",
+        "geom_contype",
+        "geom_conaffinity",
+        "geom_gap",
+        "geom_margin"
+      ],
+      "geoms": 158,
+      "max_body_local_vertex_difference_m": 1.4001117841893965e-09
+    }
+  },
+  "stl_count": 155,
+  "stl_bytes": 52138120,
+  "previous_mesh_bytes": 104423939,
+  "regression_log": "tmp/a3u_stl_shared/tests.log",
+  "date": "2026-11-11"
+}

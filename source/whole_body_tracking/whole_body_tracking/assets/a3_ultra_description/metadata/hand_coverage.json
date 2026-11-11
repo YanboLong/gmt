@@ -1,0 +1,52 @@
+[
+  {
+    "side": "left",
+    "parts": 9,
+    "surface_sample_count": 50000,
+    "visual_surface_inside_fraction": 0.9948,
+    "visual_surface_within_0_5mm_fraction": 1.0,
+    "max_visual_surface_distance_mm": 0.27776329207733264,
+    "p99_visual_surface_distance_mm": 0.0,
+    "volume_sample_count": 60578,
+    "original_hand_volume_retained_fraction": 0.4816104856548582,
+    "thumb_web_probe_count": 4767,
+    "thumb_web_probe_filled_fraction": 0.0,
+    "thumb_web_probe_bounds_m": [
+      [
+        0.145,
+        -0.01,
+        0.065
+      ],
+      [
+        0.18,
+        0.01,
+        0.09
+      ]
+    ]
+  },
+  {
+    "side": "right",
+    "parts": 9,
+    "surface_sample_count": 50000,
+    "visual_surface_inside_fraction": 0.99476,
+    "visual_surface_within_0_5mm_fraction": 1.0,
+    "max_visual_surface_distance_mm": 0.2613465017363067,
+    "p99_visual_surface_distance_mm": 0.0,
+    "volume_sample_count": 64829,
+    "original_hand_volume_retained_fraction": 0.4403122059572105,
+    "thumb_web_probe_count": 7637,
+    "thumb_web_probe_filled_fraction": 0.0,
+    "thumb_web_probe_bounds_m": [
+      [
+        0.145,
+        -0.01,
+        0.065
+      ],
+      [
+        0.18,
+        0.01,
+        0.09
+      ]
+    ]
+  }
+]

@@ -25,7 +25,7 @@ MuJoCo Warp `3.11.0`、Warp `1.16.0`、Newton USD schemas `0.4.1`、USD Exchange
 ## 模型与验证
 
 当前所有 A3U 任务使用仓库自带的被动足模型：
-`source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_passive_feet/usd/a3u_29dof_mjcf/a3u_29dof.usda`，选择 `Physics=mujoco`。
+`source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/passive/usd/a3u_29dof_mjcf/a3u_29dof.usda`，选择 `Physics=mujoco`。
 共有 29 个主动关节和 4 个被动足关节；策略仍输出 29 维，原生弹簧不接收策略动作。
 物理步长为 1 ms，控制周期 20 ms，使用 Newton MuJoCo-Warp 原生接触。
 前掌和脚趾触地属于合法接触。动作参考仍使用原有 29 关节 NPZ，无需修改数据。

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Convert robot URDF -> USD with Isaac Sim Kit, then post-process.
+"""Build A3U's validated rigid asset, or convert G1 URDF with Isaac Sim Kit.
 
-Isaac Lab / Newton cannot load URDF at runtime without Kit. Convert once, spawn
-the USD. Matches the historical PhysX ``UrdfFileCfg`` path:
+A3U delegates to the bundled builder, which patches wrist collision geometry
+in the immutable legacy USD and derives matching URDF/MJCF. Generic URDF
+re-import would rebuild otherwise unchanged USD properties. G1 retains:
 
   - floating base
   - joint drive stiffness/damping = 0 (Isaac Lab actuators own PD)
   - collision cylinders kept as cylinders (no capsule conversion)
   - collisions un-instanced so Lab can author properties
-  - A3U enables articulation self-collision for training
 
 Usage::
 
@@ -19,9 +19,9 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,8 +29,8 @@ ASSET = ROOT / "source/whole_body_tracking/whole_body_tracking/assets"
 
 ROBOTS: dict[str, dict[str, Path]] = {
     "a3u": {
-        "urdf": ASSET / "a3_ultra_description/urdf/a3u_t3d0_collision_opt.urdf",
-        "usd": ASSET / "a3_ultra_description/usd/a3u_29dof.usd",
+        "urdf": ASSET / "a3_ultra_description/rigid/urdf/a3u_29dof.urdf",
+        "usd": ASSET / "a3_ultra_description/rigid/usd/a3u_29dof.usd",
     },
     "g1": {
         "urdf": ASSET / "unitree_description/urdf/g1/main.urdf",
@@ -93,6 +93,8 @@ def _postprocess_stage(stage) -> int:
 
 
 def convert_one(urdf: Path, out_usd: Path) -> None:
+    if urdf.resolve() == ROBOTS["a3u"]["urdf"].resolve():
+        raise ValueError("A3U requires scripts/build_a3u_rigid_asset.py to preserve its legacy USD properties")
     from isaaclab.sim.converters import UrdfConverter
     from isaaclab.sim.converters.urdf_converter_cfg import UrdfConverterCfg
     from pxr import Usd
@@ -100,39 +102,14 @@ def convert_one(urdf: Path, out_usd: Path) -> None:
     if not urdf.is_file():
         raise FileNotFoundError(urdf)
     out_usd.parent.mkdir(parents=True, exist_ok=True)
-    is_a3u = urdf == ROBOTS["a3u"]["urdf"]
-
     with tempfile.TemporaryDirectory(prefix="urdf2usd_") as scratch:
-        source_urdf = urdf
-        if is_a3u:
-            tree = ET.parse(urdf)
-            active = []
-            for joint in tree.getroot().findall("joint"):
-                name = joint.get("name", "")
-                if name.startswith(("L_", "R_")) or name in {"head_yaw_joint", "ultra_head_pitch_joint"}:
-                    joint.set("type", "fixed")
-                    for child in list(joint):
-                        if child.tag in {"mimic", "limit", "dynamics", "axis"}:
-                            joint.remove(child)
-                elif joint.get("type") != "fixed":
-                    active.append(name)
-            if len(active) != 29:
-                raise ValueError(f"Expected 29 A3U joints, got {active}")
-            for mesh in tree.getroot().iter("mesh"):
-                path = (urdf.parent / mesh.attrib["filename"]).resolve()
-                if not path.is_file():
-                    raise FileNotFoundError(path)
-                mesh.set("filename", str(path))
-            source_urdf = Path(scratch) / urdf.name
-            tree.write(source_urdf, encoding="utf-8", xml_declaration=True)
         cfg = UrdfConverterCfg(
-            asset_path=str(source_urdf),
+            asset_path=str(urdf),
             usd_dir=scratch,
             force_usd_conversion=True,
             fix_base=False,
             merge_fixed_joints=True,
-            # A3U training needs self-collision; other robots keep the importer default off.
-            self_collision=is_a3u,
+            self_collision=False,
             make_instanceable=False,
             joint_drive=UrdfConverterCfg.JointDriveCfg(
                 drive_type="force",
@@ -151,11 +128,7 @@ def convert_one(urdf: Path, out_usd: Path) -> None:
     size = out_usd.stat().st_size
     print(f"[OK] Wrote USD: {out_usd}", flush=True)
     print(f"[OK] Exists: {out_usd.is_file()} size={size}", flush=True)
-    print(
-        f"[OK] Kept {n_cylinders} collision cylinders; drives force/0"
-        f"{'; self-collision enabled' if is_a3u else ''}",
-        flush=True,
-    )
+    print(f"[OK] Kept {n_cylinders} collision cylinders; drives force/0", flush=True)
 
 
 def main() -> None:
@@ -169,6 +142,12 @@ def main() -> None:
     args = parser.parse_args()
 
     names = list(ROBOTS) if args.robot == "all" else [args.robot]
+
+    if "a3u" in names:
+        subprocess.run([sys.executable, str(ROOT / "scripts/build_a3u_rigid_asset.py")], check=True)
+        names.remove("a3u")
+    if not names:
+        return
 
     # SimulationApp must be created before any other Isaac Sim / pxr imports.
     from isaacsim import SimulationApp

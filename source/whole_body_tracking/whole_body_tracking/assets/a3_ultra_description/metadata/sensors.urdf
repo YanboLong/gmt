@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="a3u_sensor_mounts">
+  <link name="torso_Link" />
+  <link name="D415_in_torso_Link" />
+  <joint name="D415_in_torso_joint" type="fixed">
+    <origin xyz="0.124480946106383 0 -0.0322504622882431" rpy="0 1.13446401379144 0" />
+    <parent link="torso_Link" />
+    <child link="D415_in_torso_Link" />
+  </joint>
+</robot>

@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
+from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -26,7 +27,9 @@ from scipy.spatial import ConvexHull
 from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSET = ROOT / "source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description"
+ASSET = ROOT / "source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/rigid"
+URDF = ASSET / "urdf/a3u_29dof.urdf"
+USD = ASSET / "usd/a3u_29dof.usd"
 
 
 @dataclass
@@ -64,7 +67,7 @@ def ballistic_error(z, fps, gravity=9.81):
 
 
 class Geometry:
-    def __init__(self, urdf=ASSET / "urdf/a3u_t3d0_collision_opt.urdf", usd=ASSET / "usd/a3u_29dof.usd"):
+    def __init__(self, urdf=URDF, usd=USD):
         from pxr import Usd, UsdGeom, UsdPhysics
 
         self.urdf, self.usd = Path(urdf), Path(usd)
@@ -136,6 +139,16 @@ class Geometry:
                 if len(points) > 4 and np.linalg.matrix_rank(points - points[0]) == 3:
                     points = points[ConvexHull(points).vertices]
                 record.update(kind="mesh", vertices=points)
+            elif p.IsA(UsdGeom.Cube):
+                half = float(UsdGeom.Cube(p).GetSizeAttr().Get()) / 2
+                points = np.array(list(product((-half, half), repeat=3)), dtype=np.float64)
+                record.update(kind="mesh", vertices=points @ local[:3, :3] + local[3, :3])
+            elif p.IsA(UsdGeom.Sphere):
+                if not np.allclose(local[:3, :3] @ local[:3, :3].T, np.eye(3), atol=1e-6):
+                    raise ValueError("Scaled sphere needs explicit handling")
+                record.update(
+                    kind="sphere", center=local[3, :3], radius=float(UsdGeom.Sphere(p).GetRadiusAttr().Get())
+                )
             elif p.IsA(UsdGeom.Cylinder):
                 cylinder = UsdGeom.Cylinder(p)
                 if not np.allclose(local[:3, :3] @ local[:3, :3].T, np.eye(3), atol=1e-6):
@@ -192,8 +205,11 @@ class Geometry:
                     )
             else:
                 center = pos[:, node] + np.einsum("nij,j->ni", rot[:, node], geom["center"])
-                axis = np.einsum("nij,j->ni", rot[:, node], geom["axis"])
-                extent = geom["half_height"] * np.abs(axis) + geom["radius"] * np.sqrt(np.maximum(0, 1 - axis**2))
+                if geom["kind"] == "sphere":
+                    extent = np.full_like(center, geom["radius"])
+                else:
+                    axis = np.einsum("nij,j->ni", rot[:, node], geom["axis"])
+                    extent = geom["half_height"] * np.abs(axis) + geom["radius"] * np.sqrt(np.maximum(0, 1 - axis**2))
                 heights[:, i] = center[:, 2] - extent[:, 2]
                 touch = heights[:, i] <= criteria.contact_tolerance_m
                 bounds_lo[touch] = np.minimum(bounds_lo[touch], (center - extent)[touch, :2])
@@ -427,7 +443,7 @@ def main():
         generated_at=time.strftime("%Y-%m-%d %H:%M:%S %z"),
         geometry={
             str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in (ASSET / "urdf/a3u_t3d0_collision_opt.urdf", ASSET / "usd/a3u_29dof.usd")
+            for p in (URDF, USD)
         },
         scope=(
             "All frames; USD collision vs z=0 plane; COM free-fall and conservative static support review; "

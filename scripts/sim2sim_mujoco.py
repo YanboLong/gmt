@@ -240,7 +240,7 @@ class RobotSpec:
 ROBOTS = {
     "a3u": RobotSpec(
         "a3u",
-        ASSET / "a3_ultra_description/mjcf/a3_ultra_t3d0.xml",
+        ASSET / "a3_ultra_description/rigid/mjcf/a3u_29dof.xml",
         "pelvis_link",
         "torso_Link",
         A3U_JOINTS,

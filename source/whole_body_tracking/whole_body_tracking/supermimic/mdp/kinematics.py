@@ -15,9 +15,11 @@ from torch import nn
 
 from .geometry import quat_exp, quat_mul, rotate, unit_quat
 
-ASSET = Path(__file__).resolve().parents[2] / "assets/a3_ultra_description"
-URDF = ASSET / "urdf/a3u_t3d0_collision_opt.urdf"
+# Keep this pure module loadable independently of Isaac task registration.
+ASSET = Path(__file__).resolve().parents[2] / "assets/a3_ultra_description/rigid"
+URDF = ASSET / "urdf/a3u_29dof.urdf"
 USD = ASSET / "usd/a3u_29dof.usd"
+MJCF = ASSET / "mjcf/a3u_29dof.xml"
 
 
 def _xyz(element, attribute, default="0 0 0"):

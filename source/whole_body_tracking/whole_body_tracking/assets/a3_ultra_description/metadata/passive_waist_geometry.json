@@ -1,0 +1,29 @@
+{
+  "changed_bodies": [
+    "pelvis_link",
+    "torso_Link"
+  ],
+  "cylinder": {
+    "pos_m": [
+      0.0,
+      0.0,
+      -0.17499999701976776
+    ],
+    "quat_wxyz": [
+      0.7071067811865475,
+      0.7071067811865475,
+      0.0,
+      0.0
+    ],
+    "radius_m": 0.054999999701976776,
+    "length_m": 0.10000000149011612
+  },
+  "torso_vertices": 64,
+  "torso_faces": 124,
+  "removed_filter": [
+    "pelvis_link",
+    "torso_Link"
+  ],
+  "retained_legacy_collider_path": "pelvis_sparse_contained_sphere now has Cylinder type; path retained for variant physics bindings",
+  "source": "rigid/mjcf/a3u_29dof.xml"
+}

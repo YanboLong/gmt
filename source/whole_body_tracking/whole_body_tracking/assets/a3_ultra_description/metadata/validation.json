@@ -1,0 +1,649 @@
+{
+  "date": "2026-11-11",
+  "change": "Separate rigid hand palm/thumb/finger collision hulls; preserve prior wrist repair and all other physical parameters.",
+  "entry_sha256": {
+    "rigid/usd/a3u_29dof.usd": "00a3048846f298d44abe780f13119ab3adfc2372330f95a3b9546731c7c567a9",
+    "rigid/urdf/a3u_29dof.urdf": "cb53901da97d5d07e35395f47e691da6ffd8c1ecf2aaaebd22d901d923aaddb7",
+    "rigid/mjcf/a3u_29dof.xml": "b719e9870a8a64dab73b3686282d75635cc413153c86abc996e2e966c6ae9c18",
+    "rigid/source/hand_collision.json": "91a9912fb31b7b27deb751c401cfeaad57e4cd107cad9f2579d97f2610d6bd26"
+  },
+  "invariance": {
+    "changed_original_meshes": [
+      "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/left_shoulder_pitch_Link/left_shoulder_roll_Link/left_shoulder_yaw_Link/left_elbow_Link/left_wrist_roll_Link/left_wrist_pitch_Link/left_wrist_yaw_Link/L_hand_convex/L_hand_convex",
+      "/A3_ULTRA_T3D0/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/right_shoulder_pitch_Link/right_shoulder_roll_Link/right_shoulder_yaw_Link/right_elbow_Link/right_wrist_roll_Link/right_wrist_pitch_Link/right_wrist_yaw_Link/R_hand_convex/R_hand_convex"
+    ],
+    "added_convex_pieces": 16,
+    "all_other_usd_properties_equal": true,
+    "mjcf_physical_arrays_exactly_equal": [
+      "body_mass",
+      "body_inertia",
+      "body_ipos",
+      "body_iquat",
+      "body_pos",
+      "body_quat",
+      "body_parentid",
+      "jnt_axis",
+      "jnt_pos",
+      "jnt_range",
+      "jnt_stiffness",
+      "dof_damping",
+      "dof_armature",
+      "dof_frictionloss",
+      "actuator_gainprm",
+      "actuator_biasprm",
+      "qpos0"
+    ],
+    "passive_files_unchanged": 78,
+    "passive_asset_hash": "07d170db065fc9da2a14535d68b67c74ad2aa15345d8ccfac50575c32b19fad6",
+    "entry_sha256": {
+      "rigid/usd/a3u_29dof.usd": "00a3048846f298d44abe780f13119ab3adfc2372330f95a3b9546731c7c567a9",
+      "rigid/urdf/a3u_29dof.urdf": "882749cd57fd423743c9747d778315faf313b04146e5289a1f4c38388c4743a6",
+      "rigid/mjcf/a3u_29dof.xml": "5db23edd45e6386b5c4efb086eb1ad1661651df33976678c7381d1d4712618ae",
+      "rigid/source/hand_collision.json": "91a9912fb31b7b27deb751c401cfeaad57e4cd107cad9f2579d97f2610d6bd26"
+    }
+  },
+  "rigid": {
+    "bodies": 30,
+    "active_joints": 29,
+    "colliders": 75,
+    "meshes": 72,
+    "cylinders": 3,
+    "added_exclusions": 0
+  },
+  "passive": {
+    "files": 79,
+    "unchanged": false,
+    "asset_hash": "1de63b8a0a0274cfeb8c7689c2d93ab96ef1f44f8101a4358fe8250b05e4f1a3",
+    "asset_hash_scope": "Current waist-repair version; direct per-file verification against passive_current_files.json.",
+    "byte_identical_files_from_pre_waist": 75,
+    "changed_files": [
+      "urdf/model.urdf",
+      "mjcf/a3u_29dof.xml",
+      "usd/a3u_29dof_mjcf/a3u_29dof.usda"
+    ],
+    "added_files": [
+      "meshes/torso_rigid_waist.obj"
+    ],
+    "validation": "passive_waist_validation.json",
+    "original_baseline": "passive_files.json",
+    "historical_color_change": "passive_urdf_display.json"
+  },
+  "dense_geometry_scan": {
+    "mjcf": {
+      "left": {
+        "poses": 50401,
+        "bad_examples": [],
+        "max_depth_m": 0
+      },
+      "right": {
+        "poses": 50401,
+        "bad_examples": [],
+        "max_depth_m": 0
+      }
+    },
+    "urdf": {
+      "left": {
+        "poses": 50401,
+        "bad_examples": [],
+        "max_depth_m": 0
+      },
+      "right": {
+        "poses": 50401,
+        "bad_examples": [],
+        "max_depth_m": 0
+      }
+    },
+    "usd": {
+      "left": {
+        "poses": 50401,
+        "bad_examples": [],
+        "max_depth_m": 0
+      },
+      "right": {
+        "poses": 50401,
+        "bad_examples": [],
+        "max_depth_m": 0
+      }
+    }
+  },
+  "production_parameter_scan": {
+    "mjcf": {
+      "left": {
+        "poses": 20201,
+        "bad_examples": [],
+        "max_depth_m": 0
+      },
+      "right": {
+        "poses": 20201,
+        "bad_examples": [],
+        "max_depth_m": 0
+      }
+    },
+    "usd": {
+      "left": {
+        "poses": 20201,
+        "bad_examples": [],
+        "max_depth_m": 0
+      },
+      "right": {
+        "poses": 20201,
+        "bad_examples": [],
+        "max_depth_m": 0
+      }
+    }
+  },
+  "common_and_limits": {
+    "mjcf": {
+      "format": "mjcf",
+      "poses": 6241,
+      "files": [
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/normal_walk1.npz",
+          "sha256": "257fdf6cbd269d44ba09ddba72970bd9e0bdbb7eae4ea7bb5f9c20f9330716e9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/veryslow_walk2.npz",
+          "sha256": "06427d524c546b386e59bedddf1a60e2e3e7efd20ed7dcc466b41301d33bbce9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/continue_turn.npz",
+          "sha256": "61af1f732bb495c27896648ae8fb6f384c8491d18b754796dbf64c82d55cc2f9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/left_leg_on_air.npz",
+          "sha256": "d2d2ca93dd47509c53c2f1ce02f28b7ac5f80630b9c5f3af92b60d6e6f2ce069",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/wanyao90.npz",
+          "sha256": "e41ed056b95e231f5aaa6289be08f1b544f0ff7604ea85694297bb0ad0f5d0c9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/wanyao120.npz",
+          "sha256": "a8e1ea7981d0a973931914c75344a13998988dfa39c2bceccf9b8c69904b7d86",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/touch_toe1.npz",
+          "sha256": "44f0cf846edf19e7c0f447c94135ac1732ff1f8ad199905340a1e8021137b354",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/kneel_down4.npz",
+          "sha256": "2869b5ce18885331a9c659686bfa57f9befd21ddb898e6a98b43dfa81d7b1a75",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/kneel_down5.npz",
+          "sha256": "022621b4015647926138b38168eaab87db81c83737b195bcb795d6f6ec5e03d7",
+          "frames": 300
+        }
+      ],
+      "target_bad_frames": 0,
+      "target_examples": [],
+      "other_wrist_contact_frames": 109,
+      "other_examples": [
+        {
+          "case": "coupled_sweep/left_wrist/0",
+          "contacts": [
+            [
+              "left_wrist",
+              [
+                "left_elbow_Link",
+                "left_wrist_yaw_Link"
+              ],
+              0.008475822401192906
+            ]
+          ]
+        },
+        {
+          "case": "coupled_sweep/left_wrist/1",
+          "contacts": [
+            [
+              "left_wrist",
+              [
+                "left_elbow_Link",
+                "left_wrist_yaw_Link"
+              ],
+              0.0005774700183459602
+            ],
+            [
+              "left_wrist",
+              [
+                "left_elbow_Link",
+                "left_wrist_yaw_Link"
+              ],
+              0.0005774700183459602
+            ],
+            [
+              "left_wrist",
+              [
+                "left_elbow_Link",
+                "left_wrist_yaw_Link"
+              ],
+              0.0005774700183459602
+            ]
+          ]
+        },
+        {
+          "case": "coupled_sweep/left_wrist/7",
+          "contacts": [
+            [
+              "left_wrist",
+              [
+                "left_elbow_Link",
+                "left_wrist_yaw_Link"
+              ],
+              0.006464069914365322
+            ]
+          ]
+        }
+      ]
+    },
+    "urdf": {
+      "format": "urdf",
+      "poses": 6241,
+      "files": [
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/normal_walk1.npz",
+          "sha256": "257fdf6cbd269d44ba09ddba72970bd9e0bdbb7eae4ea7bb5f9c20f9330716e9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/veryslow_walk2.npz",
+          "sha256": "06427d524c546b386e59bedddf1a60e2e3e7efd20ed7dcc466b41301d33bbce9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/continue_turn.npz",
+          "sha256": "61af1f732bb495c27896648ae8fb6f384c8491d18b754796dbf64c82d55cc2f9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/left_leg_on_air.npz",
+          "sha256": "d2d2ca93dd47509c53c2f1ce02f28b7ac5f80630b9c5f3af92b60d6e6f2ce069",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/wanyao90.npz",
+          "sha256": "e41ed056b95e231f5aaa6289be08f1b544f0ff7604ea85694297bb0ad0f5d0c9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/wanyao120.npz",
+          "sha256": "a8e1ea7981d0a973931914c75344a13998988dfa39c2bceccf9b8c69904b7d86",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/touch_toe1.npz",
+          "sha256": "44f0cf846edf19e7c0f447c94135ac1732ff1f8ad199905340a1e8021137b354",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/kneel_down4.npz",
+          "sha256": "2869b5ce18885331a9c659686bfa57f9befd21ddb898e6a98b43dfa81d7b1a75",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/kneel_down5.npz",
+          "sha256": "022621b4015647926138b38168eaab87db81c83737b195bcb795d6f6ec5e03d7",
+          "frames": 300
+        }
+      ],
+      "target_bad_frames": 0,
+      "target_examples": [],
+      "other_wrist_contact_frames": 110,
+      "other_examples": [
+        {
+          "case": "coupled_sweep/left_wrist/0",
+          "contacts": [
+            [
+              "left_wrist",
+              [
+                "left_elbow_Link",
+                "left_wrist_yaw_Link"
+              ],
+              0.008475844236434518
+            ]
+          ]
+        },
+        {
+          "case": "coupled_sweep/left_wrist/1",
+          "contacts": [
+            [
+              "left_wrist",
+              [
+                "left_elbow_Link",
+                "left_wrist_yaw_Link"
+              ],
+              0.0005777487757326376
+            ]
+          ]
+        },
+        {
+          "case": "coupled_sweep/left_wrist/7",
+          "contacts": [
+            [
+              "left_wrist",
+              [
+                "left_elbow_Link",
+                "left_wrist_yaw_Link"
+              ],
+              0.006464070425767906
+            ]
+          ]
+        }
+      ]
+    },
+    "usd": {
+      "format": "usd",
+      "poses": 6241,
+      "files": [
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/normal_walk1.npz",
+          "sha256": "257fdf6cbd269d44ba09ddba72970bd9e0bdbb7eae4ea7bb5f9c20f9330716e9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/veryslow_walk2.npz",
+          "sha256": "06427d524c546b386e59bedddf1a60e2e3e7efd20ed7dcc466b41301d33bbce9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/continue_turn.npz",
+          "sha256": "61af1f732bb495c27896648ae8fb6f384c8491d18b754796dbf64c82d55cc2f9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261102/left_leg_on_air.npz",
+          "sha256": "d2d2ca93dd47509c53c2f1ce02f28b7ac5f80630b9c5f3af92b60d6e6f2ce069",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/wanyao90.npz",
+          "sha256": "e41ed056b95e231f5aaa6289be08f1b544f0ff7604ea85694297bb0ad0f5d0c9",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/wanyao120.npz",
+          "sha256": "a8e1ea7981d0a973931914c75344a13998988dfa39c2bceccf9b8c69904b7d86",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/touch_toe1.npz",
+          "sha256": "44f0cf846edf19e7c0f447c94135ac1732ff1f8ad199905340a1e8021137b354",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/kneel_down4.npz",
+          "sha256": "2869b5ce18885331a9c659686bfa57f9befd21ddb898e6a98b43dfa81d7b1a75",
+          "frames": 300
+        },
+        {
+          "path": "/home/yanbo/work/code/crc/gmt/data/v2-1105/xsens/20261103/kneel_down5.npz",
+          "sha256": "022621b4015647926138b38168eaab87db81c83737b195bcb795d6f6ec5e03d7",
+          "frames": 300
+        }
+      ],
+      "target_bad_frames": 0,
+      "target_examples": [],
+      "other_wrist_contact_frames": 109,
+      "other_examples": [
+        {
+          "case": "coupled_sweep/left_wrist/0",
+          "contacts": [
+            [
+              "left_wrist",
+              [
+                "_World_envs_env_0_Robot_Geometry_pelvis_link_waist_yaw_Link_waist_roll_Link_torso_Link_left_shoulder_pitch_Link_left_shoulder_roll_Link_left_shoulder_yaw_Link_left_elbow_Link",
+                "_World_envs_env_0_Robot_Geometry_pelvis_link_waist_yaw_Link_waist_roll_Link_torso_Link_left_shoulder_pitch_Link_left_shoulder_roll_Link_left_shoulder_yaw_Link_left_elbow_Link_left_wrist_roll_Link_left_wrist_pitch_Link_left_wrist_yaw_Link"
+              ],
+              0.008475822981600628
+            ]
+          ]
+        },
+        {
+          "case": "coupled_sweep/left_wrist/1",
+          "contacts": [
+            [
+              "left_wrist",
+              [
+                "_World_envs_env_0_Robot_Geometry_pelvis_link_waist_yaw_Link_waist_roll_Link_torso_Link_left_shoulder_pitch_Link_left_shoulder_roll_Link_left_shoulder_yaw_Link_left_elbow_Link",
+                "_World_envs_env_0_Robot_Geometry_pelvis_link_waist_yaw_Link_waist_roll_Link_torso_Link_left_shoulder_pitch_Link_left_shoulder_roll_Link_left_shoulder_yaw_Link_left_elbow_Link_left_wrist_roll_Link_left_wrist_pitch_Link_left_wrist_yaw_Link"
+              ],
+              0.0005774705426925264
+            ]
+          ]
+        },
+        {
+          "case": "coupled_sweep/left_wrist/7",
+          "contacts": [
+            [
+              "left_wrist",
+              [
+                "_World_envs_env_0_Robot_Geometry_pelvis_link_waist_yaw_Link_waist_roll_Link_torso_Link_left_shoulder_pitch_Link_left_shoulder_roll_Link_left_shoulder_yaw_Link_left_elbow_Link",
+                "_World_envs_env_0_Robot_Geometry_pelvis_link_waist_yaw_Link_waist_roll_Link_torso_Link_left_shoulder_pitch_Link_left_shoulder_roll_Link_left_shoulder_yaw_Link_left_elbow_Link_left_wrist_roll_Link_left_wrist_pitch_Link_left_wrist_yaw_Link"
+              ],
+              0.006464069807311068
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "hand_coverage": [
+    {
+      "side": "left",
+      "parts": 9,
+      "surface_sample_count": 50000,
+      "visual_surface_inside_fraction": 0.9948,
+      "visual_surface_within_0_5mm_fraction": 1.0,
+      "max_visual_surface_distance_mm": 0.27776329207733264,
+      "p99_visual_surface_distance_mm": 0.0,
+      "volume_sample_count": 60578,
+      "original_hand_volume_retained_fraction": 0.4816104856548582,
+      "thumb_web_probe_count": 4767,
+      "thumb_web_probe_filled_fraction": 0.0,
+      "thumb_web_probe_bounds_m": [
+        [
+          0.145,
+          -0.01,
+          0.065
+        ],
+        [
+          0.18,
+          0.01,
+          0.09
+        ]
+      ]
+    },
+    {
+      "side": "right",
+      "parts": 9,
+      "surface_sample_count": 50000,
+      "visual_surface_inside_fraction": 0.99476,
+      "visual_surface_within_0_5mm_fraction": 1.0,
+      "max_visual_surface_distance_mm": 0.2613465017363067,
+      "p99_visual_surface_distance_mm": 0.0,
+      "volume_sample_count": 64829,
+      "original_hand_volume_retained_fraction": 0.4403122059572105,
+      "thumb_web_probe_count": 7637,
+      "thumb_web_probe_filled_fraction": 0.0,
+      "thumb_web_probe_bounds_m": [
+        [
+          0.145,
+          -0.01,
+          0.065
+        ],
+        [
+          0.18,
+          0.01,
+          0.09
+        ]
+      ]
+    }
+  ],
+  "gpu_runtime": {
+    "usd": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/rigid/usd/a3u_29dof.usd",
+    "usd_sha256": "00a3048846f298d44abe780f13119ab3adfc2372330f95a3b9546731c7c567a9",
+    "dt": 0.001,
+    "decimation": 20,
+    "control_steps": 100,
+    "sphere_scaling": {
+      "count": 12,
+      "max_world_axis_spread": 4.440892098500626e-16,
+      "max_world_unit_scale_error": 4.440892098500626e-16,
+      "warning_note": "Newton's strict scale-axis equality test can report non-uniform sphere scaling for floating-point decomposition residuals; all measured world-space singular values equal one within 1e-12."
+    },
+    "joint_names": [
+      "left_hip_pitch_joint",
+      "right_hip_pitch_joint",
+      "waist_yaw_joint",
+      "left_hip_roll_joint",
+      "right_hip_roll_joint",
+      "waist_roll_joint",
+      "left_hip_yaw_joint",
+      "right_hip_yaw_joint",
+      "waist_pitch_joint",
+      "left_knee_joint",
+      "right_knee_joint",
+      "left_shoulder_pitch_joint",
+      "right_shoulder_pitch_joint",
+      "left_ankle_pitch_joint",
+      "right_ankle_pitch_joint",
+      "left_shoulder_roll_joint",
+      "right_shoulder_roll_joint",
+      "left_ankle_roll_joint",
+      "right_ankle_roll_joint",
+      "left_shoulder_yaw_joint",
+      "right_shoulder_yaw_joint",
+      "left_elbow_joint",
+      "right_elbow_joint",
+      "left_wrist_roll_joint",
+      "right_wrist_roll_joint",
+      "left_wrist_pitch_joint",
+      "right_wrist_pitch_joint",
+      "left_wrist_yaw_joint",
+      "right_wrist_yaw_joint"
+    ],
+    "body_names": [
+      "pelvis_link",
+      "left_hip_pitch_Link",
+      "right_hip_pitch_Link",
+      "waist_yaw_Link",
+      "left_hip_roll_Link",
+      "right_hip_roll_Link",
+      "waist_roll_Link",
+      "left_hip_yaw_Link",
+      "right_hip_yaw_Link",
+      "torso_Link",
+      "left_knee_Link",
+      "right_knee_Link",
+      "left_shoulder_pitch_Link",
+      "right_shoulder_pitch_Link",
+      "left_ankle_pitch_Link",
+      "right_ankle_pitch_Link",
+      "left_shoulder_roll_Link",
+      "right_shoulder_roll_Link",
+      "left_ankle_roll_Link",
+      "right_ankle_roll_Link",
+      "left_shoulder_yaw_Link",
+      "right_shoulder_yaw_Link",
+      "left_elbow_Link",
+      "right_elbow_Link",
+      "left_wrist_roll_Link",
+      "right_wrist_roll_Link",
+      "left_wrist_pitch_Link",
+      "right_wrist_pitch_Link",
+      "left_wrist_yaw_Link",
+      "right_wrist_yaw_Link"
+    ],
+    "num_joints": 29,
+    "num_bodies": 30,
+    "passed": true,
+    "physics_steps": 2000,
+    "min_root_height": 0.5084699988365173,
+    "max_joint_speed": 4.026671409606934,
+    "final_root_state": [
+      [
+        2.541816473007202,
+        -0.0018987935036420822,
+        0.5085276365280151,
+        0.0009801225969567895,
+        0.6053385138511658,
+        2.6875115509028547e-05,
+        0.7959675788879395,
+        2.1340503692626953,
+        -0.002568345982581377,
+        -2.3176660537719727,
+        -0.00388412200845778,
+        2.8514952659606934,
+        0.0034996974281966686
+      ],
+      [
+        -0.4581314027309418,
+        -0.0019030877156183124,
+        0.5084699988365173,
+        0.0011225896887481213,
+        0.6052980422973633,
+        0.0001842865749495104,
+        0.7959980964660645,
+        2.139580726623535,
+        -0.0020537793170660734,
+        -2.3112688064575195,
+        -0.02079138346016407,
+        2.8528213500976562,
+        0.01161546166986227
+      ]
+    ]
+  },
+  "regression": {
+    "passed": 33,
+    "subtests_passed": 68,
+    "viewer_native_ui_checks": {
+      "space_pauses": true,
+      "C_toggles_contact_points": true,
+      "F_toggles_contact_forces": true,
+      "1_toggles_visual_group": true,
+      "3_toggles_collision_group": true,
+      "native_joint_slider_updates_qpos": true
+    }
+  },
+  "limitations": [
+    "Geometry diagnostics use midphase off and gap=0 with tight CCD; production CCD/gap independently checked; asset physics settings unchanged.",
+    "Extreme wrist folding can produce legitimate hand/forearm contacts.",
+    "Surface coverage is deterministic area-weighted sampling with Euclidean distance, not an exhaustive continuous surface proof.",
+    "GPU test checks load/finite states only; fixed PD tips forward, not policy standing validation."
+  ],
+  "prior_wrist_report": "wrist_validation_before_hand.json",
+  "artifacts": "GMT tmp/a3u_hand_refine",
+  "native_mjcf_gap_fix": {
+    "date": "2026-11-11",
+    "before_mjcf_sha256": "5db23edd45e6386b5c4efb086eb1ad1661651df33976678c7381d1d4712618ae",
+    "after_mjcf_sha256": "018721641ac746ce07914e4a64495828c782d12ba85d6dfbb0bf4abe8c9fc0ee",
+    "changed_geoms": 75,
+    "old_gap_m": 0.10000000149011612,
+    "new_gap_m": 0,
+    "default_pose_contacts_before": 1563,
+    "default_pose_contacts_after": 0,
+    "other_mjcf_xml_attributes_unchanged": true,
+    "rigid_usd_urdf_unchanged": true,
+    "passive_78_files_unchanged": true,
+    "targeted_tests_passed": 16,
+    "subtests_passed": 68,
+    "scope": "Export builder only; USD and training builder not changed. Earlier scan/runtime records refer to their recorded configurations."
+  },
+  "viewer": {
+    "entry": "python -m mujoco.viewer --mjcf=<MJCF or URDF>",
+    "custom_inspector_removed": true
+  },
+  "shared_stl_export": {
+    "report": "rigid_shared_stl.json",
+    "usd_unchanged": true,
+    "passive_unchanged": true
+  }
+}

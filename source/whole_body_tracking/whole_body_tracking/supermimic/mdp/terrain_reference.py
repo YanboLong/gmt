@@ -14,7 +14,7 @@ import torch
 import torch.nn.functional as F
 
 from .geometry import heading, quat_exp, quat_inv, quat_log, quat_mul, rotate, unit_quat
-from .kinematics import ASSET
+from .kinematics import MJCF
 
 
 def _foot_colliders(path):
@@ -27,7 +27,8 @@ def _foot_colliders(path):
             raise ValueError(f"Missing {side} ankle-roll link in {path}")
         geoms = [g for g in body.findall("geom") if g.get("name", "").startswith(f"{side}_foot")]
         if not geoms or any(g.get("type") != "sphere" for g in geoms):
-            raise ValueError("Terrain targets currently require A3U's explicitly named spherical foot colliders")
+            # Legacy rigid USD uses three convex sole meshes per foot.
+            return _passive_foot_colliders(path)
         positions.append([[float(x) for x in g.get("pos", "0 0 0").split()] for g in geoms])
         radii.append([float(g.get("size").split()[0]) for g in geoms])
     if len(positions[0]) != len(positions[1]):
@@ -69,6 +70,10 @@ def _passive_foot_colliders(path):
                 samples, radius = [np.array([0., 0., z]) for z in axis], float(size[0])
             elif kind == mujoco.mjtGeom.mjGEOM_BOX:
                 samples, radius = list(product(*[(-s, s) for s in size])), 0.0
+            elif kind == mujoco.mjtGeom.mjGEOM_MESH:
+                mesh = model.geom_dataid[geom]
+                start, count = model.mesh_vertadr[mesh], model.mesh_vertnum[mesh]
+                samples, radius = model.mesh_vert[start:start + count], 0.0
             else:
                 raise ValueError(f"Unsupported passive foot collider {model.geom(geom).name}: {kind}")
             rotation = data.geom_xmat[geom].reshape(3, 3)
@@ -121,7 +126,7 @@ class TerrainReferenceAdapter:
         self.math, self.terrain = math, terrain
         self.iterations, self.chunk_size, self.damping = iterations, chunk_size, damping
         self.mjcf = Path(mjcf) if mjcf is not None else Path(
-            getattr(math.kinematics, "mjcf_path", ASSET / "mjcf/a3_ultra_t3d0.xml")
+            getattr(math.kinematics, "mjcf_path", MJCF)
         )
         passive = math.layout.joints > math.layout.action_dim
         points, radius = (_passive_foot_colliders if passive else _foot_colliders)(self.mjcf)

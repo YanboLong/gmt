@@ -78,7 +78,7 @@ GMT replay 的 `action` 是已保存的 pre-reset `next_state[..., physical_dim:
 
 `6a9ba33` 增加左右前掌、脚趾四个被动关节。主动动作仍 29，仿真 q/dq 各 33，状态（含上一动作）从 100 变为 108；世界模型输入从 221 变为 241、输出从 70 变为 78，critic 输入从 1002 变为 1022。Actor 的 93×10 本体历史、640 命令、40 FSQ token 和 29 输出不变，运动文件仍只需主动 29 关节，参考被动坐标补零。
 
-新资产独立保存在 `source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_passive_feet/`，USD 选择 `Physics=mujoco`，FK 读取同目录 MJCF。资产内原生前掌弹簧刚度/阻尼为 2396.666 / 1.51683722，脚趾为 27.58407 / 0.0686125693；armature 分别为 1e-4 / 3e-5。GMT 被动关节 PD 设置为零，避免重复叠加资产中的弹簧。参考中 A3 MJCF 仍指向旧 data 路径的问题也没有照搬。
+新资产独立保存在 `source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/passive/`，USD 选择 `Physics=mujoco`，FK 读取同目录 MJCF。资产内原生前掌弹簧刚度/阻尼为 2396.666 / 1.51683722，脚趾为 27.58407 / 0.0686125693；armature 分别为 1e-4 / 3e-5。GMT 被动关节 PD 设置为零，避免重复叠加资产中的弹簧。参考中 A3 MJCF 仍指向旧 data 路径的问题也没有照搬。
 
 数值防护在两个平地 GMT 任务启用：非有限物理转移立即结束，日志清零，回放保存有限占位并以 `physics_valid=False` 排除世界模型归一化、窗口损失和想象起点。采样归一化回报饱和到 [-3.2,1]，logits 限制到 [-80,80]，清理非法 history 并保护分母。极端回报的优先级会改变；正常范围内保持原 50/40/10 混合和 GMT 同 bin 聚合/短尾修复。这不是对动力学发散根因的替代修复。
 

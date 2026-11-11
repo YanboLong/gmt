@@ -4,9 +4,10 @@ import math
 import unittest
 import xml.etree.ElementTree as ET
 from dataclasses import replace
-from pathlib import Path
 
 import torch
+
+from whole_body_tracking.assets import A3U_SENSOR_URDF
 from whole_body_tracking.supermimic.mdp.depth_camera import (
     DepthCameraCfg,
     LocalMapCfg,
@@ -23,11 +24,7 @@ from whole_body_tracking.supermimic.mdp.geometry import quat_exp, quat_mul, rota
 class DepthCameraTests(unittest.TestCase):
     def test_mount_matches_robot_asset_and_looks_down_65_degrees(self):
         cfg = DepthCameraCfg()
-        asset = Path(__file__).resolve().parents[1] / (
-            "source/whole_body_tracking/whole_body_tracking/assets/"
-            "a3_ultra_description/urdf/a3u_t3d0_collision_opt.urdf"
-        )
-        joint = ET.parse(asset).getroot().find("joint[@name='D415_in_torso_joint']")
+        joint = ET.parse(A3U_SENSOR_URDF).getroot().find("joint[@name='D415_in_torso_joint']")
         self.assertEqual(joint.find("parent").get("link"), cfg.parent_body)
         self.assertEqual(tuple(map(float, joint.find("origin").get("xyz").split())), cfg.mount_position)
         self.assertEqual(tuple(map(float, joint.find("origin").get("rpy").split())), cfg.mount_rpy)

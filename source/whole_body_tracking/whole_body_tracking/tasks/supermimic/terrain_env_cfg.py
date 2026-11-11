@@ -11,8 +11,8 @@ from isaaclab.sensors.ray_caster.patterns import PinholeCameraPatternCfg
 from isaaclab.terrains import SubTerrainBaseCfg, TerrainGeneratorCfg, TerrainImporterCfg
 from isaaclab.utils import configclass
 
+from whole_body_tracking.assets import A3U_PASSIVE_USD
 from whole_body_tracking.supermimic.mdp.depth_camera import DepthCameraCfg
-from whole_body_tracking.supermimic.mdp.kinematics import USD
 from whole_body_tracking.supermimic.mdp.terrain import stepped_tile_mesh
 from whole_body_tracking.tasks.tracking.a3u_tracking_env_cfg import A3USceneCfg
 
@@ -62,8 +62,10 @@ def _body_path_in_usd(usd_path, body_name, variants=()):
     return str(matches[0])
 
 
-def d415_sensor_cfg(camera=None, robot_usd=USD, *, resolve_mount=False, robot_variants=None):
+def d415_sensor_cfg(camera=None, robot_usd=A3U_PASSIVE_USD, *, resolve_mount=False, robot_variants=None):
     camera = camera or DepthCameraCfg()
+    if robot_variants is None and Path(robot_usd) == A3U_PASSIVE_USD:
+        robot_variants = {"Physics": "mujoco"}
     # Configuration is imported before SimulationApp starts for Kit/PhysX.
     # Do not import pxr or open a USD stage until DepthEnv is constructed.
     relative_path = (

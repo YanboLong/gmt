@@ -1,0 +1,435 @@
+{
+  "date": "2026-11-11",
+  "asset_hash": "1de63b8a0a0274cfeb8c7689c2d93ab96ef1f44f8101a4358fe8250b05e4f1a3",
+  "geometry": {
+    "changed_bodies": [
+      "pelvis_link",
+      "torso_Link"
+    ],
+    "cylinder": {
+      "pos_m": [
+        0.0,
+        0.0,
+        -0.17499999701976776
+      ],
+      "quat_wxyz": [
+        0.7071067811865475,
+        0.7071067811865475,
+        0.0,
+        0.0
+      ],
+      "radius_m": 0.054999999701976776,
+      "length_m": 0.10000000149011612
+    },
+    "torso_vertices": 64,
+    "torso_faces": 124,
+    "removed_filter": [
+      "pelvis_link",
+      "torso_Link"
+    ],
+    "retained_legacy_collider_path": "pelvis_sparse_contained_sphere now has Cylinder type; path retained for variant physics bindings",
+    "source": "rigid/mjcf/a3u_29dof.xml"
+  },
+  "invariance": {
+    "changed_files": [
+      "urdf/model.urdf",
+      "mjcf/a3u_29dof.xml",
+      "usd/a3u_29dof_mjcf/a3u_29dof.usda"
+    ],
+    "added_files": [
+      "meshes/torso_rigid_waist.obj"
+    ],
+    "byte_identical_files": 75,
+    "usd_variants": {
+      "mujoco": {
+        "only_target_geometry_and_filter_changed": true,
+        "changed_attributes": [
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "xformOp:orient"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "xformOp:translate"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "extent"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "height"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "axis"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "radius"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/torso_Link_collision_v6_00/torso_Link_collision_v6_00",
+            "faceVertexIndices"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/torso_Link_collision_v6_00/torso_Link_collision_v6_00",
+            "points"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/torso_Link_collision_v6_00/torso_Link_collision_v6_00",
+            "faceVertexCounts"
+          ]
+        ]
+      },
+      "physics": {
+        "only_target_geometry_and_filter_changed": true,
+        "changed_attributes": [
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "xformOp:orient"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "xformOp:translate"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "extent"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "height"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "axis"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "radius"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/torso_Link_collision_v6_00/torso_Link_collision_v6_00",
+            "faceVertexIndices"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/torso_Link_collision_v6_00/torso_Link_collision_v6_00",
+            "points"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/torso_Link_collision_v6_00/torso_Link_collision_v6_00",
+            "faceVertexCounts"
+          ]
+        ]
+      },
+      "physx": {
+        "only_target_geometry_and_filter_changed": true,
+        "changed_attributes": [
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "xformOp:orient"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "xformOp:translate"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "extent"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "height"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "axis"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/pelvis_sparse_contained_sphere",
+            "radius"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/torso_Link_collision_v6_00/torso_Link_collision_v6_00",
+            "faceVertexIndices"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/torso_Link_collision_v6_00/torso_Link_collision_v6_00",
+            "points"
+          ],
+          [
+            "/tn__A3T25_W8/Geometry/pelvis_link/waist_yaw_Link/waist_roll_Link/torso_Link/torso_Link_collision_v6_00/torso_Link_collision_v6_00",
+            "faceVertexCounts"
+          ]
+        ]
+      }
+    },
+    "native_models": {
+      "urdf": {
+        "physical_arrays_exactly_equal": [
+          "body_mass",
+          "body_inertia",
+          "body_iquat",
+          "body_ipos",
+          "body_pos",
+          "body_quat",
+          "jnt_axis",
+          "jnt_pos",
+          "jnt_range",
+          "jnt_stiffness",
+          "dof_damping",
+          "dof_armature",
+          "dof_frictionloss",
+          "actuator_gainprm",
+          "actuator_biasprm",
+          "qpos0"
+        ],
+        "unedited_geom_arrays_equal": true,
+        "old_excludes": 0,
+        "new_excludes": 0
+      },
+      "mjcf": {
+        "physical_arrays_exactly_equal": [
+          "body_mass",
+          "body_inertia",
+          "body_iquat",
+          "body_ipos",
+          "body_pos",
+          "body_quat",
+          "jnt_axis",
+          "jnt_pos",
+          "jnt_range",
+          "jnt_stiffness",
+          "dof_damping",
+          "dof_armature",
+          "dof_frictionloss",
+          "actuator_gainprm",
+          "actuator_biasprm",
+          "qpos0"
+        ],
+        "unedited_geom_arrays_equal": true,
+        "old_excludes": 15,
+        "new_excludes": 14
+      }
+    },
+    "usd_training_dynamics_exactly_equal": true
+  },
+  "dense_scan": {
+    "urdf": {
+      "poses": 78921,
+      "penetrating_poses": 0,
+      "maximum_penetration_m": 0.0,
+      "examples": [],
+      "seconds": 4.429104537703097
+    },
+    "mjcf": {
+      "poses": 78921,
+      "penetrating_poses": 0,
+      "maximum_penetration_m": 0.0,
+      "examples": [],
+      "seconds": 4.4099997179582715
+    },
+    "usd": {
+      "poses": 78921,
+      "penetrating_poses": 0,
+      "maximum_penetration_m": 0.0,
+      "examples": [],
+      "seconds": 3.662713013123721
+    },
+    "native_urdf": {
+      "poses": 78921,
+      "penetrating_poses": 0,
+      "maximum_penetration_m": 0.0,
+      "examples": [],
+      "seconds": 4.357351770624518
+    },
+    "old_native_urdf": {
+      "poses": 4913,
+      "penetrating_poses": 2036,
+      "maximum_penetration_m": 0.03200599260541818,
+      "examples": [
+        {
+          "q": [
+            -2.6179938779914944,
+            -0.3490658503988659,
+            -0.034906585039886584
+          ],
+          "depth_m": 0.00041178975800167106
+        },
+        {
+          "q": [
+            -2.6179938779914944,
+            -0.3490658503988659,
+            0.021816615649929094
+          ],
+          "depth_m": 0.003002110197156002
+        },
+        {
+          "q": [
+            -2.6179938779914944,
+            -0.3490658503988659,
+            0.07853981633974483
+          ],
+          "depth_m": 0.0059717492431373975
+        },
+        {
+          "q": [
+            -2.6179938779914944,
+            -0.3490658503988659,
+            0.13526301702956056
+          ],
+          "depth_m": 0.009311154580122535
+        }
+      ],
+      "seconds": 0.27834392059594393
+    }
+  },
+  "native_urdf_all_pairs_scan": {
+    "before": {
+      "pelvis_link / torso_Link": {
+        "poses": 2036,
+        "max_depth_mm": 32.00599260541818
+      },
+      "left_hip_pitch_Link / torso_Link": {
+        "poses": 1,
+        "max_depth_mm": 0.043705714780895855
+      }
+    },
+    "after": {}
+  },
+  "regression": {
+    "passed": 23,
+    "warnings": 76,
+    "seconds": 11.3
+  },
+  "gpu_runtime": {
+    "usd": "/home/yanbo/work/code/crc/gmt/source/whole_body_tracking/whole_body_tracking/assets/a3_ultra_description/passive/usd/a3u_29dof_mjcf/a3u_29dof.usda",
+    "usd_sha256": "f0bd92e60388e0acab0c7b87034b3b4b49f8942541e0551ce53c1b486fa988ef",
+    "dt": 0.001,
+    "decimation": 20,
+    "control_steps": 100,
+    "sphere_scaling": {
+      "count": 0,
+      "max_world_axis_spread": 0.0,
+      "max_world_unit_scale_error": 0.0,
+      "warning_note": "Newton's strict scale-axis equality test can report non-uniform sphere scaling for floating-point decomposition residuals; all measured world-space singular values equal one within 1e-12."
+    },
+    "joint_names": [
+      "left_hip_pitch_joint",
+      "right_hip_pitch_joint",
+      "waist_yaw_joint",
+      "left_hip_roll_joint",
+      "right_hip_roll_joint",
+      "waist_roll_joint",
+      "left_hip_yaw_joint",
+      "right_hip_yaw_joint",
+      "waist_pitch_joint",
+      "left_knee_joint",
+      "right_knee_joint",
+      "left_shoulder_pitch_joint",
+      "right_shoulder_pitch_joint",
+      "left_ankle_pitch_joint",
+      "right_ankle_pitch_joint",
+      "left_shoulder_roll_joint",
+      "right_shoulder_roll_joint",
+      "left_ankle_roll_joint",
+      "right_ankle_roll_joint",
+      "left_shoulder_yaw_joint",
+      "right_shoulder_yaw_joint",
+      "left_elbow_joint",
+      "right_elbow_joint",
+      "left_wrist_roll_joint",
+      "right_wrist_roll_joint",
+      "left_wrist_pitch_joint",
+      "right_wrist_pitch_joint",
+      "left_wrist_yaw_joint",
+      "right_wrist_yaw_joint",
+      "left_foot_forefoot_joint",
+      "left_foot_toe_joint",
+      "right_foot_forefoot_joint",
+      "right_foot_toe_joint"
+    ],
+    "body_names": [
+      "pelvis_link",
+      "left_hip_pitch_Link",
+      "right_hip_pitch_Link",
+      "waist_yaw_Link",
+      "left_hip_roll_Link",
+      "right_hip_roll_Link",
+      "waist_roll_Link",
+      "left_hip_yaw_Link",
+      "right_hip_yaw_Link",
+      "torso_Link",
+      "left_knee_Link",
+      "right_knee_Link",
+      "left_shoulder_pitch_Link",
+      "right_shoulder_pitch_Link",
+      "left_ankle_pitch_Link",
+      "right_ankle_pitch_Link",
+      "left_shoulder_roll_Link",
+      "right_shoulder_roll_Link",
+      "left_ankle_roll_Link",
+      "right_ankle_roll_Link",
+      "left_shoulder_yaw_Link",
+      "right_shoulder_yaw_Link",
+      "left_elbow_Link",
+      "right_elbow_Link",
+      "left_wrist_roll_Link",
+      "right_wrist_roll_Link",
+      "left_wrist_pitch_Link",
+      "right_wrist_pitch_Link",
+      "left_wrist_yaw_Link",
+      "right_wrist_yaw_Link",
+      "left_foot_forefoot_Link",
+      "left_foot_toe_Link",
+      "right_foot_forefoot_Link",
+      "right_foot_toe_Link"
+    ],
+    "num_joints": 33,
+    "num_bodies": 34,
+    "passed": true,
+    "physics_steps": 2000,
+    "min_root_height": 0.47683829069137573,
+    "max_joint_speed": 23.134029388427734,
+    "final_root_state": [
+      [
+        2.5480620861053467,
+        0.002318653976544738,
+        0.47795218229293823,
+        -0.0008642381872050464,
+        0.6140434145927429,
+        4.0395923861069605e-05,
+        0.7892718315124512,
+        2.043163537979126,
+        -0.0032152016647160053,
+        -2.5254902839660645,
+        0.014842348173260689,
+        2.8995110988616943,
+        -0.021667929366230965
+      ],
+      [
+        -0.4523211121559143,
+        0.0026728170923888683,
+        0.47683829069137573,
+        -0.0026786383241415024,
+        0.6146004796028137,
+        -0.0008056441438384354,
+        0.7888336181640625,
+        2.0253517627716064,
+        -0.0013568720314651728,
+        -2.5456044673919678,
+        -0.03370419517159462,
+        2.9110705852508545,
+        0.02111193537712097
+      ]
+    ]
+  },
+  "idempotent_regeneration": true,
+  "limitations": [
+    "Finite grid/random sampling does not prove absence of penetration for every continuous pose.",
+    "All-pairs scan keeps non-waist joints at their default positions.",
+    "GPU test validates loading and finite simulation, not policy balance."
+  ],
+  "comparison_image": "passive_waist_comparison.png"
+}

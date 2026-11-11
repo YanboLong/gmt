@@ -1,4 +1,4 @@
-"""A3U 29-DOF training articulation. Contract matches sonic_for_a3 A3_024_CYLINDER_CFG."""
+"""Legacy rigid A3U with wrist collision geometry repair and shared Sonic actuator parameters."""
 import re
 
 import isaaclab.sim as sim_utils
@@ -6,7 +6,7 @@ from isaaclab.assets.articulation import ArticulationCfg
 from isaaclab_newton.sim.schemas import NewtonArticulationCfg
 from isaaclab_physx.sim.schemas import PhysxArticulationCfg
 
-from whole_body_tracking.assets import ASSET_DIR
+from whole_body_tracking.assets import A3U_RIGID_USD
 from whole_body_tracking.robots.a3u_names import JOINT_ORDER
 from whole_body_tracking.robots.actuator import ScaledImplicitActuatorCfg
 
@@ -53,8 +53,7 @@ BODY_ORDER = [
 
 A3U_CFG = ArticulationCfg(
     spawn=sim_utils.UsdFileCfg(
-        usd_path=f"{ASSET_DIR}/a3_ultra_description/usd/a3u_29dof.usd",
-        # variants={"Physics": "mujoco"},
+        usd_path=str(A3U_RIGID_USD),
         activate_contact_sensors=True,
         # Sim 6 importer parks convex collisions on instance prototypes.
         make_uninstanceable=True,
@@ -317,7 +316,9 @@ A3U_CFG = ArticulationCfg(
 )
 
 
-def _lookup(table: dict | float, name: str) -> float:
+def _lookup(table: dict[str, float] | float | None, name: str) -> float:
+    if table is None:
+        raise KeyError(name)
     if not isinstance(table, dict):
         return float(table)
     for pattern, value in table.items():
