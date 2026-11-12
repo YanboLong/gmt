@@ -20,6 +20,7 @@ class TrainEntrypointTest(unittest.TestCase):
             (["--task", "Tracking-Flat-A3U-SuperMimic-v0"], "rsl_rl/train.py"),
             (["--task", "Tracking-Terrain-A3U-SuperMimic-v0", "--check"], "rsl_rl/train.py"),
             (["--task=Tracking-Flat-A3U-Sonic-v0"], "rsl_rl/train.py"),
+            (["--task=Tracking-Flat-A3U-Sonic-v1", "--distributed"], "rsl_rl/train.py"),
             (["--task", "Tracking-Flat-G1-v0"], "rsl_rl/train.py"),
         )
         for task_args, backend in cases:

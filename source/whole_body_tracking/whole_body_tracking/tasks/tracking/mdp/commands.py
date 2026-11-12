@@ -165,85 +165,8 @@ class MotionCommand(CommandTerm):
             self.robot.find_bodies(self.cfg.body_names, preserve_order=True)[0], dtype=torch.long, device=self.device
         )
 
-        motion_files: list[str] = []
-        # config.yaml: (dataset_name, optional weight, files); None keeps global frame weighting.
-        folder_infos: list[tuple[str, float | None, list[str]]] | None = None
-
-        if self.cfg.motion_file:
-            from whole_body_tracking.utils.motion_data import resolve_motion_source
-
-            motion_files, folder_infos = resolve_motion_source(self.cfg.motion_file)
-
-        assert len(motion_files) > 0, "motion_file 必须指定包含动作的文件、目录或 YAML 配置"
-        print(f"[MotionCommand] Loading {len(motion_files)} motion files from {self.cfg.motion_file}", flush=True)
-
-        # CPU 逐文件加载 → 单次 cat → 一次上传 GPU，避免「每文件一个 MotionLoader@GPU + motion_tensors」双份显存。
-        motion_lengths_list: list[int] = []
-        motion_fps_list: list[float] = []
-        cpu_parts: dict[str, list[torch.Tensor]] = {attr: [] for attr in _MOTION_TENSOR_ATTRS}
-        for mf in motion_files:
-            loader = MotionLoader(
-                motion_file=mf,
-                body_indexes=self.body_indexes,
-                device="cpu",
-                joint_names=getattr(cfg, "reference_joint_names", None) or self.robot.joint_names,
-                body_names=self.cfg.body_names,
-            )
-            motion_lengths_list.append(loader.time_step_total)
-            motion_fps_list.append(loader.fps)
-            for attr in _MOTION_TENSOR_ATTRS:
-                cpu_parts[attr].append(getattr(loader, attr))
-            del loader
-
-        self.num_motions = len(motion_files)
-        self.motion_lengths = torch.tensor(motion_lengths_list, device=self.device, dtype=torch.long)
-        self.motion_offsets = torch.zeros(self.num_motions + 1, device=self.device, dtype=torch.long)
-        self.motion_offsets[1:] = torch.cumsum(self.motion_lengths, dim=0)
-        self.motion_tensors = {
-            attr: torch.cat(cpu_parts[attr], dim=0).to(self.device) for attr in _MOTION_TENSOR_ATTRS
-        }
-        del cpu_parts
-        self.motion_loaders = [
-            _MotionTensorSlice(
-                self.motion_tensors,
-                int(self.motion_offsets[i].item()),
-                int(self.motion_offsets[i + 1].item()),
-                motion_fps_list[i],
-            )
-            for i in range(self.num_motions)
-        ]
-        total_frames = int(self.motion_offsets[-1].item())
-        motion_bytes = sum(t.numel() * t.element_size() for t in self.motion_tensors.values())
-        print(
-            f"[MotionCommand] motion bank: {self.num_motions} files, {total_frames} frames, "
-            f"GPU ≈ {motion_bytes / (1024 ** 2):.1f} MiB (single copy)"
-        )
-        # 计算 episode 最大步数（timeout）
-        self.max_episode_steps = int(env.max_episode_length)
-        # 有效时长 = min(motion_length, timeout)，用于计算存活比例
-        self.motion_effective_lengths = torch.minimum(
-            self.motion_lengths, 
-            torch.tensor(self.max_episode_steps, device=self.device)
-        )
-        # Explicit dataset weights select folder priors; omitted weights preserve global frame weighting.
-        if folder_infos and folder_infos[0][1] is not None:
-            print(f"[MotionCommand] Sampling configuration: {len(folder_infos)} folders")
-            weights_list: list[float] = []
-            idx = 0
-            for _folder_name, folder_weight, file_paths in folder_infos:
-                n = len(file_paths)
-                folder_duration = float(self.motion_lengths[idx : idx + n].sum().item())
-                if folder_duration > 0:
-                    for i in range(n):
-                        weights_list.append(folder_weight * (self.motion_lengths[idx + i].float().item() / folder_duration))
-                else:
-                    weights_list.extend([folder_weight / n] * n)
-                idx += n
-            w = torch.tensor(weights_list, dtype=torch.float32, device=self.device)
-            self.motion_sample_weights = w / w.sum()
-        else:
-            self.motion_sample_weights = self.motion_lengths.float() / self.motion_lengths.sum().float()
-        self.adaptive_weights = self.motion_sample_weights.clone()
+        motion_files, folder_infos = self._resolve_motion_source()
+        motion_lengths_list = self._load_motion_bank(motion_files, folder_infos)
         self.time_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
         self.start_time_steps = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)  # 记录起始时间步
         # 起始帧，不随频率抖动平移；用于统计本段 episode 走过了哪些 bin。
@@ -267,41 +190,7 @@ class MotionCommand(CommandTerm):
         self._env_origins = env.scene.env_origins
         self._delta_pos_w = torch.zeros(self.num_envs, num_bodies, 3, device=self.device)
 
-        sim_dt = float(env.cfg.decimation * env.cfg.sim.dt)
-        bin_dur = self.cfg.adaptive_bin_duration_s
-        if bin_dur is not None and bin_dur > 0:
-            self.bin_counts = torch.tensor(
-                [
-                    max(1, int(math.ceil(length * sim_dt / bin_dur)))
-                    for length in motion_lengths_list
-                ],
-                device=self.device,
-                dtype=torch.long,
-            )
-        else:
-            self.bin_counts = torch.tensor(
-                [int(length // (1 / sim_dt)) + 1 for length in motion_lengths_list],
-                device=self.device,
-                dtype=torch.long,
-            )
-        self.max_bin_count = int(self.bin_counts.max().item())
-        # 2D 张量: (num_motions, max_bin_count)，多余部分为 0
-        self.bin_failed_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
-        self.bin_total_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
-        self._current_bin_failed = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
-        self._current_bin_total = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
-        # 每个 clip 的每个 bin 被抽成起始帧的次数。只在写 CSV 时读，热路径只做 index_add。
-        self.bin_start_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
-        # 跟踪误差采样：每个 env 在本段 episode 里按 bin 累加身体位置误差，段落结束时再滑进 clip/bin 的均值。
-        # difficulty_power 为 0 时不分配、不累计，采样退回纯时长。
-        self._tracking_sampling_enabled = self.cfg.difficulty_power > 0.0
-        if self._tracking_sampling_enabled:
-            self._env_bin_error_sum = torch.zeros(self.num_envs, self.max_bin_count, device=self.device)
-            self._env_bin_steps = torch.zeros(self.num_envs, self.max_bin_count, device=self.device)
-            self.motion_avg_tracking_error = torch.zeros(self.num_motions, device=self.device)
-            self.motion_tracking_steps = torch.zeros(self.num_motions, device=self.device)
-            self.bin_tracking_error = torch.zeros(self.num_motions, self.max_bin_count, device=self.device)
-            self.bin_tracking_steps = torch.zeros(self.num_motions, self.max_bin_count, device=self.device)
+        self._init_motion_bins(motion_lengths_list)
         self.kernel = torch.tensor(
             [self.cfg.adaptive_lambda**i for i in range(self.cfg.adaptive_kernel_size)], device=self.device
         )
@@ -336,9 +225,161 @@ class MotionCommand(CommandTerm):
             self.metrics[name] = torch.zeros(self.num_envs, device=self.device)
         self._ep_metric_steps = torch.zeros(self.num_envs, device=self.device)
 
+        self._init_motion_statistics(motion_files, folder_infos)
+        self._motion_metrics_step = 0
+
+        # Warmup + Ramp 调度：全局仿真步数
+        self.sim_dt = env.cfg.decimation * env.cfg.sim.dt
+        self._global_sim_step = 0
+
+        # 频率抖动冷却：记录每个 env 上次被 jitter 的全局步数，用于 cooldown
+        self._last_jitter_global_step = torch.full(
+            (self.num_envs,), -100000, dtype=torch.long, device=self.device
+        )
+
+        # 运动级别采样概率（用于 metrics 跟踪）
+        self.metrics["motion_sampling_prob_entropy"] = torch.zeros(self.num_envs, device=self.device)
+        if self._tracking_sampling_enabled:
+            self.metrics["sampling_tracking_error_mean"] = torch.zeros(self.num_envs, device=self.device)
+            self.metrics["sampling_tracking_error_max"] = torch.zeros(self.num_envs, device=self.device)
+
+        # 初始为每个环境随机分配一个运动序列
+        self._assign_motion(self._all_env_ids)
+        if self.cfg.play_mode:
+            self.time_steps.zero_()
+            self.start_time_steps.zero_()
+        # 初始化缓存
+        self._refresh_motion_cache()
+
+    def _resolve_motion_source(self):
+        motion_files: list[str] = []
+        # config.yaml: (dataset_name, optional weight, files); None keeps global frame weighting.
+        folder_infos: list[tuple[str, float | None, list[str]]] | None = None
+
+        if self.cfg.motion_file:
+            from whole_body_tracking.utils.motion_data import resolve_motion_source
+
+            motion_files, folder_infos = resolve_motion_source(self.cfg.motion_file)
+
+        return motion_files, folder_infos
+
+    def _load_motion_file(self, motion_file):
+        return MotionLoader(
+            motion_file=motion_file,
+            body_indexes=self.body_indexes,
+            device="cpu",
+            joint_names=getattr(self.cfg, "reference_joint_names", None) or self.robot.joint_names,
+            body_names=self.cfg.body_names,
+        )
+
+    def _load_motion_bank(self, motion_files, folder_infos):
+        """Load only the supplied working set; v0 supplies the entire dataset."""
+        assert len(motion_files) > 0, "motion_file 必须指定包含动作的文件、目录或 YAML 配置"
+        print(f"[MotionCommand] Loading {len(motion_files)} motion files from {self.cfg.motion_file}", flush=True)
+
+        # CPU 逐文件加载 → 单次 cat → 一次上传 GPU，避免「每文件一个 MotionLoader@GPU + motion_tensors」双份显存。
+        motion_lengths_list: list[int] = []
+        motion_fps_list: list[float] = []
+        cpu_parts: dict[str, list[torch.Tensor]] = {attr: [] for attr in _MOTION_TENSOR_ATTRS}
+        for mf in motion_files:
+            loader = self._load_motion_file(mf)
+            motion_lengths_list.append(loader.time_step_total)
+            motion_fps_list.append(loader.fps)
+            for attr in _MOTION_TENSOR_ATTRS:
+                cpu_parts[attr].append(getattr(loader, attr))
+            del loader
+
+        self.num_motions = len(motion_files)
+        self.motion_lengths = torch.tensor(motion_lengths_list, device=self.device, dtype=torch.long)
+        self.motion_offsets = torch.zeros(self.num_motions + 1, device=self.device, dtype=torch.long)
+        self.motion_offsets[1:] = torch.cumsum(self.motion_lengths, dim=0)
+        self.motion_tensors = {
+            attr: torch.cat(cpu_parts[attr], dim=0).to(self.device) for attr in _MOTION_TENSOR_ATTRS
+        }
+        del cpu_parts
+        self.motion_loaders = [
+            _MotionTensorSlice(
+                self.motion_tensors,
+                int(self.motion_offsets[i].item()),
+                int(self.motion_offsets[i + 1].item()),
+                motion_fps_list[i],
+            )
+            for i in range(self.num_motions)
+        ]
+        total_frames = int(self.motion_offsets[-1].item())
+        motion_bytes = sum(t.numel() * t.element_size() for t in self.motion_tensors.values())
+        print(
+            f"[MotionCommand] motion bank: {self.num_motions} files, {total_frames} frames, "
+            f"GPU ≈ {motion_bytes / (1024 ** 2):.1f} MiB (single copy)"
+        )
+        # 计算 episode 最大步数（timeout）
+        self.max_episode_steps = int(self._env.max_episode_length)
+        # 有效时长 = min(motion_length, timeout)，用于计算存活比例
+        self.motion_effective_lengths = torch.minimum(
+            self.motion_lengths, 
+            torch.tensor(self.max_episode_steps, device=self.device)
+        )
+        # Explicit dataset weights select folder priors; omitted weights preserve global frame weighting.
+        if folder_infos and folder_infos[0][1] is not None:
+            print(f"[MotionCommand] Sampling configuration: {len(folder_infos)} folders")
+            weights_list: list[float] = []
+            idx = 0
+            for _folder_name, folder_weight, file_paths in folder_infos:
+                n = len(file_paths)
+                folder_duration = float(self.motion_lengths[idx : idx + n].sum().item())
+                if folder_duration > 0:
+                    for i in range(n):
+                        weights_list.append(folder_weight * (self.motion_lengths[idx + i].float().item() / folder_duration))
+                else:
+                    weights_list.extend([folder_weight / n] * n)
+                idx += n
+            w = torch.tensor(weights_list, dtype=torch.float32, device=self.device)
+            self.motion_sample_weights = w / w.sum()
+        else:
+            self.motion_sample_weights = self.motion_lengths.float() / self.motion_lengths.sum().float()
+        self.adaptive_weights = self.motion_sample_weights.clone()
+        return motion_lengths_list
+
+    def _init_motion_bins(self, motion_lengths_list):
+        sim_dt = float(self._env.cfg.decimation * self._env.cfg.sim.dt)
+        bin_dur = self.cfg.adaptive_bin_duration_s
+        if bin_dur is not None and bin_dur > 0:
+            self.bin_counts = torch.tensor(
+                [
+                    max(1, int(math.ceil(length * sim_dt / bin_dur)))
+                    for length in motion_lengths_list
+                ],
+                device=self.device,
+                dtype=torch.long,
+            )
+        else:
+            self.bin_counts = torch.tensor(
+                [int(length // (1 / sim_dt)) + 1 for length in motion_lengths_list],
+                device=self.device,
+                dtype=torch.long,
+            )
+        self.max_bin_count = int(self.bin_counts.max().item())
+        # 2D 张量: (num_motions, max_bin_count)，多余部分为 0
+        self.bin_failed_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
+        self.bin_total_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
+        self._current_bin_failed = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
+        self._current_bin_total = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
+        # 每个 clip 的每个 bin 被抽成起始帧的次数。只在写 CSV 时读，热路径只做 index_add。
+        self.bin_start_counts = torch.zeros(self.num_motions, self.max_bin_count, dtype=torch.float, device=self.device)
+        # 跟踪误差采样：每个 env 在本段 episode 里按 bin 累加身体位置误差，段落结束时再滑进 clip/bin 的均值。
+        # difficulty_power 为 0 时不分配、不累计，采样退回纯时长。
+        self._tracking_sampling_enabled = self.cfg.difficulty_power > 0.0
+        if self._tracking_sampling_enabled:
+            self._env_bin_error_sum = torch.zeros(self.num_envs, self.max_bin_count, device=self.device)
+            self._env_bin_steps = torch.zeros(self.num_envs, self.max_bin_count, device=self.device)
+            self.motion_avg_tracking_error = torch.zeros(self.num_motions, device=self.device)
+            self.motion_tracking_steps = torch.zeros(self.num_motions, device=self.device)
+            self.bin_tracking_error = torch.zeros(self.num_motions, self.max_bin_count, device=self.device)
+            self.bin_tracking_steps = torch.zeros(self.num_motions, self.max_bin_count, device=self.device)
+
+    def _init_motion_statistics(self, motion_files, folder_infos):
         # 每个运动序列的平均存活时间（滑动平均）- 必须在 _assign_motion 之前初始化
         self.motion_avg_survival_time = torch.zeros(self.num_motions, device=self.device, dtype=torch.float32)
-        self._motion_metrics_step = 0
         self.motion_files = motion_files  # 记录文件名用于日志
         # 按 config 子文件夹分组 motion 索引（用 config 的 folder_name，避免嵌套子目录导致 Path.parent.name 错误）
         self._folder_to_indices: dict[str, list[int]] = {}
@@ -368,29 +409,6 @@ class MotionCommand(CommandTerm):
         # 失败率封顶：记录每个运动序列的失败次数和采样次数
         self.motion_fail_counts = torch.zeros(self.num_motions, dtype=torch.float32, device=self.device)
         self.motion_sample_counts = torch.zeros(self.num_motions, dtype=torch.float32, device=self.device)
-
-        # Warmup + Ramp 调度：全局仿真步数
-        self.sim_dt = env.cfg.decimation * env.cfg.sim.dt
-        self._global_sim_step = 0
-
-        # 频率抖动冷却：记录每个 env 上次被 jitter 的全局步数，用于 cooldown
-        self._last_jitter_global_step = torch.full(
-            (self.num_envs,), -100000, dtype=torch.long, device=self.device
-        )
-
-        # 运动级别采样概率（用于 metrics 跟踪）
-        self.metrics["motion_sampling_prob_entropy"] = torch.zeros(self.num_envs, device=self.device)
-        if self._tracking_sampling_enabled:
-            self.metrics["sampling_tracking_error_mean"] = torch.zeros(self.num_envs, device=self.device)
-            self.metrics["sampling_tracking_error_max"] = torch.zeros(self.num_envs, device=self.device)
-
-        # 初始为每个环境随机分配一个运动序列
-        self._assign_motion(self._all_env_ids)
-        if self.cfg.play_mode:
-            self.time_steps.zero_()
-            self.start_time_steps.zero_()
-        # 初始化缓存
-        self._refresh_motion_cache()
 
     def set_global_sim_step(self, step: int) -> None:
         """Resume 时设置实际已执行的仿真步数，使 warmup/ramp/curriculum 调度正确。

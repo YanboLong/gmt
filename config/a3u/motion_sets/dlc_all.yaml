@@ -1,0 +1,7 @@
+# Existing CPFS data seen from dsw-580. Mount the same dataset on every DLC node.
+# No explicit weights: dataset priors follow full-catalogue frame counts.
+root: /mnt/workspace/yanbo/src/gmt/data
+datasets:
+  - path: v1-1105
+  - path: v2-1105
+  - path: v3-1724

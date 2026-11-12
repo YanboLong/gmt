@@ -94,6 +94,11 @@ _overrides = [
 args_cli, hydra_args = parser.parse_known_args([token for token in sys.argv[1:] if token not in _overrides])
 hydra_args += _overrides
 
+if int(os.environ.get("WORLD_SIZE", "1")) > 1:
+    if "LOCAL_RANK" not in os.environ or "RANK" not in os.environ:
+        parser.error("Multi-node jobs must use torchrun (on DLC, use scripts/train_dlc.py)")
+    args_cli.distributed = True
+
 if args_cli.check:
     import gymnasium as gym
     import whole_body_tracking.tasks  # noqa: F401
@@ -155,7 +160,7 @@ if _gmt_single_visible:
     _gmt_saved_app_distributed = args_cli.distributed
     args_cli.distributed = False
     args_cli.device = "cuda:0"
-    _ws = int(os.environ.get("WORLD_SIZE", "1"))
+    _ws = int(os.environ.get("LOCAL_WORLD_SIZE", "1"))
     if _ws > 1:
         _n = max((os.cpu_count() or 1) // _ws, 1)
         os.environ["PXR_WORK_THREAD_LIMIT"] = str(_n)
@@ -249,13 +254,9 @@ def _gmt_make_synced_log_dir(log_root_path: str, run_name: str) -> str:
         flush=True,
     )
     if not dist.is_initialized():
-        # torchrun 已通过环境变量注入 RANK/WORLD_SIZE/MASTER_ADDR/MASTER_PORT，用 env:// 最稳妥
-        dist.init_process_group(backend="nccl", init_method="env://")
-        local_rank = _gmt_torch_local_rank()
-        if os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1":
-            torch.cuda.set_device(0)
-        else:
-            torch.cuda.set_device(local_rank)
+        from whole_body_tracking.utils.distributed import initialize_distributed
+
+        initialize_distributed(args_cli.device)
         print(f"[GMT][rank={rank}] process group initialized.", flush=True)
 
     payload = [None]
@@ -327,12 +328,14 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             env_cfg.sim.device = f"cuda:{lr}"
             agent_cfg.device = f"cuda:{lr}"
             args_cli.device = env_cfg.sim.device
-        env_cfg.seed = agent_cfg.seed + lr
+        # LOCAL_RANK repeats on every node. Use global RANK for independent
+        # environment randomization; the motion pool keeps a separate shared seed.
+        env_cfg.seed = agent_cfg.seed + _gmt_torch_rank()
         agent_cfg.seed = env_cfg.seed
         if hasattr(env_cfg.scene, "robot") and hasattr(env_cfg.scene.robot, "spawn"):
             spawn = env_cfg.scene.robot.spawn
             if hasattr(spawn, "usd_dir") and spawn.usd_dir is None:
-                spawn.usd_dir = f"/tmp/IsaacLab/gmt_rank{lr}"
+                spawn.usd_dir = f"/tmp/IsaacLab/gmt_rank{_gmt_torch_rank()}"
 
     registry_name = None
     if args_cli.motion_file is not None:
@@ -360,8 +363,13 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
     # resume 须在创建本次 run 目录之前解析，否则新空目录会被 load_run=.* 当成最新 run
     resume_path = None
+    from whole_body_tracking.utils.distributed import initialize_distributed, rank_zero_call
+
+    initialize_distributed(env_cfg.sim.device)
     if agent_cfg.resume:
-        resume_path = _gmt_get_resume_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+        resume_path = rank_zero_call(
+            lambda: _gmt_get_resume_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+        )
         print(f"[INFO]: Resume checkpoint: {resume_path}", flush=True)
     # specify directory for logging runs: {time-stamp}_{run_name}
     log_dir = _gmt_make_synced_log_dir(log_root_path, agent_cfg.run_name or "")
@@ -493,4 +501,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    finally:
+        if torch.distributed.is_initialized():
+            torch.distributed.destroy_process_group()

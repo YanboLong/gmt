@@ -51,6 +51,14 @@ class DswRuntimeTest(unittest.TestCase):
             self.assertEqual(bootstrap.training_log_root("test"), self.code / "logs/rsl_rl/test")
             self.assertIsNone(bootstrap.acquire_training_lease())
 
+    def test_explicit_dlc_log_root(self):
+        with patch.object(bootstrap, "_REPO_ROOT", self.code):
+            with patch.dict(bootstrap.os.environ, {"GMT_TRAINING_LOG_ROOT": str(self.shared)}):
+                self.assertEqual(bootstrap.training_log_root("sonic_v1"), self.shared / "sonic_v1")
+            with patch.dict(bootstrap.os.environ, {"GMT_TRAINING_LOG_ROOT": "relative/logs"}):
+                with self.assertRaises(ValueError):
+                    bootstrap.training_log_root("sonic_v1")
+
     def test_server_logs_resolve_to_cpfs_and_refuse_missing_mount(self):
         self.deploy()
         with patch.object(bootstrap, "_REPO_ROOT", self.code):

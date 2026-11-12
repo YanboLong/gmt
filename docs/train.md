@@ -15,6 +15,7 @@
 - 580 运行副本：`/opt/yanbo/gmt`。
 - 580 Python：`/mnt/workspace/yanbo/envs/gmt_newton/bin/python`。
 - 统一入口：`scripts/train.py`，内部转入 `scripts/rsl_rl/train.py`，按任务选择 PPO 或 SuperMimic runner。
+- Sonic v1 的数据索引、有限动作池与 DLC 多节点启动见 [sonic_v1_dlc.md](sonic_v1_dlc.md)。
 - 本地输出：`/home/yanbo/work/code/crc/gmt/logs/rsl_rl/<experiment>/<时间戳>_<run_name>/`。
 - 580 输出：`/mnt/workspace/yanbo/src/gmt/logs/rsl_rl/<experiment>/<时间戳>_<run_name>/`。
 
@@ -201,8 +202,8 @@ OMP_NUM_THREADS=1 \
 /home/yanbo/miniconda3/envs/gmt_newton/bin/python scripts/train.py \
   --task Tracking-Flat-A3U-SuperMimic-gmt-v0 \
   --motion_file ./data \
-  --num_envs 256 --max_iterations 320000 --device cuda:0 \
-  --logger tensorboard --run_name a3u_gmt_flat_local --viz none
+  --num_envs 4096 --max_iterations 120000 \
+  --logger tensorboard --viz none
 ```
 
 580（单卡）：

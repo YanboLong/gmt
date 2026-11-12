@@ -69,3 +69,10 @@ class A3USonicPPORunnerCfg(RslRlOnPolicyRunnerCfg):
         cycle_consistency_coef=0.0,
         codebook_entropy_coef=0.0,
     )
+
+
+@configclass
+class A3USonicV1PPORunnerCfg(A3USonicPPORunnerCfg):
+    """Isolate v1 checkpoints while retaining v0's Sonic network/PPO settings."""
+
+    experiment_name = "a3u_flat_sonic_v1"

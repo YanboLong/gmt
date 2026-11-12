@@ -42,6 +42,15 @@ def _format_duration(seconds: float) -> str:
 class OnPolicyRunner:
     """On-policy runner for training and evaluation."""
 
+    def _motion_pool_command(self):
+        env = getattr(self.env, "unwrapped", self.env)
+        manager = getattr(env, "command_manager", None)
+        if manager is not None and "motion" in manager.active_terms:
+            command = manager.get_term("motion")
+            if hasattr(command, "prepare_iteration"):
+                return command
+        return None
+
     def _check_finite(self, **values):
         if self.validate_finite:
             if getattr(self.alg, "batch_finite_checks", False) and all_finite(values.values()):
@@ -403,7 +412,18 @@ class OnPolicyRunner:
         tot_iter = start_iter + num_learning_iterations
         it = start_iter
         consecutive_discarded_rollouts = 0
+        motion_pool = self._motion_pool_command()
         while it < tot_iter:
+            # All ranks rotate before collecting a fresh rollout. In particular,
+            # never carry observations, recurrent state or episode sums across pools.
+            if motion_pool is not None and motion_pool.prepare_iteration(it):
+                obs, privileged_obs, clean_cmd = self._reset_after_discard()
+                cur_reward_sum.zero_()
+                cur_episode_length.zero_()
+                ep_infos.clear()
+                if self.alg.rnd:
+                    cur_ereward_sum.zero_()
+                    cur_ireward_sum.zero_()
             self._sync_timing()
             start = time.perf_counter()
             iteration_start = start
@@ -716,6 +736,12 @@ class OnPolicyRunner:
             "iter": self.current_learning_iteration,
             "infos": infos,
         }
+        motion_pool = self._motion_pool_command()
+        if motion_pool is not None:
+            saved_dict["motion_pool"] = motion_pool.pool_checkpoint_state()
+            # v1 stores the NEXT iteration: resuming at a rotation boundary must
+            # not repeat an update or delay the scheduled change of pool.
+            saved_dict["iter"] = self.current_learning_iteration + 1
         # -- Save RND model if used
         if self.alg.rnd:
             saved_dict["rnd_state_dict"] = self.alg.rnd.state_dict()
@@ -740,7 +766,10 @@ class OnPolicyRunner:
             self.writer.save_model(path, self.current_learning_iteration)
 
     def load(self, path: str, load_optimizer: bool = True):
-        loaded_dict = torch.load(path, weights_only=False)
+        loaded_dict = torch.load(path, map_location=self.device, weights_only=False)
+        motion_pool = self._motion_pool_command()
+        if load_optimizer and motion_pool is not None and "motion_pool" in loaded_dict:
+            motion_pool.validate_pool_checkpoint(loaded_dict["motion_pool"])
         # -- Load model
         resumed_training = self.alg.policy.load_state_dict(loaded_dict["model_state_dict"])
         # -- Load RND model if used
@@ -903,9 +932,6 @@ class OnPolicyRunner:
             )
 
         # initialize torch distributed
-        if not torch.distributed.is_initialized():
-            torch.distributed.init_process_group(
-                backend="nccl", rank=self.gpu_global_rank, world_size=self.gpu_world_size
-            )
-        # set device to the local rank (or 0 when each process only sees one GPU)
-        torch.cuda.set_device(0 if os.environ.get("GMT_DIST_ONE_VISIBLE_GPU") == "1" else self.gpu_local_rank)
+        from whole_body_tracking.utils.distributed import initialize_distributed
+
+        initialize_distributed(self.device)

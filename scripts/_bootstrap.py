@@ -66,6 +66,11 @@ def acquire_training_lease():
 def training_log_root(experiment_name: str) -> Path:
     """Local checkout -> local logs; deployed DSW copy -> verified CPFS link."""
     _deployment_config()
+    if root := os.environ.get("GMT_TRAINING_LOG_ROOT"):
+        path = Path(root)
+        if not path.is_absolute():
+            raise ValueError("GMT_TRAINING_LOG_ROOT must be an absolute shared-storage path")
+        return path / experiment_name
     return (_REPO_ROOT / "logs" / "rsl_rl" / experiment_name).resolve()
 
 

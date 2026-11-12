@@ -49,7 +49,7 @@ def states(math, count=2):
 
 def test_every_registered_a3u_task_has_the_same_native_foot_contract():
     tasks = [name for name in gym.registry if "A3U" in name]
-    assert len(tasks) == 6
+    assert len(tasks) == 7
     for task in tasks:
         for override in ([], ["physics=newton_mjwarp"]):
             cfg, _ = resolve_env_cfg_with_presets(task, override, agent_cfg_entry_point=None)

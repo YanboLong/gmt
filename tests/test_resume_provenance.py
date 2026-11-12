@@ -24,6 +24,7 @@ class ResumeProvenanceTest(unittest.TestCase):
             'critic_optimizer_state_dict': saved_critic, 'iter': 7000, 'infos': None,
         }
         runner = object.__new__(OnPolicyRunner)
+        runner.device = "cpu"
         runner.alg = SimpleNamespace(
             actor_optimizer=actor, critic_optimizer=critic, learning_rate=2e-5,
             critic_learning_rate=3e-4, rnd=None,
@@ -40,6 +41,44 @@ class ResumeProvenanceTest(unittest.TestCase):
         self.assertEqual(runner.alg.critic_learning_rate, 4e-4)
         self.assertEqual(runner.current_learning_iteration, 7000)
         self.assertEqual(runner.env.common_step_counter, 7000 * 24)
+        command = SimpleNamespace(
+            prepare_iteration=lambda _: False,
+            validate_pool_checkpoint=lambda _: (_ for _ in ()).throw(ValueError("different topology")),
+        )
+        runner.env.command_manager = SimpleNamespace(active_terms=["motion"], get_term=lambda _: command)
+        state["motion_pool"] = {"world_size": 16}
+        with patch('torch.load', return_value=state), self.assertRaisesRegex(ValueError, "different topology"):
+            runner.load('checkpoint.pt')
+        # One-GPU evaluation of a multi-node checkpoint must remain supported.
+        with patch('torch.load', return_value=state):
+            runner.load('checkpoint.pt', load_optimizer=False)
+
+    def test_pool_checkpoint_stores_next_iteration_and_shared_contract(self):
+        parameter = torch.nn.Parameter(torch.zeros(1))
+        runner = object.__new__(OnPolicyRunner)
+        runner.device = "cpu"
+        runner.alg = SimpleNamespace(
+            actor_optimizer=torch.optim.Adam([parameter]), critic_optimizer=torch.optim.Adam([parameter]),
+            rnd=None, policy=torch.nn.Linear(1, 1), extra_state_dict=lambda: {},
+        )
+        runner.current_learning_iteration = 499
+        runner.empirical_normalization = False
+        runner.logger_type = "tensorboard"
+        contract = {"catalogue_hash": "example", "world_size": 16, "seed": 42}
+        command = SimpleNamespace(prepare_iteration=lambda _: False, pool_checkpoint_state=lambda: contract)
+        runner.env = SimpleNamespace(command_manager=SimpleNamespace(active_terms=["motion"], get_term=lambda _: command))
+        with tempfile.TemporaryDirectory() as temporary:
+            path = str(Path(temporary) / "model.pt")
+            runner.save(path)
+            state = torch.load(path, map_location="cpu", weights_only=False)
+            self.assertEqual(state["iter"], 500)
+            self.assertEqual(state["motion_pool"], contract)
+            # v0 retains its existing checkpoint semantics and no pool payload.
+            runner.env = SimpleNamespace()
+            runner.save(path)
+            state = torch.load(path, map_location="cpu", weights_only=False)
+            self.assertEqual(state["iter"], 499)
+            self.assertNotIn("motion_pool", state)
 
     def test_snapshot_keeps_commit_branch_status_diff_without_changing_git(self):
         with tempfile.TemporaryDirectory() as temporary:

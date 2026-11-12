@@ -122,6 +122,32 @@ def _runner(env, max_retries=5):
 
 
 class NonfiniteRolloutRecoveryTest(unittest.TestCase):
+    def test_pool_rotation_resets_before_next_rollout(self):
+        env = _Environment()
+        env.bad_steps.clear()
+        runner = _runner(env)
+        seen_iterations = []
+
+        def prepare(iteration):
+            seen_iterations.append(iteration)
+            return iteration == 2
+
+        command = SimpleNamespace(prepare_iteration=prepare)
+        env.command_manager = SimpleNamespace(active_terms=["motion"], get_term=lambda _: command)
+        seen_resets = []
+        original_act = runner.alg.act
+
+        def act(*args):
+            seen_resets.append(env.resets)
+            return original_act(*args)
+
+        runner.alg.act = act
+        runner.learn(3)
+        self.assertEqual(seen_iterations, [0, 1, 2])
+        self.assertEqual(seen_resets, [0, 0, 0, 0, 1, 1])
+        self.assertEqual(runner.alg.policy.reset_count, 1)
+        self.assertEqual(runner.alg.updates, 3)
+
     def test_empirical_normalizers_restore_after_inference_rollout(self):
         env = _Environment()
         runner = _runner(env)
