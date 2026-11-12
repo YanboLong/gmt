@@ -212,13 +212,13 @@ A3U_CFG = ArticulationCfg(
             },
             stiffness={
                 "waist_yaw_joint": 85.0,
-                "waist_roll_joint": 85.0,
-                "waist_pitch_joint": 85.0,
+                "waist_roll_joint": 50.0,
+                "waist_pitch_joint": 50.0,
             },
             damping={
                 "waist_yaw_joint": 3.0,
-                "waist_roll_joint": 3.0,
-                "waist_pitch_joint": 3.0,
+                "waist_roll_joint": 2.0,
+                "waist_pitch_joint": 2.0,
             },
             armature={
                 "waist_yaw_joint": ARMATURE_PFP_93_65,
