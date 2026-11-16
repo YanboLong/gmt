@@ -28,6 +28,7 @@ from whole_body_tracking.rsl_rl.modules import (
 )
 from whole_body_tracking.rsl_rl.utils import store_code_state
 from whole_body_tracking.rsl_rl.utils.performance import all_finite, needs_clean_command
+from whole_body_tracking.rsl_rl.utils.pool_training import EpisodeMetrics, preserve_observation_history
 
 
 def _format_duration(seconds: float) -> str:
@@ -103,9 +104,19 @@ class OnPolicyRunner:
         return FloatingPointError("; ".join(f"rank {rank}: {message}" for rank, message in enumerate(errors) if message))
 
     @torch.inference_mode()
-    def _reset_after_discard(self):
+    def _reset_after_discard(self, env_ids=None, previous=None):
         # Simulator metrics and recurrent state may have been created during rollout.
-        raw_obs, info = self.env.reset()
+        if env_ids is not None and env_ids.numel() == 0:
+            return previous
+        if env_ids is None:
+            raw_obs, info = self.env.reset()
+        else:
+            base = self.env.unwrapped
+            with preserve_observation_history(base, env_ids):
+                raw_obs, info = base.reset(env_ids=env_ids)
+        motion = self._motion_pool_command()
+        if motion is not None and hasattr(motion, "after_external_reset"):
+            motion.after_external_reset(env_ids)
         obs, extras = split_rsl_rl_obs(raw_obs, info)
         obs = obs.to(self.device)
         critic = extras["observations"].get(self.privileged_obs_type, obs).to(self.device)
@@ -113,8 +124,51 @@ class OnPolicyRunner:
         if self.clean_command_obs_type is not None:
             command = extras["observations"][self.clean_command_obs_type].to(self.device)
         self._check_finite(reset_observations=obs, reset_critic=critic, reset_command=command)
-        self.alg.policy.reset(torch.ones(self.env.num_envs, dtype=torch.bool, device=self.device))
-        return obs.clamp(-50.0, 50.0), critic.clamp(-50.0, 50.0), command
+        obs = self._normalize_without_update(self.obs_normalizer, obs)
+        critic = self._normalize_without_update(self.privileged_obs_normalizer, critic)
+        mask = torch.ones(self.env.num_envs, dtype=torch.bool, device=self.device)
+        if env_ids is not None:
+            mask.zero_()
+            mask[env_ids] = True
+            for new, old in zip((obs, critic, command), previous):
+                if new is not None:
+                    new[~mask] = old[~mask]
+        self.alg.policy.reset(mask)
+        # Isaac keeps extras until another episode ends. Never report this
+        # artificial truncation again as if it were a normal completed episode.
+        info.pop("log", None)
+        info.pop("episode", None)
+        return obs, critic, command
+
+    @staticmethod
+    def _normalize_without_update(normalizer, value):
+        # Actor normalization is Identity in Sonic. Reset/bootstrap inputs do
+        # not add observations to the empirical count a second time.
+        if isinstance(normalizer, EmpiricalNormalization):
+            value = normalizer.normalize(value)
+        return value.clamp(-50.0, 50.0)
+
+    def _save_training_checkpoint(self, path):
+        """All ranks save their own sampling state before rank zero's model."""
+        motion = self._motion_pool_command()
+        if motion is not None:
+            from whole_body_tracking.utils.distributed import all_rank_call
+
+            def save_sampling():
+                # Keep sidecars outside model_*.pt discovery in the run root.
+                folder = self._sampling_checkpoint_dir(path)
+                os.makedirs(folder, exist_ok=True)
+                target = os.path.join(folder, f"rank_{motion.pool_rank:05d}.pt")
+                torch.save(motion.sampling_checkpoint_state(), target + ".tmp")
+                os.replace(target + ".tmp", target)
+
+            all_rank_call(save_sampling)
+        if not self.disable_logs:
+            self.save(path)
+
+    @staticmethod
+    def _sampling_checkpoint_dir(path):
+        return os.path.join(os.path.dirname(path), "motion_pool_state", os.path.basename(path))
 
     def __init__(self, env: VecEnv, train_cfg: dict, log_dir: str | None = None, device="cpu"):
         self.cfg = train_cfg
@@ -233,9 +287,12 @@ class OnPolicyRunner:
         self.obs_normalizer = torch.nn.Identity().to(self.device)  # no normalization
         if self.empirical_normalization:
             # self.obs_normalizer = EmpiricalNormalization(shape=[num_obs], until=1.0e8).to(self.device)
-            self.privileged_obs_normalizer = EmpiricalNormalization(shape=[num_privileged_obs], until=1.0e8).to(
+            self.privileged_obs_normalizer = EmpiricalNormalization(
+                shape=[num_privileged_obs], until=train_cfg.get("normalization_until", 1.0e8)
+            ).to(
                 self.device
             )
+            self.privileged_obs_normalizer.defer_updates = train_cfg.get("synchronize_normalization", False)
         else:
             # self.obs_normalizer = torch.nn.Identity().to(self.device)  # no normalization
             self.privileged_obs_normalizer = torch.nn.Identity().to(self.device)  # no normalization
@@ -379,6 +436,8 @@ class OnPolicyRunner:
         if self.clean_command_obs_type is not None:
             clean_cmd = extras["observations"][self.clean_command_obs_type].to(self.device)
         self._check_finite(initial_observations=obs, initial_critic=privileged_obs, initial_command=clean_cmd)
+        obs = self._normalize_without_update(self.obs_normalizer, obs)
+        privileged_obs = self._normalize_without_update(self.privileged_obs_normalizer, privileged_obs)
         obs = torch.nan_to_num(obs, nan=0.0, posinf=50.0, neginf=-50.0).clamp(-50.0, 50.0)
         privileged_obs = torch.nan_to_num(
             privileged_obs, nan=0.0, posinf=50.0, neginf=-50.0
@@ -404,8 +463,6 @@ class OnPolicyRunner:
         if self.is_distributed:
             print(f"Synchronizing parameters for rank {self.gpu_global_rank}...")
             self.alg.broadcast_parameters()
-            # TODO: Do we need to synchronize empirical normalizers?
-            #   Right now: No, because they all should converge to the same values "asymptotically".
 
         # Start training
         start_iter = self.current_learning_iteration
@@ -414,19 +471,34 @@ class OnPolicyRunner:
         consecutive_discarded_rollouts = 0
         motion_pool = self._motion_pool_command()
         while it < tot_iter:
-            # All ranks rotate before collecting a fresh rollout. In particular,
-            # never carry observations, recurrent state or episode sums across pools.
+            iteration_start = time.perf_counter()
+            pool_reset_count = 0
+            # Remap retained clips without disturbing their simulator/recurrent
+            # state; reset only rows whose reference was evicted.
             if motion_pool is not None and motion_pool.prepare_iteration(it):
-                obs, privileged_obs, clean_cmd = self._reset_after_discard()
-                cur_reward_sum.zero_()
-                cur_episode_length.zero_()
+                ids = getattr(motion_pool, "_pool_reset_env_ids", None)
+                pool_reset_count = self.env.num_envs if ids is None else ids.numel()
+                obs, privileged_obs, clean_cmd = self._reset_after_discard(
+                    ids, (obs, privileged_obs, clean_cmd))
+                motion_pool._pool_reset_pending = False
+                rows = slice(None) if ids is None else ids
+                cur_reward_sum[rows] = 0
+                cur_episode_length[rows] = 0
                 ep_infos.clear()
                 if self.alg.rnd:
-                    cur_ereward_sum.zero_()
-                    cur_ireward_sum.zero_()
+                    cur_ereward_sum[rows] = 0
+                    cur_ireward_sum[rows] = 0
+            pool_seconds = time.perf_counter() - iteration_start
+            if self.cfg.get("normalization_freeze_after_coverage", False) and motion_pool is not None:
+                # A resumed/replanned run must see a complete pass of its NEW
+                # schedule before freezing, even when its iteration is large.
+                first = getattr(self, "_normalization_coverage_start", 0)
+                freeze_at = max(self.cfg.get("normalization_min_iterations", 4000),
+                                first + motion_pool.pool_plan.coverage_epochs * motion_pool.cfg.pool_interval_iterations)
+                self.privileged_obs_normalizer.update_enabled = it < freeze_at
+            episode_metrics = EpisodeMetrics(self.device) if self.cfg.get("global_episode_metrics", False) else None
             self._sync_timing()
             start = time.perf_counter()
-            iteration_start = start
             rollout_error = None
             if self.discard_nonfinite_rollouts:
                 # A rejected rollout must not change running observation statistics.
@@ -459,6 +531,8 @@ class OnPolicyRunner:
                         break
                     # Move to device
                     obs, rewards, dones = (obs.to(self.device), rewards.to(self.device), dones.to(self.device))
+                    raw_next_obs = obs
+                    raw_next_critic = infos["observations"].get(self.privileged_obs_type, obs).to(self.device)
                     # perform normalization
                     obs = self.obs_normalizer(obs)
                     obs = torch.nan_to_num(obs, nan=0.0, posinf=50.0, neginf=-50.0).clamp(-50.0, 50.0)
@@ -496,9 +570,10 @@ class OnPolicyRunner:
 
                     # book keeping
                     if self.log_dir is not None:
-                        if "episode" in infos:
+                        completed = (dones > 0).nonzero(as_tuple=False).squeeze(-1)
+                        if completed.numel() and "episode" in infos:
                             ep_infos.append(infos["episode"])
-                        elif "log" in infos:
+                        elif completed.numel() and "log" in infos:
                             ep_infos.append(infos["log"])
                         # Update rewards
                         if self.alg.rnd:
@@ -511,8 +586,11 @@ class OnPolicyRunner:
                         cur_episode_length += 1
                         # Clear data for completed episodes
                         # -- common
-                        new_ids = (dones > 0).nonzero(as_tuple=False).squeeze(-1)
-                        if new_ids.numel() > 0:
+                        new_ids = completed
+                        if episode_metrics is not None:
+                            episode_metrics.record(rewards, new_ids, cur_reward_sum, cur_episode_length,
+                                                   infos.get("episode", infos.get("log", {})))
+                        if new_ids.numel() > 0 and episode_metrics is None:
                             rewbuffer.extend(cur_reward_sum[new_ids].cpu().numpy().tolist())
                             lenbuffer.extend(cur_episode_length[new_ids].cpu().numpy().tolist())
                         cur_reward_sum[new_ids] = 0
@@ -573,6 +651,27 @@ class OnPolicyRunner:
             if amp_log:
                 loss_dict.update(amp_log)
 
+            if self.cfg.get("synchronize_normalization", False):
+                for normalizer in (self.obs_normalizer, self.privileged_obs_normalizer):
+                    if isinstance(normalizer, EmpiricalNormalization):
+                        normalizer.synchronize()
+                # The next rollout must start under the freshly merged transform.
+                obs = self._normalize_without_update(self.obs_normalizer, raw_next_obs)
+                privileged_obs = self._normalize_without_update(self.privileged_obs_normalizer, raw_next_critic)
+            if episode_metrics is not None and self.log_dir is not None:
+                global_metrics, rewbuffer, lenbuffer = episode_metrics.reduce()
+                if motion_pool is not None:
+                    reset_count = torch.tensor(pool_reset_count, dtype=torch.long, device=self.device)
+                    if self.is_distributed:
+                        torch.distributed.all_reduce(reset_count)
+                    global_metrics.update({"MotionPool/reset_envs": reset_count.item(),
+                                           "MotionPool/epoch": motion_pool.pool_epoch,
+                                           "MotionPool/rotation_seconds_rank0": pool_seconds,
+                                           "MotionPool/iterations_since_rotation": it % motion_pool.cfg.pool_interval_iterations,
+                                           "Normalization/updating": float(self.privileged_obs_normalizer.update_enabled),
+                                           "Normalization/count": self.privileged_obs_normalizer.count.item()})
+                ep_infos = [global_metrics]
+
             self._sync_timing()
             stop = time.perf_counter()
             learn_time = stop - start
@@ -585,9 +684,9 @@ class OnPolicyRunner:
             if self.log_dir is not None and not self.disable_logs:
                 # Log information
                 self.log(locals())
-                # Save model
-                if it % self.save_interval == 0:
-                    self.save(os.path.join(self.log_dir, f"model_{it}.pt"))
+            # The sidecars are rank-local; every rank participates in this save.
+            if self.log_dir is not None and it % self.save_interval == 0:
+                self._save_training_checkpoint(os.path.join(self.log_dir, f"model_{it}.pt"))
 
             # Clear episode infos
             ep_infos.clear()
@@ -613,8 +712,8 @@ class OnPolicyRunner:
             it += 1
 
         # Save the final model after training
-        if self.log_dir is not None and not self.disable_logs:
-            self.save(os.path.join(self.log_dir, f"model_{self.current_learning_iteration}.pt"))
+        if self.log_dir is not None:
+            self._save_training_checkpoint(os.path.join(self.log_dir, f"model_{self.current_learning_iteration}.pt"))
 
     def log(self, locs: dict, width: int = 80, pad: int = 35):
         # Compute the collection size
@@ -739,6 +838,7 @@ class OnPolicyRunner:
         motion_pool = self._motion_pool_command()
         if motion_pool is not None:
             saved_dict["motion_pool"] = motion_pool.pool_checkpoint_state()
+            saved_dict["normalization_coverage_start"] = getattr(self, "_normalization_coverage_start", 0)
             # v1 stores the NEXT iteration: resuming at a rotation boundary must
             # not repeat an update or delay the scheduled change of pool.
             saved_dict["iter"] = self.current_learning_iteration + 1
@@ -768,8 +868,9 @@ class OnPolicyRunner:
     def load(self, path: str, load_optimizer: bool = True):
         loaded_dict = torch.load(path, map_location=self.device, weights_only=False)
         motion_pool = self._motion_pool_command()
+        pool_compatible = False
         if load_optimizer and motion_pool is not None and "motion_pool" in loaded_dict:
-            motion_pool.validate_pool_checkpoint(loaded_dict["motion_pool"])
+            pool_compatible = motion_pool.validate_pool_checkpoint(loaded_dict["motion_pool"])
         # -- Load model
         resumed_training = self.alg.policy.load_state_dict(loaded_dict["model_state_dict"])
         # -- Load RND model if used
@@ -812,6 +913,16 @@ class OnPolicyRunner:
         # -- load current learning iteration
         if resumed_training:
             self.current_learning_iteration = loaded_dict["iter"]
+            if load_optimizer and motion_pool is not None:
+                from whole_body_tracking.utils.distributed import all_rank_call
+                if pool_compatible:
+                    def load_sampling():
+                        sidecar = os.path.join(self._sampling_checkpoint_dir(path), f"rank_{motion_pool.pool_rank:05d}.pt")
+                        motion_pool.restore_sampling_checkpoint(torch.load(sidecar, map_location="cpu", weights_only=False))
+                    all_rank_call(load_sampling)
+                self._normalization_coverage_start = (loaded_dict.get("normalization_coverage_start", 0)
+                                                      if pool_compatible else self.current_learning_iteration)
+                motion_pool.mark_resumed()
             resume_step = int(self.current_learning_iteration * self.num_steps_per_env)
             # 同步 env.common_step_counter，确保 Curriculum/Event 的 step 计数在 resume 后连续
             try:

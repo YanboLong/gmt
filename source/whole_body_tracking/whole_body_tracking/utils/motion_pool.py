@@ -5,7 +5,8 @@ working set.  This module selects a bounded set for every rank and epoch while
 guaranteeing clip-level coverage before the selection wraps around.
 
 Ported from LHM-Robot/S0/gear_sonic/utils/motion_lib/motion_pool_rotation.py.
-GMT additionally bounds frames using conservative per-dataset length ceilings.
+GMT bounds frames with sums of the longest selected-count clips, and supports
+overlapping windows within stable rank shards for gradual replacement.
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ class MotionPoolPlan:
     coverage_epochs: int
     catalogue_hash: str
     plan_hash: str
+    replacement_counts: dict[int, int]
 
 
 def _stable_seed(seed: int, *parts: object) -> int:
@@ -100,12 +102,15 @@ def build_motion_pool_plan(
     motion_keys: Sequence[str] | None = None,
     motion_lengths: Sequence[int] | None = None,
     max_frames_per_rank: int | None = None,
+    replacement_fraction: float = 1.0,
 ) -> MotionPoolPlan:
     """Build a dataset-stratified, deterministic, no-replacement pool plan."""
     if max_motions_per_rank <= 0:
         raise ValueError("max_motions_per_rank must be positive")
     if epoch < 0:
         raise ValueError("epoch must be non-negative")
+    if not 0 < replacement_fraction <= 1:
+        raise ValueError("replacement_fraction must be in (0, 1]")
     if world_size <= 0 or not 0 <= rank < world_size:
         raise ValueError(f"Invalid distributed coordinates rank={rank}, world_size={world_size}")
     if motion_keys is not None and len(motion_keys) != len(motion_dataset_ids):
@@ -152,20 +157,51 @@ def build_motion_pool_plan(
             raise ValueError("A positive frame budget requires one length per catalogue entry")
         if any(int(motion_lengths[i]) <= 0 for i in eligible):
             raise ValueError("Motion lengths must be positive")
-        ceilings = {key: max(int(motion_lengths[i]) for i in indices) for key, indices in groups.items()}
-        if sum(ceilings.values()) > max_frames_per_rank:
+        # Bound ANY selection of q clips by the sum of the q longest, rather
+        # than charging every clip as if it were the single longest outlier.
+        ceilings = {}
+        for key, indices in groups.items():
+            cumulative = [0]
+            for length in sorted((int(motion_lengths[i]) for i in indices), reverse=True):
+                cumulative.append(cumulative[-1] + length)
+            ceilings[key] = cumulative
+        if sum(values[1] for values in ceilings.values()) > max_frames_per_rank:
             raise ValueError(
                 f"max_frames_per_rank={max_frames_per_rank} cannot fit one longest clip per dataset "
-                f"({sum(ceilings.values())} frames); increase the budget or split long clips"
+                f"({sum(values[1] for values in ceilings.values())} frames); increase the budget or split long clips"
             )
         # Fixed quotas keep S0's cursor progression independent of epoch and rank.
         # Simply truncating a selected pool would silently skip clips forever.
-        while sum(quotas[key] * ceilings[key] for key in quotas) > max_frames_per_rank:
-            key = max((key for key in quotas if quotas[key] > 1), key=lambda key: (ceilings[key], quotas[key], key))
-            quotas[key] -= 1
+        while sum(ceilings[key][quotas[key]] for key in quotas) > max_frames_per_rank:
+            budget -= 1
+            quotas = _largest_remainder_quotas({key: len(value) for key, value in groups.items()}, budget)
+            quotas = {key: min(value, len(groups[key])) for key, value in quotas.items()}
 
     selected: list[int] = []
+    replacements = {}
+    coverage = []
     for dataset_id in sorted(groups):
+        count = quotas[dataset_id]
+        stride = max(1, math.ceil(count * replacement_fraction))
+        replacements[dataset_id] = stride
+        if replacement_fraction < 1:
+            shuffled = list(groups[dataset_id])
+            random.Random(_stable_seed(seed, dataset_id)).shuffle(shuffled)
+            # Large leaves have disjoint rank shards. For tiny leaves the
+            # configured per-rank pool may require replication, as in S0.
+            shard = shuffled[rank::world_size]
+            min_shard_size = len(shuffled) // world_size
+            if min_shard_size < count:
+                shard = shuffled
+                offset = rank * count
+                largest_shard = len(shuffled)
+            else:
+                offset = 0
+                largest_shard = math.ceil(len(shuffled) / world_size)
+            start = (offset + epoch * stride) % len(shard)
+            selected.extend(shard[(start + j) % len(shard)] for j in range(count))
+            coverage.append(1 + math.ceil(max(0, largest_shard - count) / stride))
+            continue
         selected.extend(
             _cyclic_distributed_slice(
                 groups[dataset_id],
@@ -177,6 +213,7 @@ def build_motion_pool_plan(
                 group_key=dataset_id,
             )
         )
+        coverage.append(math.ceil(len(groups[dataset_id]) / (world_size * count)))
     if len(selected) != len(set(selected)):
         raise AssertionError("A rank-local motion pool must not contain duplicates")
 
@@ -190,13 +227,12 @@ def build_motion_pool_plan(
         "world_size": world_size,
         "global_indices": selected,
         "catalogue_hash": catalogue_hash,
+        "replacement_fraction": replacement_fraction,
     }
     plan_hash = hashlib.sha256(
         json.dumps(plan_payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    coverage_epochs = max(
-        math.ceil(len(groups[key]) / (world_size * quotas[key])) for key in groups if quotas[key] > 0
-    )
+    coverage_epochs = max(coverage)
     return MotionPoolPlan(
         epoch=epoch,
         rank=rank,
@@ -207,6 +243,7 @@ def build_motion_pool_plan(
         coverage_epochs=coverage_epochs,
         catalogue_hash=catalogue_hash,
         plan_hash=plan_hash,
+        replacement_counts=replacements,
     )
 
 

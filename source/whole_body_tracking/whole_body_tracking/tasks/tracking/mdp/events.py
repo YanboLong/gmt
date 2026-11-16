@@ -4,7 +4,7 @@ import torch
 from typing import TYPE_CHECKING, Literal
 
 import isaaclab.utils.math as math_utils
-from isaaclab.envs.mdp.events import _randomize_prop_by_op
+from isaaclab.envs.mdp.events import _randomize_prop_by_op, randomize_rigid_body_material
 from isaaclab.managers import SceneEntityCfg
 
 if TYPE_CHECKING:
@@ -131,5 +131,48 @@ def randomize_rigid_body_com(
     if is_newton:
         selected = selected[..., :3]
     asset.set_coms_index(coms=selected, body_ids=body_ids, env_ids=env_ids)
+
+
+class randomize_robot_ground_friction(randomize_rigid_body_material):
+    """One robot-ground friction coefficient per environment on Newton MuJoCo-Warp.
+
+    MuJoCo combines equal-priority geom friction with max, not the PhysX product.
+    The ground therefore takes the lower bound of ``static_friction_range`` so the
+    sampled robot coefficient is the effective contact friction.
+    """
+
+    def __call__(
+        self,
+        env,
+        env_ids,
+        static_friction_range,
+        dynamic_friction_range,
+        restitution_range,
+        num_buckets,
+        asset_cfg,
+        make_consistent=False,
+    ):
+        import warp as wp
+
+        super().__call__(
+            env,
+            env_ids,
+            static_friction_range,
+            dynamic_friction_range,
+            restitution_range,
+            num_buckets,
+            asset_cfg,
+            make_consistent,
+        )
+        impl = self._impl
+        if not hasattr(impl, "_friction_binding"):
+            raise NotImplementedError("randomize_robot_ground_friction requires the Newton backend")
+        ids = torch.arange(env.num_envs, device=env.device) if env_ids is None else env_ids.to(env.device).long()
+        values = wp.to_torch(impl._friction_binding)
+        values[ids] = values[ids, :1]
+        model = impl._newton_manager.get_model()
+        mu = wp.to_torch(model.shape_material_mu)
+        mu[wp.to_torch(model.shape_body) < 0] = static_friction_range[0]
+        impl._newton_manager.add_model_change(impl._notify_shape_properties)
 
 

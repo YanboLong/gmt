@@ -1420,18 +1420,7 @@ class MotionCommand(CommandTerm):
         self._resample_command(env_ids)
         self._refresh_motion_cache()
 
-        nb = self._num_bodies
-        anchor_pos_w_repeat = self.anchor_pos_w[:, None, :].expand(-1, nb, -1)
-        anchor_quat_w_repeat = self.anchor_quat_w[:, None, :].expand(-1, nb, -1)
-        robot_anchor_pos_w_repeat = self.robot_anchor_pos_w[:, None, :].expand(-1, nb, -1)
-        robot_anchor_quat_w_repeat = self.robot_anchor_quat_w[:, None, :].expand(-1, nb, -1)
-
-        self._delta_pos_w[..., :2] = robot_anchor_pos_w_repeat[..., :2]
-        self._delta_pos_w[..., 2:3] = anchor_pos_w_repeat[..., 2:3]
-        delta_ori_w = yaw_quat(quat_mul(robot_anchor_quat_w_repeat, quat_inv(anchor_quat_w_repeat)))
-
-        self.body_quat_relative_w = quat_mul(delta_ori_w, self.body_quat_w)
-        self.body_pos_relative_w = self._delta_pos_w + quat_apply(delta_ori_w, self.body_pos_w - anchor_pos_w_repeat)
+        self._refresh_relative_body_poses()
 
         # 带遗忘的累计计数：只有这一步结算过的 clip 乘 (1-α)，新计数按原值加入，
         # 计数单位是「次」，与 adaptive_bin_min_count_for_full_weight 等门槛同量级。
@@ -1442,6 +1431,20 @@ class MotionCommand(CommandTerm):
         self.bin_total_counts.mul_(decay).add_(self._current_bin_total)
         self._current_bin_failed.zero_()
         self._current_bin_total.zero_()
+
+    def _refresh_relative_body_poses(self, env_ids=None):
+        """Refresh reward/termination references without advancing motion time."""
+        rows = slice(None) if env_ids is None else env_ids
+        nb = self._num_bodies
+        anchor_pos = self.anchor_pos_w[rows, None, :].expand(-1, nb, -1)
+        anchor_quat = self.anchor_quat_w[rows, None, :].expand(-1, nb, -1)
+        robot_pos = self.robot_anchor_pos_w[rows, None, :].expand(-1, nb, -1)
+        robot_quat = self.robot_anchor_quat_w[rows, None, :].expand(-1, nb, -1)
+        delta_pos = torch.cat((robot_pos[..., :2], anchor_pos[..., 2:3]), dim=-1)
+        delta_ori = yaw_quat(quat_mul(robot_quat, quat_inv(anchor_quat)))
+        self._delta_pos_w[rows] = delta_pos
+        self.body_quat_relative_w[rows] = quat_mul(delta_ori, self.body_quat_w[rows])
+        self.body_pos_relative_w[rows] = delta_pos + quat_apply(delta_ori, self.body_pos_w[rows] - anchor_pos)
 
     def _set_debug_vis_impl(self, debug_vis: bool):
         if debug_vis:

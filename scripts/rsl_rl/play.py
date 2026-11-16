@@ -41,12 +41,14 @@ import cli_args  # isort: skip
 parser = argparse.ArgumentParser(description="Play an RL agent with RSL-RL.")
 parser.add_argument("--max_steps", type=int, default=0, help="Stop after this many control steps; 0 runs continuously.")
 parser.add_argument("--skip_export", action="store_true", help="Skip optional ONNX export during playback.")
+parser.add_argument("--eval_report", help="Write deterministic evaluation metrics as JSON to this path.")
 parser.add_argument("--video", action="store_true", default=False, help="Record videos during play.")
 parser.add_argument("--video_length", type=int, default=200, help="Length of the recorded video (in steps).")
 parser.add_argument(
     "--disable_fabric", action="store_true", default=False, help="Disable fabric and use USD I/O operations."
 )
 parser.add_argument("--num_envs", type=int, default=None, help="Number of environments to simulate.")
+parser.add_argument("--seed", type=int, default=None, help="Seed for reproducible evaluation resets.")
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
 parser.add_argument(
     "--train_env_cfg",
@@ -98,6 +100,7 @@ from isaaclab_tasks.utils.hydra import hydra_task_config
 def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agent_cfg: RslRlOnPolicyRunnerCfg):
     """Play with RSL-RL agent."""
     agent_cfg: RslRlOnPolicyRunnerCfg = cli_args.parse_rsl_rl_cfg(args_cli.task, args_cli)
+    env_cfg.seed = agent_cfg.seed
     env_cfg.scene.num_envs = args_cli.num_envs if args_cli.num_envs is not None else env_cfg.scene.num_envs
     env_cfg.sim.device = args_cli.device if args_cli.device is not None else env_cfg.sim.device
     args_cli.device = env_cfg.sim.device
@@ -210,6 +213,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         eval_metric_sums: dict[str, float] = {}
         eval_termination_fracs: dict[str, float] = {}
         eval_episodes = 0
+        first_active = torch.ones(env.num_envs, dtype=torch.bool, device=env.unwrapped.device)
+        first_rewards = torch.zeros(env.num_envs, device=env.unwrapped.device)
+        first_lengths = torch.zeros_like(first_rewards)
+        step_reward_sum = 0.0
         # simulate environment
         while sim.is_headless_or_exist_active_visualizer():
             # run everything in inference mode
@@ -225,6 +232,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                     raise FloatingPointError("Non-finite playback observations or rewards")
             timestep += 1
             if args_cli.eval_steps > 0:
+                first_rewards += reward * first_active
+                first_lengths += first_active
+                first_active &= ~dones.bool()
+                step_reward_sum += reward.sum().item()
                 num_done = int(dones.sum().item())
                 if num_done > 0:
                     eval_episodes += num_done
@@ -250,6 +261,24 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                     print(f"[eval] {key}: {eval_termination_fracs[key]:.4f}")
                 for key in sorted(eval_metric_sums):
                     print(f"[eval] {key}: {eval_metric_sums[key] / eval_episodes:.4f}")
+            motion = env.unwrapped.command_manager.get_term("motion")
+            report = {
+                "checkpoint": str(Path(resume_path).resolve()), "seed": env_cfg.seed,
+                "steps": timestep, "num_envs": env.num_envs, "completed_episodes": eval_episodes,
+                "catalogue_hash": getattr(motion, "catalogue_hash", None),
+                "fixed_assignments": getattr(motion.cfg, "fixed_eval_assignments", False),
+                "mean_step_reward": step_reward_sum / (timestep * env.num_envs),
+                # Equal weight per environment, including still-live first episodes.
+                "first_episode_reward": first_rewards.mean().item(),
+                "first_episode_length": first_lengths.mean().item(),
+                "first_episode_censored_fraction": first_active.float().mean().item(),
+                "episode_metrics": {key: value / eval_episodes for key, value in eval_metric_sums.items()},
+                "latest_termination_fractions": eval_termination_fracs,
+            }
+            report_path = Path(args_cli.eval_report) if args_cli.eval_report else Path(log_dir, "evaluations", Path(resume_path).stem + ".json")
+            report_path.parent.mkdir(parents=True, exist_ok=True)
+            report_path.write_text(json.dumps(report, indent=2) + "\n")
+            print(f"[eval] Saved report: {report_path}")
 
         Path(log_dir, "playback_completion.json").write_text(
             json.dumps(

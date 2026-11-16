@@ -3,7 +3,7 @@
 set -euo pipefail
 
 export GMT_CPFS=/cpfs01/user/S0
-export GMT_CODE=/opt/yanbo/gmt
+export GMT_CODE="${GMT_CODE:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 GMT_PYTHON="$GMT_CPFS/yanbo/envs/gmt_newton/bin/python"
 GMT_LOGS="$GMT_CPFS/yanbo/src/gmt/logs/rsl_rl"
 GMT_MOTION_INDEX="$GMT_CPFS/yanbo/src/gmt/data/a3u_all.json"
@@ -59,6 +59,12 @@ date -Iseconds
 printf 'Motion index: %s\nConsole log: %s\n' "$GMT_MOTION_INDEX" "$GMT_CONSOLE_LOG"
 cd "$GMT_CODE"
 
+# Optional explicit resume. A changed pool contract requires a separate opt-in.
+resume_args=()
+if [[ -n "${GMT_RESUME_RUN:-}" ]]; then
+  resume_args+=(--resume --load_run "$GMT_RESUME_RUN" --checkpoint "${GMT_CHECKPOINT:-model_.*.pt}")
+fi
+
 exec "$GMT_PYTHON" scripts/train_dlc.py \
   --nnodes "${WORLD_SIZE:?DLC 未设置 WORLD_SIZE}" \
   --node-rank "${RANK:?DLC 未设置 RANK}" \
@@ -71,10 +77,14 @@ exec "$GMT_PYTHON" scripts/train_dlc.py \
   --motion_file "$GMT_MOTION_INDEX" \
   --num_envs 12288 \
   --max_iterations 100000 \
-  --run_name a3u_sonic_v1_dlc_12288 \
+  --run_name a3u_sonic_v1_poolfix_12288 \
   --logger tensorboard \
   --viz none \
+  "${resume_args[@]}" \
   env.commands.motion.max_motions_per_rank=1024 \
-  env.commands.motion.max_frames_per_rank=1000000 \
+  env.commands.motion.max_frames_per_rank=4000000 \
+  env.commands.motion.pool_replacement_fraction=0.25 \
+  env.commands.motion.pool_resume_replan="${GMT_POOL_RESUME_REPLAN:-false}" \
   env.commands.motion.pool_interval_iterations=500 \
-  env.commands.motion.load_stagger_seconds=2
+  env.commands.motion.load_stagger_seconds=2 \
+  "$@"

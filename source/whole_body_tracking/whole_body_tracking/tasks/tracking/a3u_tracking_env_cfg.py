@@ -194,14 +194,16 @@ class ObservationsCfg:
 class EventCfg:
     """Configuration for events."""
 
+    # MuJoCo 摩擦取两接触体的最大值、只有一个系数、没有恢复系数：每个环境一个机器人摩擦，
+    # 地面设为下限 0.3，采样值即实际生效值（PhysX 相乘时为 0.3～1.6 × 地面 1.0）。
     physics_material = EventTerm(
-        func=mdp.randomize_rigid_body_material,
+        func=mdp.randomize_robot_ground_friction,
         mode="startup",
         params={
             "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
             "static_friction_range": (0.3, 1.6),
-            "dynamic_friction_range": (0.3, 1.2),
-            "restitution_range": (0.0, 0.5),
+            "dynamic_friction_range": (0.3, 1.6),
+            "restitution_range": (0.0, 0.0),
             "num_buckets": 64,
         },
     )

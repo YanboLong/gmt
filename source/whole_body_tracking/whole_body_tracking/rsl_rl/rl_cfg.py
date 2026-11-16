@@ -408,6 +408,12 @@ class RslRlOnPolicyRunnerCfg:
     empirical_normalization: bool = MISSING
     """Whether to use empirical normalization."""
 
+    normalization_until: int | None = 100_000_000
+    synchronize_normalization: bool = False
+    normalization_freeze_after_coverage: bool = False
+    normalization_min_iterations: int = 4000
+    global_episode_metrics: bool = False
+
     discard_nonfinite_rollouts: bool = False
     """Discard and retry a rollout if simulator observations or rewards become non-finite."""
 

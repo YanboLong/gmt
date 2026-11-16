@@ -27,10 +27,15 @@ class EmpiricalNormalization(nn.Module):
         super().__init__()
         self.eps = eps
         self.until = until
+        self.update_enabled = True
+        self.defer_updates = False
         self.register_buffer("_mean", torch.zeros(shape).unsqueeze(0))
         self.register_buffer("_var", torch.ones(shape).unsqueeze(0))
         self.register_buffer("_std", torch.ones(shape).unsqueeze(0))
         self.register_buffer("count", torch.tensor(0, dtype=torch.long))
+        self.register_buffer("_pending_count", torch.zeros((), dtype=torch.float64), persistent=False)
+        self.register_buffer("_pending_sum", torch.zeros_like(self._mean, dtype=torch.float64), persistent=False)
+        self.register_buffer("_pending_square_sum", torch.zeros_like(self._mean, dtype=torch.float64), persistent=False)
 
     @property
     def mean(self):
@@ -52,13 +57,26 @@ class EmpiricalNormalization(nn.Module):
 
         if self.training:
             self.update(x)
+        return self.normalize(x)
+
+    def normalize(self, x):
+        """Transform a reset/bootstrap observation without counting it again."""
         return (x - self._mean) / (self._std + self.eps)
 
     @torch.jit.unused
     def update(self, x):
         """Learn input values without computing the output values of them"""
 
-        if self.until is not None and self.count >= self.until:
+        if not self.update_enabled or (self.until is not None and self.count >= self.until):
+            return
+
+        if self.defer_updates:
+            # Keep the transform fixed throughout a rollout and PPO update.
+            # Merge only NEW samples across ranks, never their shared history.
+            variance, mean = torch.var_mean(x, dim=0, unbiased=False, keepdim=True)
+            self._pending_count.add_(x.shape[0])
+            self._pending_sum.add_(mean.double() * x.shape[0])
+            self._pending_square_sum.add_((variance.double() + mean.double().square()) * x.shape[0])
             return
 
         count_x = x.shape[0]
@@ -73,6 +91,38 @@ class EmpiricalNormalization(nn.Module):
         # Preserve the normal buffer: rollout updates run in inference_mode,
         # but checkpoint/rollback loading copies into it outside that context.
         self._std.copy_(torch.sqrt(self._var))
+
+    @torch.no_grad()
+    def synchronize(self):
+        """Called by ALL ranks after a successful PPO update (outside inference mode)."""
+        moments = torch.cat((self._pending_count.reshape(1), self._pending_sum.flatten(),
+                             self._pending_square_sum.flatten()))
+        if torch.distributed.is_initialized():
+            torch.distributed.all_reduce(moments)
+        count = moments[0]
+        if count > 0:
+            size = self._mean.numel()
+            mean = moments[1:1 + size].view_as(self._mean) / count
+            variance = (moments[1 + size:].view_as(self._var) / count - mean.square()).clamp_min(0)
+            total = self.count.double() + count
+            rate = count / total
+            delta = mean - self._mean.double()
+            self._var.copy_((self._var.double() * (1 - rate) + variance * rate
+                             + delta.square() * rate * (1 - rate)).clamp_min(0))
+            self._mean.add_((rate * delta).to(self._mean.dtype))
+            self._std.copy_(self._var.sqrt())
+            self.count.copy_(total.long())
+        self.clear_pending()
+
+    def clear_pending(self):
+        self._pending_count.zero_()
+        self._pending_sum.zero_()
+        self._pending_square_sum.zero_()
+
+    def load_state_dict(self, state_dict, strict=True, **kwargs):
+        result = super().load_state_dict(state_dict, strict=strict, **kwargs)
+        self.clear_pending()
+        return result
 
     @torch.jit.unused
     def inverse(self, y):

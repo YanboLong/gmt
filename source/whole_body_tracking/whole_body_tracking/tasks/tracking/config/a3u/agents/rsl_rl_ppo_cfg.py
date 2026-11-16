@@ -76,3 +76,10 @@ class A3USonicV1PPORunnerCfg(A3USonicPPORunnerCfg):
     """Isolate v1 checkpoints while retaining v0's Sonic network/PPO settings."""
 
     experiment_name = "a3u_flat_sonic_v1"
+    # One rollout uses one transform. Merge new samples across ranks after PPO;
+    # freeze only after a complete pass of the pool schedule (and >= 4000 iters).
+    normalization_until = None
+    synchronize_normalization = True
+    normalization_freeze_after_coverage = True
+    normalization_min_iterations = 4000
+    global_episode_metrics = True
