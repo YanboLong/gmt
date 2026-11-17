@@ -33,10 +33,14 @@ VELOCITY_RANGE = {
     "yaw": (-0.78, 0.78),
 }
 
+KNEE_LINKS = ["left_knee_Link", "right_knee_Link"]
+# 跟踪与负载随机化使用两个腕部刚体；hand 几何节点不在训练刚体/NPZ 参考列表中。
 HANDS = ["left_wrist_yaw_Link", "right_wrist_yaw_Link"]
+CONTACT_HANDS = HANDS + ["left_hand_Link", "right_hand_Link"]
 FEET = ["left_ankle_roll_Link", "right_ankle_roll_Link"]
 ELBOWS = ["left_elbow_Link", "right_elbow_Link"]
-_CONTACT_ALLOWED = HANDS + FEET + ELBOWS + PASSIVE_BODY_NAMES
+SHOULDERS = ["left_shoulder_yaw_Link", "right_shoulder_yaw_Link"]
+_CONTACT_ALLOWED = CONTACT_HANDS + FEET + ELBOWS + KNEE_LINKS + SHOULDERS + PASSIVE_BODY_NAMES
 UNDESIRED_CONTACT_EXPR = "^" + "".join(f"(?!{name}$)" for name in _CONTACT_ALLOWED) + ".+$"
 
 
@@ -361,26 +365,20 @@ class RewardsCfg:
             "penalty_factor": 0.0,
         },
     )
+    # 使用 sonic_for_a3/035 的 torso 局部虚拟头部偏移，与双手、双脚在 pelvis 局部系跟踪。
+    # 五点平方误差统一平均后取指数；权重 2.5 保持原手脚 2.0 + 头部 0.5 的奖励上限，
+    # 但头部误差现在会影响整个五点奖励，不再与手脚独立计算。
     tracking_vr_5point_local = RewTerm(
         func=mdp.tracking_local_vr_5point_error,
-        weight=2.0,
+        weight=2.5,
         params={
             "command_name": "motion",
             "std": 0.1,
-            "body_names": HANDS + FEET,
-            "body_offsets": [[0.0, 0.0, 0.0] for _ in range(4)],
-        },
-    )
-    # SONIC 035 的虚拟头部点：偏移在 torso 局部系，奖励在 CommandsCfg 的 pelvis 局部系计算。
-    # 高位点放大躯干倾斜产生的位置偏差；独立权重使手脚跟踪项保持原有尺度。
-    tracking_virtual_head_local = RewTerm(
-        func=mdp.tracking_local_vr_5point_error,
-        weight=0.5,
-        params={
-            "command_name": "motion",
-            "std": 0.1,
-            "body_names": ["torso_Link"],
-            "body_offsets": [[0.0507937, 0.00056856, 0.55502408]],
+            "body_names": HANDS + FEET + ["torso_Link"],
+            "body_offsets": [
+                *[[0.0, 0.0, 0.0] for _ in range(4)],
+                [0.0507937, 0.00056856, 0.55502408],
+            ],
         },
     )
     anti_shake_ang_vel = RewTerm(
