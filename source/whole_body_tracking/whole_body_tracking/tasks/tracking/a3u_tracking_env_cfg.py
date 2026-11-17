@@ -349,6 +349,18 @@ class RewardsCfg:
         weight=1.0,
         params={"command_name": "motion", "std": 3.14, "penalty_factor": 0.0},
     )
+    # 独立跟踪 torso 的参考角速度，避免误差被全身平均摊薄，并允许参考中的主动转体。
+    # 初始权重 0.25、容差 1 rad/s；可单独调整以验证躯干稳定性与动作跟踪的取舍。
+    motion_torso_ang_vel = RewTerm(
+        func=mdp.motion_global_body_angular_velocity_error_exp,
+        weight=0.25,
+        params={
+            "command_name": "motion",
+            "std": 1.0,
+            "body_names": ["torso_Link"],
+            "penalty_factor": 0.0,
+        },
+    )
     tracking_vr_5point_local = RewTerm(
         func=mdp.tracking_local_vr_5point_error,
         weight=2.0,
@@ -357,6 +369,18 @@ class RewardsCfg:
             "std": 0.1,
             "body_names": HANDS + FEET,
             "body_offsets": [[0.0, 0.0, 0.0] for _ in range(4)],
+        },
+    )
+    # SONIC 035 的虚拟头部点：偏移在 torso 局部系，奖励在 CommandsCfg 的 pelvis 局部系计算。
+    # 高位点放大躯干倾斜产生的位置偏差；独立权重使手脚跟踪项保持原有尺度。
+    tracking_virtual_head_local = RewTerm(
+        func=mdp.tracking_local_vr_5point_error,
+        weight=0.5,
+        params={
+            "command_name": "motion",
+            "std": 0.1,
+            "body_names": ["torso_Link"],
+            "body_offsets": [[0.0507937, 0.00056856, 0.55502408]],
         },
     )
     anti_shake_ang_vel = RewTerm(
