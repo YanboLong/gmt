@@ -1,4 +1,18 @@
-"""CUDA contact parity, including scratch reuse and the original overflow guard."""
+r"""用途：
+CUDA contact parity, including scratch reuse and the original overflow guard.
+
+使用方式（仓库根目录，激活 Python 3.12 GMT 环境并安装 pytest）：
+    PYTHONPATH="$PWD/source/whole_body_tracking${PYTHONPATH:+:$PYTHONPATH}" \
+        python -m pytest -q tests/test_supermimic_mujoco_ccd.py
+
+参数说明：
+    -q：精简输出；-s：显示调试输出；-k 表达式：筛选测试名称；
+    --collect-only：仅列出用例，不执行。可用 文件路径::测试名 精确选择一个用例。
+    PYTHONPATH：优先导入本仓库源码，避免导入其他 GMT checkout。
+    multiccd：是否启用多点连续碰撞检测。由 pytest 自动枚举，不是 CLI 参数。
+    capacity：碰撞缓存容量，覆盖小容量溢出和正常容量。由 pytest 自动枚举，不是 CLI 参数。
+    条件跳过说明：CUDA collision parity test。
+"""
 
 import contextlib
 from types import SimpleNamespace

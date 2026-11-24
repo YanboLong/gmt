@@ -281,6 +281,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     """Train with RSL-RL agent."""
     # override configurations with non-hydra CLI arguments
     agent_cfg = cli_args.update_rsl_rl_cfg(agent_cfg, args_cli)
+    if _supermimic and getattr(agent_cfg, "logger", None) == "swanlab":
+        raise ValueError("SwanLab is supported by the Sonic/RSL-RL runner, not the independent SuperMimic trainer.")
     env_cfg.scene.num_envs = args_cli.num_envs if args_cli.num_envs is not None else env_cfg.scene.num_envs
     agent_cfg.max_iterations = (
         args_cli.max_iterations if args_cli.max_iterations is not None else agent_cfg.max_iterations
@@ -494,7 +496,11 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
                 runner.learn(num_learning_iterations=agent_cfg.max_iterations, init_at_random_ep_len=True)
             training_finished = time.perf_counter()
         finally:
-            env.close()
+            try:
+                if not _supermimic and getattr(runner, "logger_type", None) == "swanlab" and runner.writer is not None:
+                    runner.writer.close()
+            finally:
+                env.close()
 
         if _gmt_torch_rank() == 0:
             def write_training_completion():

@@ -30,6 +30,7 @@ setup(
     description=EXTENSION_TOML_DATA["package"]["description"],
     keywords=EXTENSION_TOML_DATA["package"]["keywords"],
     install_requires=INSTALL_REQUIRES,
+    extras_require={"swanlab": ["swanlab==0.10.6"]},
     license="MIT",
     include_package_data=True,
     python_requires=">=3.12",

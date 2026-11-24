@@ -1,4 +1,20 @@
-"""A temporary bad read must not permanently poison TensorBoard's cursor."""
+r"""用途：
+A temporary bad read must not permanently poison TensorBoard's cursor.
+
+使用方式（仓库根目录，激活 Python 3.12 GMT 环境并安装 pytest）：
+    PYTHONPATH="$PWD/source/whole_body_tracking${PYTHONPATH:+:$PYTHONPATH}" \
+        python -m pytest -q tests/test_tensorboard_cpfs_reader.py
+
+参数说明：
+    caplog：pytest 捕获日志记录的 fixture，用于验证告警频率与恢复通知。
+    -q：精简输出；-s：显示调试输出；-k 表达式：筛选测试名称；
+    --collect-only：仅列出用例，不执行。可用 文件路径::测试名 精确选择一个用例。
+    PYTHONPATH：优先导入本仓库源码，避免导入其他 GMT checkout。
+    bad_tail：注入的损坏记录尾部：坏 CRC、残缺头或残缺载荷。由 pytest 自动枚举，不是 CLI 参数。
+    remove_directory：删除整个 run 目录还是仅删除事件文件。由 pytest 自动枚举，不是 CLI 参数。
+    tmp_path：pytest 为每个用例创建并隔离的临时目录；无需命令行传入。
+    monkeypatch：pytest 提供的环境变量/函数替换，结束后自动还原；无需命令行传入。
+"""
 
 import importlib.util
 import logging

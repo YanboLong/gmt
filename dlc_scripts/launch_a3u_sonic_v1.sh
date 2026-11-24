@@ -87,6 +87,11 @@ if [[ -n "${GMT_RESUME_RUN:-}" ]]; then
   resume_args=(--resume true --load_run "$GMT_RESUME_RUN" --checkpoint "${GMT_CHECKPOINT:-model_.*.pt}")
 fi
 
+logger_args=()
+if [[ -n "${GMT_LOG_PROJECT_NAME:-}" ]]; then
+  logger_args+=(--log_project_name "$GMT_LOG_PROJECT_NAME")
+fi
+
 exec "$GMT_PYTHON" scripts/train_dlc.py \
   --nnodes "${WORLD_SIZE:?DLC 未设置 WORLD_SIZE}" \
   --node-rank "${RANK:?DLC 未设置 RANK}" \
@@ -100,7 +105,8 @@ exec "$GMT_PYTHON" scripts/train_dlc.py \
   --num_envs "${GMT_NUM_ENVS:-12288}" \
   --max_iterations "${GMT_MAX_ITERATIONS:-100000}" \
   --run_name "${GMT_RUN_NAME:-a3u_sonic_v1_nativepool_v1v4_equal_12288}" \
-  --logger tensorboard \
+  --logger "${GMT_LOGGER:-tensorboard}" \
+  "${logger_args[@]}" \
   --viz none \
   "${resume_args[@]}" \
   env.commands.motion.max_motions_per_rank=1024 \

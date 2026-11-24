@@ -1,7 +1,25 @@
-"""Exercise Rust event-reader recovery through TensorBoard's real HTTP API.
+r"""用途：
+Exercise Rust event-reader recovery through TensorBoard's real HTTP API.
 
 Run with GMT_TB_TEST_BINARY=/path/to/patched/rustboard. No training or existing
 TensorBoard process is touched; each test owns a temporary logdir and server.
+
+使用方式（仓库根目录，激活 Python 3.12 GMT 环境并安装 pytest）：
+    GMT_TB_TEST_BINARY="$PWD/dlc_scripts/_tensorboard_fast/rustboard" PYTHONPATH="$PWD/source/whole_body_tracking${PYTHONPATH:+:$PYTHONPATH}" \
+        python -m pytest -q tests/test_tensorboard_fast_reader.py
+
+参数说明：
+    -q：精简输出；-s：显示调试输出；-k 表达式：筛选测试名称；
+    --collect-only：仅列出用例，不执行。可用 文件路径::测试名 精确选择一个用例。
+    PYTHONPATH：优先导入本仓库源码，避免导入其他 GMT checkout。
+    failure：注入的损坏类型：头 CRC、载荷 CRC、非法 protobuf、残缺头或残缺载荷。由 pytest 自动枚举，不是 CLI 参数。
+    remove_directory：删除整个 run 目录还是仅删除事件文件。由 pytest 自动枚举，不是 CLI 参数。
+    append_to_restored：旧事件文件恢复后是否再追加数据。由 pytest 自动枚举，不是 CLI 参数。
+    server：本用例独占的临时 TensorBoard HTTP/Rust 服务；无需命令行传入。
+    GMT_TB_TEST_BINARY：已构建的 Rust 数据服务器可执行文件；未设置时跳过。
+    需要允许本机 socket；使用临时端口，不连接生产 TensorBoard。
+    条件跳过说明：set GMT_TB_TEST_BINARY to exercise a Rust TensorBoard data server。
+    可选依赖缺失时跳过：tensorboard。
 """
 
 from __future__ import annotations

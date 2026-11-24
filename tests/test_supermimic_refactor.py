@@ -1,4 +1,19 @@
-"""Layer boundaries, task parameter propagation and historical checkpoint contracts."""
+r"""用途：
+Layer boundaries, task parameter propagation and historical checkpoint contracts.
+
+使用方式（仓库根目录，激活 Python 3.12 GMT 环境并安装 pytest）：
+    PYTHONPATH="$PWD/source/whole_body_tracking${PYTHONPATH:+:$PYTHONPATH}" \
+        python -m pytest -q tests/test_supermimic_refactor.py
+
+参数说明：
+    -q：精简输出；-s：显示调试输出；-k 表达式：筛选测试名称；
+    --collect-only：仅列出用例，不执行。可用 文件路径::测试名 精确选择一个用例。
+    PYTHONPATH：优先导入本仓库源码，避免导入其他 GMT checkout。
+    gmt：是否使用 GMT 协议，与原协议作对照。由 pytest 自动枚举，不是 CLI 参数。
+    change：故意注入的非法配置，验证其被拒绝。由 pytest 自动枚举，不是 CLI 参数。
+    recovery：是否启用恢复任务配置。由 pytest 自动枚举，不是 CLI 参数。
+    tmp_path：pytest 为每个用例创建并隔离的临时目录；无需命令行传入。
+"""
 
 import copy
 import json

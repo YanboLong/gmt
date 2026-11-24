@@ -1,4 +1,16 @@
-"""Pre-reset physical sampler statistics, task isolation, and compact storage."""
+r"""用途：
+Pre-reset physical sampler statistics, task isolation, and compact storage.
+
+使用方式（仓库根目录，激活 Python 3.12 GMT 环境并安装 pytest）：
+    PYTHONPATH="$PWD/source/whole_body_tracking${PYTHONPATH:+:$PYTHONPATH}" \
+        python -m pytest -q tests/test_supermimic_hierarchical_integration.py
+
+参数说明：
+    -q：精简输出；-s：显示调试输出；-k 表达式：筛选测试名称；
+    --collect-only：仅列出用例，不执行。可用 文件路径::测试名 精确选择一个用例。
+    PYTHONPATH：优先导入本仓库源码，避免导入其他 GMT checkout。
+    length,start,max_steps,steps：动作总帧数、起始帧、回合步数上限、实际执行步数。由 pytest 自动枚举，不是 CLI 参数。
+"""
 
 from math import ceil
 from types import SimpleNamespace

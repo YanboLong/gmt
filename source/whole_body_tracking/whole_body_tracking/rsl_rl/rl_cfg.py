@@ -447,8 +447,14 @@ class RslRlOnPolicyRunnerCfg:
     ``{time-stamp}_{run_name}``.
     """
 
-    logger: Literal["tensorboard", "neptune", "wandb"] = "tensorboard"
+    logger: Literal["tensorboard", "neptune", "wandb", "swanlab"] = "tensorboard"
     """The logger to use. Default is tensorboard."""
+
+    swanlab_project: str = "gmt"
+    swanlab_workspace: str | None = None
+    swanlab_mode: Literal["online", "offline", "disabled"] | None = None
+    swanlab_run_id: str | None = None
+    swanlab_logdir: str | None = None
 
     neptune_project: str = "isaaclab"
     """The neptune project name. Default is "isaaclab"."""

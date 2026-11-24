@@ -40,14 +40,20 @@ def add_rsl_rl_args(parser: argparse.ArgumentParser):
     )
     # -- logger arguments
     arg_group.add_argument(
-        "--logger", type=str, default=None, choices={"wandb", "tensorboard", "neptune"}, help="Logger module to use."
+        "--logger", type=str, default=None, choices={"wandb", "tensorboard", "neptune", "swanlab"}, help="Logger module to use."
     )
     arg_group.add_argument(
-        "--log_project_name", type=str, default=None, help="Name of the logging project when using wandb or neptune."
+        "--log_project_name", type=str, default=None, help="Name of the logging project when using wandb, neptune or swanlab."
     )
     arg_group.add_argument(
         "--wandb_path", type=str, default=None, help="Name of the logging project when using wandb or neptune."
     )
+
+    arg_group.add_argument("--swanlab_mode", choices=("online", "offline", "disabled"), default=None,
+                           help="SwanLab mode; default uses SWANLAB_MODE or online.")
+    arg_group.add_argument("--swanlab_workspace", default=None, help="SwanLab workspace; defaults to personal space.")
+    arg_group.add_argument("--swanlab_run_id", default=None, help="Existing SwanLab experiment ID; otherwise derived from run directory.")
+    arg_group.add_argument("--swanlab_logdir", default=None, help="SwanLab SDK files directory; defaults to run/swanlab.")
 
 
 def parse_rsl_rl_cfg(task_name: str, args_cli: argparse.Namespace) -> RslRlOnPolicyRunnerCfg:
@@ -97,5 +103,13 @@ def update_rsl_rl_cfg(agent_cfg: RslRlOnPolicyRunnerCfg, args_cli: argparse.Name
     if agent_cfg.logger in {"wandb", "neptune"} and args_cli.log_project_name:
         agent_cfg.wandb_project = args_cli.log_project_name
         agent_cfg.neptune_project = args_cli.log_project_name
+
+    if agent_cfg.logger == "swanlab":
+        if args_cli.log_project_name:
+            agent_cfg.swanlab_project = args_cli.log_project_name
+        for name in ("swanlab_mode", "swanlab_workspace", "swanlab_run_id", "swanlab_logdir"):
+            value = getattr(args_cli, name, None)
+            if value is not None:
+                setattr(agent_cfg, name, value)
 
     return agent_cfg
