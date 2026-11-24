@@ -1,0 +1,19 @@
+# Optional conditional shares. This example is NOT enabled by the launcher.
+# v1's 25% share is split xsens:remaining = 1:1. Other versions skip this layer.
+# Paths are relative to the named version; the longest matching prefix wins.
+directory_weights:
+  v1-1105:
+    xsens: 1
+    __other__: 1
+
+# Within each version/directory bucket, split the available category branches
+# walk:run:jump:remaining = 2:1:1:1. Missing branches are renormalized and logged.
+# Each clip contributes frames_by_class / frames to a branch; the resulting
+# mixture selects WHOLE clips. GMT still chooses any bin and random start frame.
+# These shares do not promise the same executed frame-duration proportions.
+category_weights:
+  walk: 2
+  run: 1
+  jump: 1
+  __other__: 1
+category_manifest: /mnt/workspace/yanbo/src/gmt/data/a3u_v1v4_categories.jsonl

@@ -19,6 +19,7 @@ class A3UFlatSonicV1EnvCfg(A3UFlatEnvCfg):
             field.name: copy.deepcopy(getattr(original, field.name))
             for field in dataclasses.fields(original) if field.name != "class_type"
         })
+        self.commands.motion.adaptive_random_start_within_bin = True
 
 
 __all__ = ["A3UFlatEnvCfg", "A3UFlatSonicV1EnvCfg"]

@@ -149,22 +149,26 @@ class OnPolicyRunner:
         return value.clamp(-50.0, 50.0)
 
     def _save_training_checkpoint(self, path):
-        """All ranks save their own sampling state before rank zero's model."""
-        motion = self._motion_pool_command()
-        if motion is not None:
-            from whole_body_tracking.utils.distributed import all_rank_call
-
-            def save_sampling():
-                # Keep sidecars outside model_*.pt discovery in the run root.
-                folder = self._sampling_checkpoint_dir(path)
-                os.makedirs(folder, exist_ok=True)
-                target = os.path.join(folder, f"rank_{motion.pool_rank:05d}.pt")
-                torch.save(motion.sampling_checkpoint_state(), target + ".tmp")
-                os.replace(target + ".tmp", target)
-
-            all_rank_call(save_sampling)
+        from whole_body_tracking.utils.checkpoint_transaction import save_checkpoint
+        from whole_body_tracking.utils.storage_safety import storage_guard
+        ok = save_checkpoint(self, path)
+        self._checkpoint_pending = not ok
+        self._checkpoint_retry_iteration = self.current_learning_iteration + max(
+            1, int(os.environ.get("GMT_STORAGE_RETRY_ITERATIONS", "5")))
+        if ok:
+            self._last_saved_iteration = self.current_learning_iteration
+            if not self.disable_logs:
+                storage_guard(self.log_dir).run("checkpoint export", lambda: self._after_checkpoint(path))
         if not self.disable_logs:
-            self.save(path)
+            print(f"[Checkpoint] current={self.current_learning_iteration} "
+                  f"last_success={getattr(self, '_last_saved_iteration', -1)} "
+                  f"pending={self._checkpoint_pending}", flush=True)
+        return ok
+
+    def _after_checkpoint(self, path):
+        """Optional exports, invoked only after the collective commit."""
+        if getattr(self, "logger_type", "tensorboard") in ["neptune", "wandb"] and not self.disable_logs:
+            self.writer.save_model(path, self.current_learning_iteration)
 
     @staticmethod
     def _sampling_checkpoint_dir(path):
@@ -414,7 +418,10 @@ class OnPolicyRunner:
             elif self.logger_type == "tensorboard":
                 from torch.utils.tensorboard import SummaryWriter
 
-                self.writer = SummaryWriter(log_dir=self.log_dir, flush_secs=10)
+                from whole_body_tracking.utils.storage_safety import ResilientSummaryWriter, storage_guard
+                self.writer = ResilientSummaryWriter(
+                    lambda: SummaryWriter(log_dir=self.log_dir, flush_secs=10,
+                                          purge_step=self.current_learning_iteration), storage_guard(self.log_dir))
             else:
                 raise ValueError("Logger type not found. Please choose 'neptune', 'wandb' or 'tensorboard'.")
 
@@ -466,6 +473,9 @@ class OnPolicyRunner:
 
         # Start training
         start_iter = self.current_learning_iteration
+        if os.environ.get("GMT_AUTO_RESUME", "0") == "1":
+            # The DLC target is a total, not another 100k updates per restart.
+            num_learning_iterations = max(0, num_learning_iterations - start_iter)
         tot_iter = start_iter + num_learning_iterations
         it = start_iter
         consecutive_discarded_rollouts = 0
@@ -622,8 +632,9 @@ class OnPolicyRunner:
                 )
                 print(message)
                 if self.log_dir is not None and not self.disable_logs:
-                    with open(os.path.join(self.log_dir, "discarded_rollouts.log"), "a", encoding="utf-8") as stream:
-                        stream.write(message + "\n")
+                    from whole_body_tracking.utils.storage_safety import storage_guard, append_text
+                    storage_guard(self.log_dir).run("discarded rollout log", lambda: append_text(
+                        os.path.join(self.log_dir, "discarded_rollouts.log"), message + "\n"))
                 if consecutive_discarded_rollouts >= self.max_consecutive_discarded_rollouts:
                     raise FloatingPointError(
                         f"Stopped after {consecutive_discarded_rollouts} consecutive discarded rollouts: {rollout_error}"
@@ -670,6 +681,8 @@ class OnPolicyRunner:
                                            "MotionPool/iterations_since_rotation": it % motion_pool.cfg.pool_interval_iterations,
                                            "Normalization/updating": float(self.privileged_obs_normalizer.update_enabled),
                                            "Normalization/count": self.privileged_obs_normalizer.count.item()})
+                    if hasattr(motion_pool, "sampling_metrics"):
+                        global_metrics.update(motion_pool.sampling_metrics())
                 ep_infos = [global_metrics]
 
             self._sync_timing()
@@ -680,12 +693,24 @@ class OnPolicyRunner:
                     raise FloatingPointError(f"Non-finite losses: {loss_dict}")
                 self._check_finite(**dict(self.alg.policy.named_parameters()))
             self.current_learning_iteration = it
+            if self.log_dir is not None:
+                from whole_body_tracking.utils.storage_safety import storage_guard
+                # Auxiliary failures on any rank also schedule a recovery save.
+                with torch.inference_mode(False):
+                    pending = torch.tensor(int(storage_guard(self.log_dir).blocked or
+                                               getattr(self, "_checkpoint_pending", False)),
+                                           device=self.device, dtype=torch.int32)
+                    if torch.distributed.is_initialized():
+                        torch.distributed.all_reduce(pending, op=torch.distributed.ReduceOp.MAX)
+                self._checkpoint_pending = bool(pending.item())
             # log info
             if self.log_dir is not None and not self.disable_logs:
                 # Log information
                 self.log(locals())
             # The sidecars are rank-local; every rank participates in this save.
-            if self.log_dir is not None and it % self.save_interval == 0:
+            retry_save = (getattr(self, "_checkpoint_pending", False)
+                          and it >= getattr(self, "_checkpoint_retry_iteration", 0))
+            if self.log_dir is not None and (it % self.save_interval == 0 or retry_save):
                 self._save_training_checkpoint(os.path.join(self.log_dir, f"model_{it}.pt"))
 
             # Clear episode infos
@@ -693,26 +718,32 @@ class OnPolicyRunner:
             # Save code state
             if it == start_iter and not self.disable_logs:
                 # obtain all the diff files
-                git_file_paths = store_code_state(self.log_dir, self.git_status_repos)
+                from whole_body_tracking.utils.storage_safety import storage_guard
+                git_file_paths = []
+                storage_guard(self.log_dir).run("git provenance", lambda: git_file_paths.extend(
+                    store_code_state(self.log_dir, self.git_status_repos)))
                 # if possible store them to wandb
                 if self.logger_type in ["wandb", "neptune"] and git_file_paths:
                     for path in git_file_paths:
                         self.writer.save_file(path)
 
             if self.log_dir is not None and not self.disable_logs:
-                timing_path = os.path.join(self.log_dir, "iteration_timings.csv")
-                header = not os.path.exists(timing_path)
-                with open(timing_path, "a", newline="") as stream:
-                    writer = csv.writer(stream)
-                    if header:
-                        writer.writerow(["iteration", "num_envs", "steps_per_env", "collection_s", "learning_s", "compute_s", "wall_s"])
-                    writer.writerow([it, self.env.num_envs, self.num_steps_per_env, collection_time, learn_time,
-                                     collection_time + learn_time, time.perf_counter() - iteration_start])
+                from whole_body_tracking.utils.storage_safety import storage_guard
+                def write_timing():
+                    timing_path = os.path.join(self.log_dir, "iteration_timings.csv")
+                    header = not os.path.exists(timing_path)
+                    with open(timing_path, "a", newline="") as stream:
+                        writer = csv.writer(stream)
+                        if header:
+                            writer.writerow(["iteration", "num_envs", "steps_per_env", "collection_s", "learning_s", "compute_s", "wall_s"])
+                        writer.writerow([it, self.env.num_envs, self.num_steps_per_env, collection_time, learn_time,
+                                         collection_time + learn_time, time.perf_counter() - iteration_start])
+                storage_guard(self.log_dir).run("iteration timings CSV", write_timing)
 
             it += 1
 
         # Save the final model after training
-        if self.log_dir is not None:
+        if self.log_dir is not None and it > start_iter:
             self._save_training_checkpoint(os.path.join(self.log_dir, f"model_{self.current_learning_iteration}.pt"))
 
     def log(self, locs: dict, width: int = 80, pad: int = 35):
@@ -723,6 +754,9 @@ class OnPolicyRunner:
         self.tot_time += locs["collection_time"] + locs["learn_time"]
         iteration_time = locs["collection_time"] + locs["learn_time"]
 
+        self.writer.add_scalar("Storage/current_iteration", locs["it"], locs["it"])
+        self.writer.add_scalar("Storage/last_saved_iteration", getattr(self, "_last_saved_iteration", -1), locs["it"])
+        self.writer.add_scalar("Storage/checkpoint_pending", int(getattr(self, "_checkpoint_pending", False)), locs["it"])
         # -- Episode info
         ep_string = ""
         if locs["ep_infos"]:
@@ -825,6 +859,8 @@ class OnPolicyRunner:
             )}\n"""
         )
         print(log_string)
+        print(f"[Storage] current={locs['it']} last_saved={getattr(self, '_last_saved_iteration', -1)} "
+              f"checkpoint_pending={getattr(self, '_checkpoint_pending', False)}", flush=True)
 
     def save(self, path: str, infos=None):
         # -- Save model
@@ -859,11 +895,11 @@ class OnPolicyRunner:
             print(f"[Runner] alg.extra_state_dict failed: {e}")
 
         # save model
-        torch.save(saved_dict, path)
+        from whole_body_tracking.utils.checkpoint_transaction import torch_write
+        torch_write(saved_dict, path)
 
-        # upload model to external logging service
-        if self.logger_type in ["neptune", "wandb"] and not self.disable_logs:
-            self.writer.save_model(path, self.current_learning_iteration)
+        if not getattr(self, "_checkpoint_staging", False):
+            OnPolicyRunner._after_checkpoint(self, path)
 
     def load(self, path: str, load_optimizer: bool = True):
         loaded_dict = torch.load(path, map_location=self.device, weights_only=False)
@@ -913,13 +949,25 @@ class OnPolicyRunner:
         # -- load current learning iteration
         if resumed_training:
             self.current_learning_iteration = loaded_dict["iter"]
+            self._last_saved_iteration = self.current_learning_iteration - int(motion_pool is not None)
+            self._checkpoint_pending = False
             if load_optimizer and motion_pool is not None:
                 from whole_body_tracking.utils.distributed import all_rank_call
                 if pool_compatible:
                     def load_sampling():
                         sidecar = os.path.join(self._sampling_checkpoint_dir(path), f"rank_{motion_pool.pool_rank:05d}.pt")
                         motion_pool.restore_sampling_checkpoint(torch.load(sidecar, map_location="cpu", weights_only=False))
-                    all_rank_call(load_sampling)
+                    try:
+                        all_rank_call(load_sampling)
+                        print("[MotionPool] Restored compatible per-rank sampling state", flush=True)
+                    except RuntimeError as error:
+                        if not getattr(motion_pool, "_native_enabled", False):
+                            raise
+                        pool_compatible = False
+                        print(f"[MotionPool] Sampling sidecars unavailable/incompatible; rebuilding on ALL ranks: {error}",
+                              flush=True)
+                if not pool_compatible and getattr(motion_pool, "_native_enabled", False):
+                    all_rank_call(motion_pool.rebuild_sampling_state)
                 self._normalization_coverage_start = (loaded_dict.get("normalization_coverage_start", 0)
                                                       if pool_compatible else self.current_learning_iteration)
                 motion_pool.mark_resumed()

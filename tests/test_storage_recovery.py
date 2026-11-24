@@ -1,0 +1,221 @@
+"""Disk-full fault injection, collective commit/recovery, strict restart selection."""
+import datetime
+import errno
+import json
+import os
+from pathlib import Path
+import time
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+import torch
+
+from whole_body_tracking.utils import checkpoint_transaction as transaction
+from whole_body_tracking.utils.storage_safety import StorageGuard, ResilientSummaryWriter, is_storage_full
+
+
+def full():
+    raise OSError(errno.ENOSPC, 'injected full storage')
+
+
+@pytest.mark.parametrize('code', [errno.ENOSPC, errno.EDQUOT])
+def test_auxiliary_storage_pause_and_recovery(tmp_path, monkeypatch, code):
+    monkeypatch.setenv('GMT_STORAGE_RETRY_SECONDS', '0')
+    monkeypatch.setenv('GMT_STORAGE_RESERVE_GB', '0')
+    guard = StorageGuard(tmp_path)
+    def fail():
+        raise OSError(code, 'injected')
+    assert not guard.run('CSV', fail)
+    assert guard.blocked
+    assert guard.run('CSV', lambda: (tmp_path/'recovered').write_text('ok'))
+    assert not guard.blocked
+    with pytest.raises(PermissionError):
+        guard.run('CSV', lambda: (_ for _ in ()).throw(PermissionError(errno.EACCES, 'not a full disk')))
+
+
+def test_wrapped_torch_storage_error():
+    try:
+        try:
+            full()
+        finally:
+            raise RuntimeError('unexpected pos from archive close')
+    except Exception as exc:
+        assert is_storage_full(exc)
+    assert not is_storage_full(RuntimeError('CUDA out of memory'))
+
+
+def test_async_writer_recreated_not_reused(tmp_path, monkeypatch):
+    monkeypatch.setenv('GMT_STORAGE_RETRY_SECONDS', '0')
+    monkeypatch.setenv('GMT_STORAGE_RESERVE_GB', '0')
+    created = []
+    class Writer:
+        def __init__(self):
+            self.failed = not created
+            self.values = []
+            created.append(self)
+        def add_scalar(self, *args):
+            if self.failed: full()
+            self.values.append(args)
+        def close(self):
+            if self.failed: full()
+        def flush(self): pass
+    writer = ResilientSummaryWriter(Writer, StorageGuard(tmp_path))
+    assert not writer.add_scalar('loss', 1, 1)
+    assert writer.add_scalar('loss', 2, 2)
+    assert len(created) == 2 and created[1].values == [('loss',2,2)]
+
+
+def _worker(rank, root, rendezvous):
+    os.environ['GMT_STORAGE_RESERVE_GB']='0'
+    os.environ['GMT_STORAGE_RETRY_SECONDS']='0'
+    torch.distributed.init_process_group('gloo',init_method=f'file://{rendezvous}',rank=rank,world_size=2,
+                                        timeout=datetime.timedelta(seconds=30))
+    try:
+        root=Path(root)
+        parameter=torch.nn.Parameter(torch.ones(1)); optimizer=torch.optim.SGD([parameter],lr=.1)
+        def state():return {'rank':rank,'tensor':parameter.detach().clone()}
+        command=SimpleNamespace(sampling_checkpoint_state=state)
+        runner=SimpleNamespace(current_learning_iteration=10,_motion_pool_command=lambda:command,
+                               save=lambda p:transaction.torch_write({'iter':11,'weight':parameter.detach().clone()},p))
+        path=root/'model_10.pt';original=transaction.torch_write
+        def fail_one(value,p):
+            if rank==1:full()
+            return original(value,p)
+        with patch.object(transaction,'torch_write',side_effect=fail_one):
+            assert not transaction.save_checkpoint(runner,path)
+        assert not path.exists() and not (root/'.model_10.pt.complete.json').exists()
+        # A real optimizer update still works on ALL ranks after the failed save.
+        parameter.square().sum().backward();optimizer.step();optimizer.zero_grad()
+        assert parameter.item()<1
+        assert transaction.save_checkpoint(runner,path)
+        transaction.validate_complete(path,2)
+        torch.distributed.barrier()
+        runner.current_learning_iteration=11
+        next_path=root/'model_11.pt';replace=os.replace
+        def fail_commit(a,b):
+            if str(b).endswith('.complete.json'):full()
+            return replace(a,b)
+        with patch.object(transaction.os,'replace',side_effect=fail_commit):
+            assert not transaction.save_checkpoint(runner,next_path)
+        torch.distributed.barrier()
+        assert not next_path.exists()
+        transaction.validate_complete(path,2) # old recovery point survived
+        assert transaction.save_checkpoint(runner,next_path)
+        transaction.validate_complete(next_path,2)
+        torch.distributed.barrier()
+        # Corrupt newest completed model; restart must fall back to previous.
+        if rank==0:
+            next_path.write_bytes(b'partial')
+            selected,log=transaction.resolve_auto_resume(root.parent,root.name,'','',2)
+            assert selected==str(path)
+            (root/'result.json').write_text(json.dumps({'rank_failure_recovered':True,'commit_failure_recovered':True}))
+        torch.distributed.barrier()
+    finally:
+        torch.distributed.destroy_process_group()
+
+
+def test_two_rank_failure_does_not_strand_workers_and_restart_ignores_partial(tmp_path):
+    root=tmp_path/'run';root.mkdir()
+    context=torch.multiprocessing.spawn(_worker,args=(str(root),str(tmp_path/'rendezvous')),nprocs=2,join=False)
+    deadline=time.monotonic()+70
+    try:
+        while not context.join(timeout=1):
+            assert time.monotonic()<deadline,'collective save hung'
+    finally:
+        for process in context.processes:
+            if process.is_alive():process.terminate()
+        for process in context.processes:process.join(timeout=5)
+    assert json.loads((root/'result.json').read_text())['commit_failure_recovered']
+
+
+def test_explicit_legacy_bootstrap_and_stable_run(tmp_path):
+    old=tmp_path/'old';old.mkdir()
+    torch.save({'model_state_dict':{},'actor_optimizer_state_dict':{},'critic_optimizer_state_dict':{},'iter':26501},old/'model_26500.pt')
+    selected,run=transaction.resolve_auto_resume(tmp_path,'stable','old','model_26500.pt',32)
+    assert selected==str(old/'model_26500.pt') and run==str(tmp_path/'stable')
+    with pytest.raises(ValueError):transaction.resolve_auto_resume(tmp_path,'../escape','old','model_26500.pt',32)
+    with pytest.raises(ValueError):transaction.resolve_auto_resume(tmp_path,'stable','','model_.*.pt',32)
+
+
+def test_runner_keeps_updates_and_backfills_checkpoint_after_disk_recovers(tmp_path, monkeypatch):
+    from test_nonfinite_rollout_recovery import _runner, _Environment
+    env=_Environment();env.bad_steps=set()
+    runner=_runner(env);runner.log_dir=str(tmp_path);runner.disable_logs=False
+    runner.writer=SimpleNamespace();runner.logger_type='tensorboard'
+    runner.save_interval=1;runner.git_status_repos=[]
+    logged=[];runner.log=lambda locs:logged.append(locs['it'])
+    runner.save=lambda p:transaction.torch_write({'iter':runner.current_learning_iteration},p)
+    monkeypatch.setenv('GMT_STORAGE_RESERVE_GB','0')
+    monkeypatch.setenv('GMT_STORAGE_RETRY_SECONDS','0')
+    monkeypatch.setenv('GMT_STORAGE_RETRY_ITERATIONS','1')
+    original=transaction.torch_write;calls=0
+    def intermittent_save(value,p):
+        nonlocal calls
+        calls+=1
+        if calls<=2:full()
+        original(value,p)
+    import builtins
+    real_open=builtins.open;csv_failures=0
+    def intermittent_open(path,*args,**kwargs):
+        nonlocal csv_failures
+        if str(path).endswith('iteration_timings.csv') and csv_failures<1:
+            csv_failures+=1;full()
+        return real_open(path,*args,**kwargs)
+    with patch.object(transaction,'torch_write',side_effect=intermittent_save), \
+         patch('builtins.open',side_effect=intermittent_open), \
+         patch('whole_body_tracking.rsl_rl.runners.on_policy_runner.store_code_state',return_value=[]):
+        runner.learn(5)
+    assert runner.alg.updates==5 and logged==list(range(5))
+    assert not runner._checkpoint_pending and runner._last_saved_iteration==4
+    assert not (tmp_path/'model_0.pt').exists()
+    transaction.validate_complete(tmp_path/'model_4.pt',1)
+
+
+def test_event_tail_repair_preserves_every_complete_record(tmp_path):
+    import struct
+    from tensorboard.compat.tensorflow_stub.pywrap_tensorflow import masked_crc32c
+    from whole_body_tracking.utils.storage_safety import repair_event_tail
+    def record(value):
+        head=struct.pack('<Q',len(value))
+        return head+struct.pack('<I',masked_crc32c(head))+value+struct.pack('<I',masked_crc32c(value))
+    first,second=record(b'first'),record(b'already-visible-after-flush')
+    path=tmp_path/'events.out.tfevents.test'
+    path.write_bytes(first+second+record(b'incomplete')[:-3])
+    repair_event_tail(path,len(first))
+    assert path.read_bytes()==first+second
+    repair_event_tail(path)
+    assert path.read_bytes()==first+second
+
+
+def test_console_keeps_dlc_stdout_when_file_is_full():
+    import subprocess,sys
+    tool=Path(__file__).resolve().parents[1]/'tools/resilient_tee.py'
+    result=subprocess.run([sys.executable,str(tool),'/dev/full'],input=b'iteration 26501\niteration 26502\n',
+                          capture_output=True,timeout=10)
+    assert result.returncode==0
+    assert b'iteration 26501\niteration 26502\n' in result.stdout
+    assert b'writes paused' in result.stdout
+    assert b'Warp' not in result.stderr
+
+
+def test_stable_run_resume_purges_unsaved_tensorboard_future(tmp_path, monkeypatch):
+    from torch.utils.tensorboard import SummaryWriter
+    from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+    from test_nonfinite_rollout_recovery import _runner, _Environment
+    previous=SummaryWriter(str(tmp_path))
+    for step in (0,1,2):previous.add_scalar('test/reward',step,step)
+    previous.close()
+    runner=_runner(_Environment());runner.env.bad_steps=set()
+    runner.log_dir=str(tmp_path);runner.disable_logs=False;runner.writer=None
+    runner.current_learning_iteration=1;runner.git_status_repos=[];runner.save_interval=500
+    runner.log=lambda locs:runner.writer.add_scalar('test/reward',99,locs['it'])
+    runner.save=lambda p:transaction.torch_write({'iter':runner.current_learning_iteration},p)
+    monkeypatch.setenv('GMT_STORAGE_RESERVE_GB','0')
+    monkeypatch.setenv('GMT_AUTO_RESUME','1')
+    with patch('whole_body_tracking.rsl_rl.runners.on_policy_runner.store_code_state',return_value=[]):
+        runner.learn(2) # Total target, one update after restoring step 1.
+    runner.writer.close()
+    assert runner.alg.updates==1
+    events=EventAccumulator(str(tmp_path)).Reload().Scalars('test/reward')
+    assert [(e.step,e.value) for e in events]==[(0,0.),(1,99.)]

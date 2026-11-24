@@ -38,6 +38,8 @@ if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
     from isaaclab.markers import VisualizationMarkers
 
+from whole_body_tracking.utils.storage_safety import optional_output
+
 
 class MotionLoader:
     """单条 motion 的 CPU/GPU 张量容器；加载时只保留 ``body_indexes`` 对应的刚体。"""
@@ -915,6 +917,7 @@ class MotionCommand(CommandTerm):
                 f"{prob:>6.2%} "
             )
 
+    @optional_output
     def _save_sampling_stats_csv(self) -> None:
         """把每条 clip 以及它每个 bin 的采样、存活和跟踪误差写成一份快照 CSV。"""
         if self.cfg.play_mode or not self._is_main_process():
@@ -1280,6 +1283,10 @@ class MotionCommand(CommandTerm):
         # 取 bin 左端点并向上取整，保证 (t * bin_count) // motion_length == bin，
         # 与 _update_bin_failed_counts 的 bin 换算一致；否则左端点会落进前一个 bin。
         new_steps = torch.minimum((sampled_bins * motion_length + bin_count - 1) // bin_count, motion_length - 1)
+        if self.cfg.adaptive_random_start_within_bin:
+            upper = ((sampled_bins + 1) * motion_length + bin_count - 1) // bin_count
+            width = (upper - new_steps).clamp(min=1)
+            new_steps = new_steps + (torch.rand(len(env_ids), device=self.device) * width).long()
         if self.cfg.adaptive_short_motion_from_start:
             new_steps = torch.where(motion_length < self.max_episode_steps, torch.zeros_like(new_steps), new_steps)
         self.time_steps[env_ids] = new_steps
@@ -1526,6 +1533,8 @@ class MotionCommandCfg(CommandTermCfg):
     # 某条 clip 在一个 step 里有结算时，其旧计数乘一次 (1-α)，再加上这一步的新计数。
     # 同一步多个 env 结算同一 clip 只衰减一次，所以遗忘视野按「有结算的 step 数」算，不是按 episode 数。
     adaptive_alpha: float = 0.001
+    # v0 keeps bin starts; v1 enables a uniform integer frame inside the selected bin.
+    adaptive_random_start_within_bin: bool = False
     # 访问次数低于该值的 bin，失败率会按比例降权（防止少量偶发失败放大）。
     adaptive_bin_min_count_for_full_weight: float = 20.0
     # 若某 bin 样本数 >= min_count 且失败率 >= threshold，则视为 hard-fail bin 并降权。

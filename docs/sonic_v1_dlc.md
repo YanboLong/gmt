@@ -196,19 +196,37 @@ bash /mnt/workspace/yanbo/src/gmt/dlc_scripts/tensorboard_580.sh
 
 默认监听 `127.0.0.1:6007`，本地已有 `16010 → 580:6007` 的 SSH 转发可继续使用。
 `GMT_TB_PORT`、`GMT_TB_LOGDIR`、`GMT_TB_PYTHON` 可覆盖默认值。
-首次启动仍需重新读取历史记录；可从 `/data/plugin/scalars/scalars` 核对最新训练 step。
-Python 后端默认串行 Reload，首轮加载其余历史 run 时，已显示的 run 也可能暂时等待刷新。
-这与原 Rust 快速后端的性能不同；仅看到 run 名称和部分曲线，不表示首轮加载已经结束。
+默认使用 `--load_fast=true` 和独立的 Rust 重试读取器，开启完整 CRC 校验。
+可执行文件默认在 `dlc_scripts/_tensorboard_fast/rustboard`；
+`GMT_TB_DATA_SERVER_BINARY` 可指定其他已验证的修复版二进制。
+若该文件不存在，脚本会停止并提示构建，不会静默使用未修复的原版读取器。
+Rust 读取线程池默认 4 个线程，可通过正整数 `GMT_TB_RELOAD_THREADS` 调整；
+这个限制只作用于 TensorBoard 监控进程，不修改训练进程的线程配置。
 
-此入口使用 `--load_fast=false`，并在 TensorBoard 进程内修补无 TensorFlow 时的本地文件读取器。
-原读取器会缓存校验失败的字节，即使随后文件内容已完整，重试也可能一直失败。
-修补后在 EOF 或记录校验失败时关闭文件，下次从最后一条通过校验的记录之后重新读取；
-不跳过损坏记录，不改写日志，也不改共享 Python 环境或训练代码。
-短暂读取失败静默重试；同一条记录持续 60 秒无法读取才报 WARNING，之后每 300 秒提醒一次。
-已经告警的记录恢复读取时会显示一条恢复消息。正常文件末尾等待新数据不会触发告警。
-该实现已针对 TensorBoard 2.21.0 验证；升级 TensorBoard 后应重新运行读取器回归测试。
+原 Rust 读取器遇到记录头 CRC 错误会放弃该文件，不再重试。
+修复版保留最后一条有效记录的边界，读取失败后从该位置重新打开并校验；
+不跳过损坏记录，不重复计入已读记录，也不阻塞其他任务的刷新。
+同一 run 内若较早文件存在未解决的 CRC、不完整记录或缺失，会先等待恢复，再读取较新文件，
+以保留续训事件的先后顺序；其他 run 不受影响。整个 run 目录删除会正常移除。
+如有意删除活跃 run 中的一份旧事件文件，可能需要重启 TensorBoard 以接受新的文件集合。
+构建入口、版本和校验信息见 [Rust 读取器说明](../tools/tensorboard_fast/README.md)。
+构建产物独立于共享 Python 环境，不需要重打 DLC 镜像或重启训练。
 
-可选的原生 CRC32C 加速库安装在脚本旁的独立目录，只有此启动进程会加载：
+从 `/data/environment` 确认 `debug.data_provider` 为 `GrpcDataProvider`，
+再从 `/data/plugin/scalars/scalars` 核对最新训练 step 持续增长。
+首次启动仍需导入历史事件，但采用 Rust 后端解析；不承诺任何数据规模都能瞬时完成。
+升级 TensorBoard 或 Rust 数据服务后应重新运行回归和实际端口验证。
+
+如需明确回退到 Python 读取器：
+
+```bash
+GMT_TB_LOAD_FAST=false bash /mnt/workspace/yanbo/src/gmt/dlc_scripts/tensorboard_580.sh
+```
+
+Python 回退模式使用 `--load_fast=false`，保留 EOF/CRC/I/O 故障后重开文件的逻辑。
+同一条记录持续 60 秒无法读取才报 WARNING，之后每 300 秒提醒一次。
+旧文件或目录消失不会使整个刷新线程退出。它的首次加载速度较慢，主要用于排障和回退。
+以下独立 CRC32C 库只用于 Python 回退模式，不是 Rust 快速读取的依赖：
 
 ```bash
 /mnt/workspace/yanbo/envs/gmt_newton/bin/python -m pip install \

@@ -1,0 +1,160 @@
+"""Probability contracts for source/directory/whole-clip category sampling."""
+
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import torch
+import yaml
+
+
+MODULE = Path(__file__).resolve().parents[1] / "source/whole_body_tracking/whole_body_tracking/utils/motion_sampling_weights.py"
+spec = importlib.util.spec_from_file_location("motion_sampling_weights", MODULE)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+SamplingWeights = module.SamplingWeights
+
+
+class MotionSamplingWeightsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.catalogue = {
+            "datasets": [{"name": f"v{i}", "weight": 1} for i in range(1, 5)],
+            "motions": [
+                {"path": "v1/xsens/a.npz", "dataset": 0, "frames": 100, "fps": 50., "size_bytes": 1000},
+                {"path": "v1/xsens/nested/b.npz", "dataset": 0, "frames": 100, "fps": 50., "size_bytes": 1001},
+                {"path": "v1/other/c.npz", "dataset": 0, "frames": 100, "fps": 50., "size_bytes": 1002},
+                *[{"path": f"v{i}/a.npz", "dataset": i - 1, "frames": 100, "fps": 50., "size_bytes": 1000 + i}
+                  for i in range(2, 5)],
+            ],
+        }
+
+    def configured(self, config, catalogue=None):
+        path = self.root / "weights.yaml"
+        path.write_text(yaml.safe_dump(config))
+        return SamplingWeights(catalogue or self.catalogue, path)
+
+    def manifest(self, fractions):
+        rows = []
+        for i, motion in enumerate(self.catalogue["motions"]):
+            counts = dict.fromkeys(module.CATEGORIES, 0)
+            counts.update(fractions[i] if i < len(fractions) else {"standing": 100})
+            rows.append({**motion, "frames_by_class": counts, "status": "ok"})
+        path = self.root / "classes.jsonl"
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        return path
+
+    def test_default_preserves_within_source_scores_and_equal_versions(self):
+        sampler = SamplingWeights(self.catalogue)
+        actual = sampler.apply(torch.tensor([1., 2., 7., 100., .01, 9.]))
+        torch.testing.assert_close(actual, torch.tensor([.025, .05, .175, .25, .25, .25]))
+        self.assertEqual(sampler.diagnostics(torch.ones(6))["missing_sources"], [])
+
+    def test_unspecified_catalogue_weights_use_full_source_frame_priors(self):
+        catalogue = copy.deepcopy(self.catalogue)
+        for source in catalogue["datasets"]:
+            source["weight"] = None
+        sampler = SamplingWeights(catalogue)
+        torch.testing.assert_close(sampler.apply(torch.ones(6)), torch.ones(6) / 6)
+
+    def test_directory_target_ignores_changed_difficulty_between_buckets(self):
+        sampler = self.configured({"directory_weights": {"v1": {"xsens": 3, "__other__": 1}}})
+        actual = sampler.apply(torch.tensor([1., 2., 1000., 1., 1., 1.]))
+        torch.testing.assert_close(actual, torch.tensor([.0625, .125, .0625, .25, .25, .25]))
+
+    def test_unspecified_directory_remainder_is_retained(self):
+        sampler = self.configured({"directory_weights": {"v1": {"xsens": 1}}})
+        actual = sampler.apply(torch.ones(6))
+        torch.testing.assert_close(actual[:3], torch.tensor([.0625, .0625, .125]))
+
+    def test_nested_directory_rules_are_disjoint_longest_prefix(self):
+        sampler = self.configured({"directory_weights": {"v1": {"xsens": 1, "xsens/nested": 2}}})
+        actual = sampler.apply(torch.ones(6))
+        torch.testing.assert_close(actual[:3], torch.tensor([.0625, .125, .0625]))
+
+    def test_pool_missing_sources_and_directories_are_reported(self):
+        sampler = self.configured({"directory_weights": {"v1": {"xsens": 3}}})
+        ids = [2, 4]
+        actual = sampler.apply(torch.ones(2), ids)
+        torch.testing.assert_close(actual, torch.tensor([.5, .5]))
+        report = sampler.diagnostics(torch.ones(2), ids)
+        self.assertEqual(report["missing_sources"], ["v2", "v4"])
+        self.assertIn("v1/xsens", report["missing_directories"])
+
+    def test_categories_mix_whole_clips_by_fraction(self):
+        self.manifest([{"walk": 100}, {"walk": 50, "kneel": 50}, {"kneel": 100}])
+        sampler = self.configured({"category_weights": {"walk": 3, "kneel": 1}, "category_manifest": "classes.jsonl"})
+        actual = sampler.apply(torch.ones(6))
+        # Walk branch [2/3, 1/3, 0] at 3/4; kneel [0, 1/3, 2/3] at 1/4.
+        torch.testing.assert_close(actual[:3], torch.tensor([.5, 1 / 3, 1 / 6]) * .25)
+        report = sampler.diagnostics(torch.ones(6))
+        self.assertEqual(report["categories"]["v1/__all__"]["conditional_targets"]["walk"], .75)
+        self.assertIn("walk", report["categories"]["v2/__all__"]["missing"])
+
+    def test_category_remainder_combines_unlisted_classes(self):
+        self.manifest([{"walk": 100}, {"run": 100}, {"unknown": 100}])
+        sampler = self.configured({"category_weights": {"walk": 1}, "category_manifest": "classes.jsonl"})
+        actual = sampler.apply(torch.ones(6))
+        torch.testing.assert_close(actual[:3], torch.tensor([.125, .0625, .0625]))
+
+    def test_directory_and_category_shares_are_conditional(self):
+        self.manifest([{"walk": 100}, {"kneel": 100}, {"standing": 100}])
+        sampler = self.configured({"directory_weights": {"v1": {"xsens": 3, "__other__": 1}},
+                                   "category_weights": {"walk": 3, "kneel": 1}, "category_manifest": "classes.jsonl"})
+        actual = sampler.apply(torch.ones(6))
+        torch.testing.assert_close(actual[:3], torch.tensor([.25 * .75 * .75, .25 * .75 * .25, .25 * .25]))
+
+    def test_duplicate_ids_and_multiplicity_are_not_applied_twice(self):
+        sampler = SamplingWeights(self.catalogue)
+        duplicated = sampler.apply(torch.ones(4), [0, 0, 1, 3])
+        unique = sampler.apply(torch.tensor([2., 1., 1.]), [0, 1, 3])
+        torch.testing.assert_close(torch.stack((duplicated[:2].sum(), duplicated[2], duplicated[3])), unique)
+
+    def test_zero_branch_scores_have_finite_fallback(self):
+        sampler = SamplingWeights(self.catalogue)
+        actual = sampler.apply(torch.tensor([0., 0., 0., 1., 2., 3.]))
+        torch.testing.assert_close(actual, torch.tensor([1 / 12, 1 / 12, 1 / 12, .25, .25, .25]))
+        self.manifest([{"walk": 100}, {"kneel": 100}, {"standing": 100}])
+        sampler = self.configured({"category_weights": {"walk": 1, "kneel": 1}, "category_manifest": "classes.jsonl"})
+        actual = sampler.apply(torch.tensor([0., 0., 1., 1., 1., 1.]))
+        torch.testing.assert_close(actual[:3], torch.tensor([1 / 12] * 3))
+
+    def test_config_digest_ignores_mount_and_yaml_location(self):
+        first = self.configured({"directory_weights": {"v1": {"xsens": 1}}})
+        moved = copy.deepcopy(self.catalogue)
+        moved["root"] = "/another/mount"
+        second = self.configured({"directory_weights": {"v1": {"xsens": 1}}}, moved)
+        self.assertEqual(first.config_digest, second.config_digest)
+        changed = self.configured({"directory_weights": {"v1": {"xsens": 2}}})
+        self.assertNotEqual(first.config_digest, changed.config_digest)
+
+    def test_invalid_config_and_classification_fail_explicitly(self):
+        for config in [{"version_weights": {}}, {"directory_weights": {"unknown": {"x": 1}}},
+                       {"directory_weights": {"v1": {"missing": 1}}},
+                       {"directory_weights": {"v1": {"../xsens": 1}}},
+                       {"category_weights": {"walk": 0}}, {"category_weights": {"walking": 1}},
+                       {"category_weights": {"walk": 1}}]:
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                self.configured(config)
+        path = self.manifest([{"walk": 100}])
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        rows[0]["size_bytes"] += 1
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        with self.assertRaisesRegex(ValueError, "stale"):
+            self.configured({"category_weights": {"walk": 1}, "category_manifest": "classes.jsonl"})
+
+    def test_scores_and_indices_are_validated(self):
+        sampler = SamplingWeights(self.catalogue)
+        for scores, ids in [(torch.tensor([-1.]), [0]), (torch.tensor([float("nan")]), [0]),
+                            (torch.ones(1), [6]), (torch.ones(1), None), (torch.zeros(0), [])]:
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                sampler.apply(scores, ids)
+
+
+if __name__ == "__main__":
+    unittest.main()

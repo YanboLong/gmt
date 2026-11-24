@@ -15,6 +15,7 @@ data/
 **/*.pyc
 **/*.pb
 /dlc_scripts/_tensorboard_deps/
+/dlc_scripts/_tensorboard_fast/
 
 # IDE
 **/.idea/

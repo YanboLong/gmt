@@ -160,3 +160,163 @@ def test_eof_after_failed_record_does_not_clear_stall_timer(tmp_path, monkeypatc
         assert reader._failure_since == 0
     finally:
         pywrap_tensorflow.PyRecordReader_New = original
+
+
+def test_missing_file_on_first_open_is_retryable(tmp_path):
+    from tensorboard.backend.event_processing.event_file_loader import RawEventFileLoader
+
+    module = load_launcher()
+    original = module.install_reader_patch()
+    try:
+        path = tmp_path / "events"
+        loader = RawEventFileLoader(str(path))
+        assert list(loader.Load()) == []
+        assert list(loader.Load()) == []
+        path.write_bytes(record(b"first"))
+        assert list(loader.Load()) == [b"first"]
+        assert list(loader.Load()) == []
+    finally:
+        pywrap_tensorflow.PyRecordReader_New = original
+
+
+def test_missing_file_after_eof_recovers_without_duplicate_or_closed_handle(tmp_path):
+    module = load_launcher()
+    original = module.install_reader_patch()
+    try:
+        path = tmp_path / "events"
+        first, second = record(b"first"), record(b"second")
+        path.write_bytes(first)
+        reader = pywrap_tensorflow.PyRecordReader_New(str(path))
+        reader.GetNext()
+        with pytest.raises(errors.OutOfRangeError):
+            reader.GetNext()
+        previous_handle = reader.file_handle
+        path.unlink()
+        for _ in range(3):
+            with pytest.raises(errors.DataLossError, match="will retry"):
+                reader.GetNext()
+            assert reader._committed_offset == len(first)
+            assert not previous_handle.closed
+        path.write_bytes(first + second)
+        reader.GetNext()
+        assert reader.record() == b"second"
+        assert previous_handle.closed
+        assert reader._committed_offset == len(first + second)
+        with pytest.raises(errors.OutOfRangeError):
+            reader.GetNext()
+    finally:
+        pywrap_tensorflow.PyRecordReader_New = original
+
+
+def test_oserror_mid_record_retries_from_last_validated_offset(tmp_path):
+    module = load_launcher()
+    original = module.install_reader_patch()
+    try:
+        path = tmp_path / "events"
+        first, second = record(b"first"), record(b"second")
+        path.write_bytes(first + second)
+        reader = pywrap_tensorflow.PyRecordReader_New(str(path))
+        reader.GetNext()
+
+        class FailingRead:
+            def __init__(self, handle):
+                self.handle = handle
+                self.calls = 0
+
+            def read(self, size):
+                data = self.handle.read(size)
+                self.calls += 1
+                if self.calls == 3:
+                    raise OSError("temporary shared-filesystem read failure")
+                return data
+
+            def __getattr__(self, name):
+                return getattr(self.handle, name)
+
+        reader.file_handle = FailingRead(reader.file_handle)
+        with pytest.raises(errors.DataLossError, match="temporary shared-filesystem"):
+            reader.GetNext()
+        assert reader._committed_offset == len(first)
+        reader.GetNext()
+        assert reader.record() == b"second"
+        assert reader._committed_offset == len(first + second)
+    finally:
+        pywrap_tensorflow.PyRecordReader_New = original
+
+
+def test_unavailable_file_warns_periodically_and_reports_recovery(tmp_path, monkeypatch, caplog):
+    module = load_launcher()
+    now = [0.0]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    caplog.set_level(logging.WARNING, logger="tensorboard")
+    original = module.install_reader_patch()
+    try:
+        path = tmp_path / "events"
+        reader = pywrap_tensorflow.PyRecordReader_New(str(path))
+        for instant, expected in [(0, 0), (59, 0), (60, 1), (65, 1), (359, 1), (360, 2)]:
+            now[0] = instant
+            with pytest.raises(errors.DataLossError):
+                reader.GetNext()
+            assert len(caplog.records) == expected
+        path.write_bytes(record(b"recovered"))
+        now[0] = 365
+        reader.GetNext()
+        assert reader.record() == b"recovered"
+        assert "Recovered after 365s" in caplog.messages[-1]
+    finally:
+        pywrap_tensorflow.PyRecordReader_New = original
+
+
+@pytest.mark.parametrize("remove_directory", [False, True])
+def test_multiplexer_keeps_discovering_and_reloading_after_file_disappears(tmp_path, remove_directory):
+    from tensorboard.backend.event_processing import plugin_event_multiplexer
+    from tensorboard.compat.proto import event_pb2, summary_pb2
+
+    def scalar_record(step):
+        event = event_pb2.Event(
+            wall_time=100 + step, step=step,
+            summary=summary_pb2.Summary(value=[summary_pb2.Summary.Value(tag="metric", simple_value=step)]),
+        )
+        return record(event.SerializeToString())
+
+    module = load_launcher()
+    original = module.install_reader_patch()
+    try:
+        logdir = tmp_path / "logs"
+        logdir.mkdir()
+        old_dir = logdir / "old_run"
+        old_dir.mkdir()
+        old_file = old_dir / "events.out.tfevents.1"
+        old_file.write_bytes(scalar_record(1))
+        multiplexer = plugin_event_multiplexer.EventMultiplexer()
+        multiplexer.AddRunsFromDirectory(str(logdir)).Reload()
+        assert [event.step for event in multiplexer.Tensors("old_run", "metric")] == [1]
+
+        if remove_directory:
+            # Move the run outside the watched root. On CPFS/NFS, unlinking
+            # an open event file can leave a hidden placeholder and make
+            # rmtree fail before the reader's missing-directory path is tested.
+            old_dir.rename(tmp_path / "removed-old-run")
+        else:
+            old_file.unlink()
+        # Reproduce repeated polls of the unavailable old file before the new
+        # run exists. Previously the second poll raised "read of closed file".
+        multiplexer.AddRunsFromDirectory(str(logdir)).Reload()
+        multiplexer.AddRunsFromDirectory(str(logdir)).Reload()
+        new_dir = logdir / "new_run"
+        new_dir.mkdir()
+        new_file = new_dir / "events.out.tfevents.2"
+        new_file.write_bytes(scalar_record(2))
+        multiplexer.AddRunsFromDirectory(str(logdir)).Reload()
+        with new_file.open("ab") as stream:
+            stream.write(scalar_record(3))
+        multiplexer.AddRunsFromDirectory(str(logdir)).Reload()
+        assert [event.step for event in multiplexer.Tensors("new_run", "metric")] == [2, 3]
+        if remove_directory:
+            assert "old_run" not in multiplexer.Runs()
+        else:
+            old_file.write_bytes(scalar_record(1) + scalar_record(4))
+            multiplexer.AddRunsFromDirectory(str(logdir)).Reload()
+            assert [event.step for event in multiplexer.Tensors("old_run", "metric")] == [1, 4]
+    finally:
+        pywrap_tensorflow.PyRecordReader_New = original

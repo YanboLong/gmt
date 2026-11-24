@@ -15,6 +15,16 @@ import _dsw_remote
 
 
 class SyncFiltersTest(unittest.TestCase):
+    def test_custom_destination_is_used_for_code_git_and_verification(self):
+        destination = '/mnt/workspace/yanbo/src/gmt/test_32_gpu/test02/'
+        self.assertEqual(sync_dsw.rsync_args(destination, 'includes')[-1], 'dsw-580:' + destination)
+        self.assertEqual(sync_dsw.rsync_args(destination, 'includes', git_snapshot=Path('/tmp/snapshot'))[-1],
+                         'dsw-580:' + destination + '.git/')
+        with patch.object(sync_dsw.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')) as run:
+            sync_dsw.verify('includes', destination)
+        self.assertEqual(run.call_args.args[0][-1], 'dsw-580:' + destination)
+        self.assertIn('--dry-run', run.call_args.args[0])
+
     def test_tracked_artifact_and_deletion_without_touching_cpfs(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)

@@ -268,7 +268,8 @@ def _gmt_make_synced_log_dir(log_root_path: str, run_name: str) -> str:
     dist.broadcast_object_list(payload, src=0)
     log_dir = os.path.join(log_root_path, payload[0])
     if rank == 0:
-        os.makedirs(log_dir, exist_ok=True)
+        from whole_body_tracking.utils.storage_safety import storage_guard
+        storage_guard(log_dir).run("run directory", lambda: os.makedirs(log_dir, exist_ok=True))
     dist.barrier()
     print(f"[GMT][rank={rank}] log dir ready: {log_dir}", flush=True)
     return log_dir
@@ -366,13 +367,25 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     from whole_body_tracking.utils.distributed import initialize_distributed, rank_zero_call
 
     initialize_distributed(env_cfg.sim.device)
-    if agent_cfg.resume:
+    from whole_body_tracking.utils.storage_safety import storage_guard
+    auto_resume = os.environ.get("GMT_AUTO_RESUME", "0") == "1"
+    if auto_resume:
+        from whole_body_tracking.utils.checkpoint_transaction import resolve_auto_resume
+        resume_path, log_dir = rank_zero_call(lambda: resolve_auto_resume(
+            log_root_path, os.environ.get("GMT_AUTO_RESUME_RUN", ""),
+            os.environ.get("GMT_RESUME_RUN", ""), os.environ.get("GMT_CHECKPOINT", ""),
+            int(os.environ.get("WORLD_SIZE", "1"))))
+        rank_zero_call(lambda: storage_guard(log_dir).run("run directory", lambda: Path(log_dir).mkdir(
+            parents=True, exist_ok=True)))
+        print(f"[Resume] automatic recovery: {resume_path}; stable run: {log_dir}", flush=True)
+    elif agent_cfg.resume:
         resume_path = rank_zero_call(
             lambda: _gmt_get_resume_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         )
         print(f"[INFO]: Resume checkpoint: {resume_path}", flush=True)
     # specify directory for logging runs: {time-stamp}_{run_name}
-    log_dir = _gmt_make_synced_log_dir(log_root_path, agent_cfg.run_name or "")
+    if not auto_resume:
+        log_dir = _gmt_make_synced_log_dir(log_root_path, agent_cfg.run_name or "")
     print(f"[INFO] Run log directory: {log_dir}", flush=True)
 
     pre_launch_video_config(env_cfg, args_cli=args_cli)
@@ -393,7 +406,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         from whole_body_tracking.utils.robot_layout import record_robot_layout
 
         if _gmt_torch_rank() == 0:
-            record_robot_layout(env.unwrapped, log_dir, playback=False)
+            storage_guard(log_dir).run("robot layout", lambda: record_robot_layout(env.unwrapped, log_dir, playback=False))
             if getattr(getattr(env_cfg, "actions", None), "joint_pos", None) is not None:
                 action = env.unwrapped.action_manager.get_term("joint_pos")
                 robot = env.unwrapped.scene[action.cfg.asset_name]
@@ -455,22 +468,24 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
         # dump the configuration into log-directory（仅 rank 0 写盘，避免多进程重复建目录/写文件）
         if _gmt_torch_rank() == 0:
-            dump_train_configs(log_dir, env_cfg, agent_cfg)
+            storage_guard(log_dir).run("training config", lambda: dump_train_configs(log_dir, env_cfg, agent_cfg))
 
         # Keep initialization/JIT startup separate from synchronized iteration timing.
         training_start = time.perf_counter()
         if _gmt_torch_rank() == 0:
-            Path(log_dir, "startup_timing.json").write_text(
-                json.dumps(
-                    {
-                        "startup_s": training_start - _PROCESS_START,
-                        "physics": type(env_cfg.sim.physics).__name__,
-                        "num_envs": env_cfg.scene.num_envs,
-                        "steps_per_env": agent_cfg.collection_steps(0) if _supermimic else agent_cfg.num_steps_per_env,
-                    },
-                    indent=2,
+            def write_startup_timing():
+                Path(log_dir, "startup_timing.json").write_text(
+                    json.dumps(
+                        {
+                            "startup_s": training_start - _PROCESS_START,
+                            "physics": type(env_cfg.sim.physics).__name__,
+                            "num_envs": env_cfg.scene.num_envs,
+                            "steps_per_env": agent_cfg.collection_steps(0) if _supermimic else agent_cfg.num_steps_per_env,
+                        },
+                        indent=2,
+                    )
                 )
-            )
+            storage_guard(log_dir).run("startup_timing.json", write_startup_timing)
         # run training
         try:
             if _supermimic:
@@ -482,22 +497,24 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             env.close()
 
         if _gmt_torch_rank() == 0:
-            Path(log_dir, "training_completion.json").write_text(
-                json.dumps(
-                    {
-                        "completed_iterations": agent_cfg.max_iterations,
-                        "learn_wall_s": training_finished - training_start,
-                        "process_wall_s_before_close": training_finished - _PROCESS_START,
-                        "cuda_max_memory_allocated_bytes": (
-                            torch.cuda.max_memory_allocated() if torch.cuda.is_available() else 0
-                        ),
-                        "cuda_max_memory_reserved_bytes": torch.cuda.max_memory_reserved()
-                        if torch.cuda.is_available()
-                        else 0,
-                    },
-                    indent=2,
+            def write_training_completion():
+                Path(log_dir, "training_completion.json").write_text(
+                    json.dumps(
+                        {
+                            "completed_iterations": agent_cfg.max_iterations,
+                            "learn_wall_s": training_finished - training_start,
+                            "process_wall_s_before_close": training_finished - _PROCESS_START,
+                            "cuda_max_memory_allocated_bytes": (
+                                torch.cuda.max_memory_allocated() if torch.cuda.is_available() else 0
+                            ),
+                            "cuda_max_memory_reserved_bytes": torch.cuda.max_memory_reserved()
+                            if torch.cuda.is_available()
+                            else 0,
+                        },
+                        indent=2,
+                    )
                 )
-            )
+            storage_guard(log_dir).run("training_completion.json", write_training_completion)
 
 
 if __name__ == "__main__":

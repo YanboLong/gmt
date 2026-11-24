@@ -233,6 +233,34 @@ class PublicationTests(unittest.TestCase):
         with patch.object(publisher, "DSW_RKNN_PYTHON", shared_python):
             self.assertEqual(publisher.rknn_python(), self.python)
 
+    def test_explicit_shared_converter_works_without_dsw_marker(self):
+        self.python = self.root / "shared/rknn/bin/python"
+        self.python.parent.mkdir(parents=True)
+        self.python.touch()
+        source = self.directory / "policy.onnx"
+        source.write_text("current DLC policy")
+        with (
+            patch.dict(publisher.os.environ, {"GMT_RKNN_PYTHON": str(self.python)}),
+            patch.object(publisher.subprocess, "run", side_effect=self.fake_convert),
+        ):
+            result = publisher.export_checkpoint_rknn({"policy.rknn": source}, self.root / "run/model_100.pt")
+            self.assertEqual(result["python"], str(self.python))
+            (self.root / ".dsw-runtime.json").write_text('{"ready": true}')
+            self.assertEqual(publisher.rknn_python(), self.python)
+
+    def test_invalid_explicit_converter_never_falls_back(self):
+        missing = self.root / "missing/bin/python"
+        with (
+            patch.dict(publisher.os.environ, {"GMT_RKNN_PYTHON": str(missing)}),
+            patch.object(publisher.subprocess, "run") as run,
+        ):
+            self.assertIsNone(publisher.export_checkpoint_rknn({}, self.root / "run/model_100.pt"))
+        run.assert_not_called()
+        self.assertIn(str(missing), (self.directory / "rknn_export.log").read_text())
+        with patch.dict(publisher.os.environ, {"GMT_RKNN_PYTHON": "relative/python"}):
+            with self.assertRaisesRegex(ValueError, "absolute"):
+                publisher.rknn_python()
+
     def test_dsw_save_uses_shared_conda_and_records_interpreter(self):
         (self.root / ".dsw-runtime.json").write_text('{"ready": true}')
         self.python = self.root / "conda/envs/rknn/bin/python"

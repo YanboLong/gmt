@@ -16,6 +16,19 @@ bash tools/sync_dsw.sh            # 同步并校验，等价于 --apply
 bash tools/sync_dsw.sh --verify   # 检查内容、当前提交及工作区状态
 ```
 
+独立 DLC 代码副本可指定共享目录，默认 `/opt/yanbo/gmt` 的行为不变：
+
+```bash
+bash tools/sync_dsw.sh --destination /mnt/workspace/yanbo/src/gmt/test_32_gpu/gmt-test02-20261117-nativepool-v1 --dry-run
+bash tools/sync_dsw.sh --destination /mnt/workspace/yanbo/src/gmt/test_32_gpu/gmt-test02-20261117-nativepool-v1 --apply
+bash tools/sync_dsw.sh --destination /mnt/workspace/yanbo/src/gmt/test_32_gpu/gmt-test02-20261117-nativepool-v1 --verify
+```
+
+每个共享副本使用独立部署锁；仅阻止覆盖正在使用该副本的训练，不影响其他副本。
+同步保留深度 3 的短 Git 历史及本地暂存/未暂存状态，验证实际提交数、Git 对象完整性和文件校验和。
+`data`、`logs` 仍链接到原共享目录，不复制或删除数据。可选目标限制在 `/opt/yanbo/` 或
+`/mnt/workspace/yanbo/src/gmt/test_32_gpu/` 下的独立子目录，不能选择数据/日志目录或父目录。
+
 每次本地改动后需要手动运行同步脚本；同步成功时两端一致，并非实时同步。
 同步期间不要编辑代码或执行 Git 写操作。脚本按内容校验代码，再检查 commit、分支、工作区状态和浅仓库完整性。
 Git 已跟踪的文件（例如 `reports/`）也会同步，避免服务器快照出现虚假的删除；

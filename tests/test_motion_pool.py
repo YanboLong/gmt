@@ -59,6 +59,7 @@ def make_command(index, *, log_dir=None, **overrides):
         reference_joint_names=("j0", "j1"), resampling_time_range=(1e9, 1e9),
         max_motions_per_rank=2, max_frames_per_rank=100, pool_interval_iterations=2,
         pool_replacement_fraction=1.0,
+        pool_sampling_strategy="coverage",
     )
     for key, value in overrides.items():
         setattr(cfg, key, value)
@@ -262,7 +263,7 @@ def test_v1_hydra_configuration_keeps_v0_mdp_and_accepts_pool_overrides():
     assert before.pop("experiment_name") == "a3u_flat_sonic"
     assert after.pop("experiment_name") == "a3u_flat_sonic_v1"
     for key, value in {"global_episode_metrics": True, "synchronize_normalization": True,
-                       "normalization_freeze_after_coverage": True, "normalization_until": None}.items():
+                       "normalization_freeze_after_coverage": False, "normalization_until": None}.items():
         before.pop(key)
         assert after.pop(key) == value
     assert before == after

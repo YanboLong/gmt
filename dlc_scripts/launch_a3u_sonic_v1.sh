@@ -2,21 +2,30 @@
 # Run once per DLC node. The S0 CPFS dataset stays mounted at /cpfs01/user/S0.
 set -euo pipefail
 
-export GMT_CPFS=/cpfs01/user/S0
+export GMT_CPFS="${GMT_CPFS:-/cpfs01/user/S0}"
 export GMT_CODE="${GMT_CODE:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
-GMT_PYTHON="$GMT_CPFS/yanbo/envs/gmt_newton/bin/python"
-GMT_LOGS="$GMT_CPFS/yanbo/src/gmt/logs/rsl_rl"
-GMT_MOTION_INDEX="$GMT_CPFS/yanbo/src/gmt/data/a3u_all.json"
+GMT_PYTHON="${GMT_PYTHON:-$GMT_CPFS/yanbo/envs/gmt_newton/bin/python}"
+GMT_LOGS="${GMT_LOGS:-$GMT_CPFS/yanbo/src/gmt/logs/rsl_rl}"
+GMT_MOTION_INDEX="${GMT_MOTION_INDEX:-$GMT_CPFS/yanbo/src/gmt/data/a3u_all_v1v4_equal.json}"
+GMT_SAMPLING_CONFIG="${GMT_SAMPLING_CONFIG:-$GMT_CODE/config/a3u/sampling/nativepool_v1.yaml}"
+export GMT_RKNN_PYTHON="${GMT_RKNN_PYTHON:-$GMT_CPFS/yanbo/miniconda3/envs/rknn/bin/python}"
 
 export PYTHONUNBUFFERED=1
 export OMP_NUM_THREADS=1
+export GMT_AUTO_RESUME="${GMT_AUTO_RESUME:-0}"
+if [[ "$GMT_AUTO_RESUME" == 1 && -z "${GMT_AUTO_RESUME_RUN:-}" ]]; then
+  echo "GMT_AUTO_RESUME=1 requires a stable GMT_AUTO_RESUME_RUN directory name" >&2
+  exit 1
+fi
 export GMT_DIST_TIMEOUT_SECONDS="${GMT_DIST_TIMEOUT_SECONDS:-7200}"
 
 test -x "$GMT_PYTHON" || { echo "找不到 Python：$GMT_PYTHON"; exit 1; }
 test -f "$GMT_CODE/scripts/train_dlc.py" || {
-  echo "镜像尚未包含新版 GMT，请更新镜像后重试"
+  echo "代码目录缺少训练入口：$GMT_CODE/scripts/train_dlc.py"
   exit 1
 }
+test -s "$GMT_SAMPLING_CONFIG" || { echo "找不到采样配置：$GMT_SAMPLING_CONFIG"; exit 1; }
+test -x "$GMT_RKNN_PYTHON" || { echo "找不到独立 RKNN 转换环境：$GMT_RKNN_PYTHON"; exit 1; }
 test -s "$GMT_MOTION_INDEX" || {
   echo "动作索引尚未生成完成：$GMT_MOTION_INDEX"
   exit 1
@@ -27,6 +36,7 @@ test -s "$GMT_MOTION_INDEX" || {
 import json
 import os
 from pathlib import Path
+import tempfile
 
 cpfs = Path(os.environ["GMT_CPFS"])
 if not cpfs.is_mount():
@@ -42,27 +52,39 @@ if alias.exists() or alias.is_symlink():
 else:
     alias.symlink_to(cpfs / "yanbo", target_is_directory=True)
 
-# 仅调整容器内的运行标记，保留就绪状态及数据、日志校验。
+# 共享副本会被所有节点读取；原子更新挂载路径，避免并发读取半个 JSON。
 marker = Path(os.environ["GMT_CODE"]) / ".dsw-runtime.json"
 if marker.exists():
     config = json.loads(marker.read_text())
-    config["shared_mount"] = str(cpfs)
-    marker.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+    if config["shared_mount"] != str(cpfs):
+        config["shared_mount"] = str(cpfs)
+        with tempfile.NamedTemporaryFile(mode="w", dir=marker.parent, prefix=".runtime-", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+        try:
+            temporary.replace(marker)
+        finally:
+            temporary.unlink(missing_ok=True)
 PY
 
 # 每个节点单独落盘控制台输出；TensorBoard 和模型仍由训练入口管理。
 GMT_CONSOLE_DIR="$GMT_LOGS/_dlc_console/${MASTER_ADDR:?DLC 未设置 MASTER_ADDR}"
-mkdir -p "$GMT_CONSOLE_DIR"
 GMT_CONSOLE_LOG="$GMT_CONSOLE_DIR/node_${RANK:?DLC 未设置 RANK}.log"
-exec > >(tee -a "$GMT_CONSOLE_LOG") 2>&1
+exec > >("$GMT_PYTHON" "$GMT_CODE/tools/resilient_tee.py" "$GMT_CONSOLE_LOG") 2>&1
 date -Iseconds
-printf 'Motion index: %s\nConsole log: %s\n' "$GMT_MOTION_INDEX" "$GMT_CONSOLE_LOG"
+printf 'Code: %s\nMotion index: %s\nSampling config: %s\nConsole log: %s\n' \
+  "$GMT_CODE" "$GMT_MOTION_INDEX" "$GMT_SAMPLING_CONFIG" "$GMT_CONSOLE_LOG"
 cd "$GMT_CODE"
 
-# Optional explicit resume. A changed pool contract requires a separate opt-in.
-resume_args=()
+# Fail early if the shared converter cannot run in this image. It never imports
+# Toolkit2 into the training environment, and never installs dependencies here.
+CUDA_VISIBLE_DEVICES="" "$GMT_RKNN_PYTHON" -I tools/convert_onnx_to_rknn.py --check-install
+
+# Resume model/optimizer/iteration with today's index and sampling config. The
+# runner restores compatible sampling statistics and rebuilds incompatible ones.
+resume_args=(--resume false)
 if [[ -n "${GMT_RESUME_RUN:-}" ]]; then
-  resume_args+=(--resume --load_run "$GMT_RESUME_RUN" --checkpoint "${GMT_CHECKPOINT:-model_.*.pt}")
+  resume_args=(--resume true --load_run "$GMT_RESUME_RUN" --checkpoint "${GMT_CHECKPOINT:-model_.*.pt}")
 fi
 
 exec "$GMT_PYTHON" scripts/train_dlc.py \
@@ -75,16 +97,17 @@ exec "$GMT_PYTHON" scripts/train_dlc.py \
   -- \
   --task Tracking-Flat-A3U-Sonic-v1 \
   --motion_file "$GMT_MOTION_INDEX" \
-  --num_envs 12288 \
-  --max_iterations 100000 \
-  --run_name a3u_sonic_v1_poolfix_12288 \
+  --num_envs "${GMT_NUM_ENVS:-12288}" \
+  --max_iterations "${GMT_MAX_ITERATIONS:-100000}" \
+  --run_name "${GMT_RUN_NAME:-a3u_sonic_v1_nativepool_v1v4_equal_12288}" \
   --logger tensorboard \
   --viz none \
   "${resume_args[@]}" \
   env.commands.motion.max_motions_per_rank=1024 \
   env.commands.motion.max_frames_per_rank=4000000 \
-  env.commands.motion.pool_replacement_fraction=0.25 \
-  env.commands.motion.pool_resume_replan="${GMT_POOL_RESUME_REPLAN:-false}" \
-  env.commands.motion.pool_interval_iterations=500 \
+  env.commands.motion.pool_sampling_strategy=s0_native \
+  env.commands.motion.sampling_config="$GMT_SAMPLING_CONFIG" \
+  env.commands.motion.pool_interval_iterations="${GMT_POOL_INTERVAL_ITERATIONS:-250}" \
+  env.commands.motion.native_sync_interval_iterations="${GMT_NATIVE_SYNC_INTERVAL_ITERATIONS:-200}" \
   env.commands.motion.load_stagger_seconds=2 \
   "$@"

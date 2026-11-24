@@ -15,6 +15,27 @@ LOCK = PRIVATE / '.gmt-sync.lock'
 GIT_HISTORY_DEPTH = 3
 
 
+def validate_destination(value):
+    """Limit delete-capable code sync to dedicated runtime directories."""
+    target = Path(value)
+    allowed = (Path('/opt/yanbo'), Path('/mnt/workspace/yanbo/src/gmt/test_32_gpu'))
+    if not target.is_absolute() or '..' in target.parts:
+        raise ValueError('Deployment destination must be an absolute path without ..')
+    if not any(target != root and target.is_relative_to(root) for root in allowed):
+        raise ValueError('Destination must be below /opt/yanbo or '
+                         '/mnt/workspace/yanbo/src/gmt/test_32_gpu; shared data/log roots are not code targets')
+    return target
+
+
+def configure_destination(value):
+    global PRIVATE, TARGET, MARKER, LOCK
+    TARGET = validate_destination(value)
+    PRIVATE = TARGET.parent
+    MARKER = TARGET / '.dsw-runtime.json'
+    LOCK = PRIVATE / ('.gmt-sync.lock' if TARGET == Path('/opt/yanbo/gmt')
+                      else f'.{TARGET.name}-sync.lock')
+
+
 def git_state(root):
     """Read provenance without changing .git/index on either computer."""
     def git(*args):
@@ -64,8 +85,18 @@ def check_idle():
         except (FileNotFoundError, PermissionError, ProcessLookupError):
             continue
         if any(a.endswith('/train.py') or a == 'train.py' for a in args):
-            if cwd in (str(TARGET), str(SHARED)) or any('/gmt/' in a for a in args):
-                jobs.append(proc.name)
+            candidates = [Path(cwd), *(Path(a) for a in args if a.startswith('/') and a.endswith('/train.py'))]
+            # samefile also recognizes the /cpfs01 and /mnt/workspace aliases.
+            for candidate in candidates:
+                if candidate == TARGET or candidate.is_relative_to(TARGET):
+                    jobs.append(proc.name)
+                    break
+                try:
+                    if any(os.path.samefile(parent, TARGET) for parent in (candidate, *candidate.parents)):
+                        jobs.append(proc.name)
+                        break
+                except (FileNotFoundError, PermissionError, NotADirectoryError):
+                    continue
     if jobs:
         raise RuntimeError(f'GMT training is running (PIDs {", ".join(jobs)}). Stop it before syncing code.')
 
@@ -78,11 +109,19 @@ def write_marker(config):
 
 def main():
     mode = sys.argv[1]
+    if len(sys.argv) > 2:
+        configure_destination(sys.argv[2])
     check_storage()
+    for parent in (TARGET, *TARGET.parents):
+        if parent.is_symlink():
+            raise RuntimeError(f'Refusing a symlink deployment root or parent: {parent}')
     if TARGET.is_symlink():
         raise RuntimeError(f'Refusing a symlink deployment root: {TARGET}')
     if mode != '--apply':
-        state = {'exists': TARGET.is_dir()}
+        preview_parent = TARGET.parent
+        while not preview_parent.is_dir():
+            preview_parent = preview_parent.parent
+        state = {'exists': TARGET.is_dir(), 'preview_parent': str(preview_parent)}
         if mode == '--verify' and state['exists']:
             config = json.loads(MARKER.read_text()) if MARKER.is_file() else {}
             if not config.get('ready'):
@@ -92,8 +131,9 @@ def main():
             state['git'] = git_state(TARGET)
         print(json.dumps(state), flush=True)
         return
-    PRIVATE.mkdir(mode=0o700, exist_ok=True)
-    PRIVATE.chmod(0o700)
+    PRIVATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if PRIVATE == Path('/opt/yanbo'):
+        PRIVATE.chmod(0o700)
     with LOCK.open('a') as lease:
         try:
             fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)

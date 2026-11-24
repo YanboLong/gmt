@@ -12,7 +12,12 @@ DSW_RKNN_PYTHON = Path("/mnt/workspace/yanbo/miniconda3/envs/rknn/bin/python")
 
 
 def rknn_python() -> Path:
-    """Use the persistent Conda environment for DSW deployments, the repo venv locally."""
+    """Honor an explicit converter environment, including marker-free DLC copies."""
+    if configured := os.environ.get("GMT_RKNN_PYTHON"):
+        python = Path(configured).expanduser()
+        if not python.is_absolute():
+            raise ValueError("GMT_RKNN_PYTHON must be an absolute Python executable path")
+        return python
     if (REPOSITORY / ".dsw-runtime.json").is_file():
         return DSW_RKNN_PYTHON
     return REPOSITORY / ".venv-rknn/bin/python"
@@ -27,10 +32,10 @@ def export_checkpoint_rknn(models: dict[str, Path], checkpoint: str | Path) -> d
     """
     checkpoint = Path(checkpoint).resolve()
     directory = checkpoint.parent / "exported"
-    directory.mkdir(parents=True, exist_ok=True)
     log_path = directory / "rknn_export.log"
     started = time.monotonic()
     try:
+        directory.mkdir(parents=True, exist_ok=True)
         with log_path.open("w") as log:
             log.write(f"Checkpoint: {checkpoint}\n")
             log.flush()

@@ -8,6 +8,7 @@ skip bytes, alter source logs, or patch the shared Python installation.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 from pathlib import Path
@@ -25,28 +26,62 @@ def install_reader_patch():
     original = pywrap_tensorflow.PyRecordReader_New
 
     class ReopeningRecordReader(original):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
+        def __init__(self, filename=None, start_offset=0, compression_type=None, status=None):
+            # Open lazily in GetNext: a file may temporarily disappear between
+            # directory discovery and reader construction on a shared mount.
+            # The loader retries DataLossError from GetNext, not from __init__.
+            if start_offset:
+                raise errors.UnimplementedError(None, None, "start offset not supported by compat reader")
+            if compression_type:
+                raise errors.UnimplementedError(None, None, "compression not supported by compat reader")
+            self.filename = filename
+            self.start_offset = start_offset
+            self.compression_type = compression_type
+            self.status = status
+            self.curr_event = None
+            self.file_handle = None
+            self._buffer = b""
+            self._buffer_pos = 0
             self._committed_offset = 0
             self._failure_since = None
             self._last_warning_time = None
             self._failure_detail = None
-            self._reopen()
+            self._needs_reopen = True
 
         def _reopen(self):
-            self.file_handle.close()
             # Native local reads avoid GFile's separate read-ahead cache.
-            self.file_handle = open(self.filename, "rb")
-            self.file_handle.seek(self._committed_offset)
+            # Do not close the old handle until its replacement is usable:
+            # failed open/seek must never leave a closed handle for the reader.
+            replacement = open(self.filename, "rb")
+            try:
+                replacement.seek(self._committed_offset)
+            except Exception:
+                with contextlib.suppress(OSError):
+                    replacement.close()
+                raise
+            previous = self.file_handle
+            self.file_handle = replacement
+            if previous is not None:
+                with contextlib.suppress(OSError):
+                    previous.close()
             self._buffer = b""
             self._buffer_pos = 0
+            self._needs_reopen = False
 
         def GetNext(self):
             try:
+                if self._needs_reopen:
+                    self._reopen()
                 super().GetNext()
-            except (errors.DataLossError, errors.OutOfRangeError) as exc:
+            except (OSError, errors.DataLossError, errors.OutOfRangeError) as exc:
+                # Retry from the last validated record on the next polling
+                # cycle. A native OSError must not kill TensorBoard's reloader
+                # or leave it reading a closed/stale handle on its next call.
+                self._needs_reopen = True
+                self._buffer = b""
+                self._buffer_pos = 0
                 now = time.monotonic()
-                if isinstance(exc, errors.DataLossError):
+                if isinstance(exc, (OSError, errors.DataLossError)):
                     if self._failure_since is None:
                         self._failure_since = now
                     self._failure_detail = str(exc)
@@ -65,7 +100,12 @@ def install_reader_patch():
                             os.fsdecode(self.filename), self._failure_detail,
                         )
                         self._last_warning_time = now
-                self._reopen()
+                if isinstance(exc, OSError):
+                    raise errors.DataLossError(
+                        None, None,
+                        f"Unable to read {os.fsdecode(self.filename)} at byte "
+                        f"{self._committed_offset}; will retry: {exc}",
+                    ) from exc
                 raise
             else:
                 if self._last_warning_time is not None:
@@ -83,7 +123,8 @@ def install_reader_patch():
         def __del__(self):
             handle = getattr(self, "file_handle", None)
             if handle is not None:
-                handle.close()
+                with contextlib.suppress(OSError):
+                    handle.close()
 
     def factory(filename=None, start_offset=0, compression_type=None, status=None):
         options = dict(filename=filename, start_offset=start_offset,

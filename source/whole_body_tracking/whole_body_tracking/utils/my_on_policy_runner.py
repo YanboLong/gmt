@@ -10,6 +10,10 @@ class MyOnPolicyRunner(OnPolicyRunner):
     def save(self, path: str, infos=None):
         """Save the model and training information."""
         super().save(path, infos)
+        if not getattr(self, "_checkpoint_staging", False):
+            self._after_checkpoint(path)
+
+    def _after_checkpoint(self, path):
         from whole_body_tracking.utils.exporter import attach_onnx_metadata, export_motion_policy_as_onnx
 
         export_model_dir = os.path.join(os.path.dirname(path), "exported")
@@ -40,6 +44,10 @@ class MotionOnPolicyRunner(OnPolicyRunner):
     def save(self, path: str, infos=None):
         """Save the model and training information."""
         super().save(path, infos)
+        if not getattr(self, "_checkpoint_staging", False):
+            self._after_checkpoint(path)
+
+    def _after_checkpoint(self, path):
         from whole_body_tracking.utils.exporter import attach_onnx_metadata, export_motion_policy_as_onnx
 
         export_model_dir = os.path.join(os.path.dirname(path), "exported")

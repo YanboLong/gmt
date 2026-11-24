@@ -139,6 +139,26 @@ class DswRuntimeTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "incomplete"):
                 remote.main()
 
+    def test_shared_destination_has_its_own_lock_and_keeps_default_compatible(self):
+        with patch.multiple(remote, PRIVATE=remote.PRIVATE, TARGET=remote.TARGET,
+                            MARKER=remote.MARKER, LOCK=remote.LOCK):
+            root = Path('/mnt/workspace/yanbo/src/gmt/test_32_gpu')
+            remote.configure_destination(str(root / 'test02'))
+            first_lock = remote.LOCK
+            self.assertEqual(remote.TARGET, root / 'test02')
+            self.assertEqual(remote.MARKER, root / 'test02/.dsw-runtime.json')
+            remote.configure_destination(str(root / 'test03'))
+            self.assertNotEqual(remote.LOCK, first_lock)
+            remote.configure_destination('/opt/yanbo/gmt/')
+            self.assertEqual(remote.LOCK, Path('/opt/yanbo/.gmt-sync.lock'))
+
+    def test_destination_cannot_target_shared_data_logs_or_parent_directory(self):
+        for path in ('/', '/mnt/workspace/yanbo/src/gmt', '/mnt/workspace/yanbo/src/gmt/data',
+                     '/mnt/workspace/yanbo/src/gmt/logs', '/mnt/workspace/yanbo/src/gmt/test_32_gpu',
+                     '/opt/yanbo', '/opt/yanbo/../other', 'relative/code'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                remote.validate_destination(path)
+
 
 if __name__ == "__main__":
     unittest.main()

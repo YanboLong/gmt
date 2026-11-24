@@ -1,0 +1,4 @@
+# The catalogue supplies the version shares (v1/v2/v3/v4 each weight 1).
+# Omitted layers preserve the S0/GMT scores within each version.
+directory_weights: {}
+category_weights: null

@@ -1,0 +1,808 @@
+diff --git a/tensorboard/data/server/disk_logdir.rs b/tensorboard/data/server/disk_logdir.rs
+index 5693e1d..dca954d 100644
+--- a/tensorboard/data/server/disk_logdir.rs
++++ b/tensorboard/data/server/disk_logdir.rs
+@@ -18,7 +18,7 @@ limitations under the License.
+ use log::{error, info, warn};
+ use std::collections::HashMap;
+ use std::fs::File;
+-use std::io::{self, BufReader};
++use std::io::{self, BufReader, Seek, SeekFrom};
+ use std::path::{Path, PathBuf};
+ use walkdir::WalkDir;
+ 
+@@ -107,6 +107,22 @@ impl Logdir for DiskLogdir {
+     fn open(&self, path: &EventFileBuf) -> io::Result<Self::File> {
+         File::open(&path.0).map(BufReader::new)
+     }
++
++    fn open_at(&self, path: &EventFileBuf, offset: u64) -> io::Result<Self::File> {
++        let mut file = File::open(&path.0)?;
++        if file.metadata()?.len() < offset {
++            return Err(io::Error::new(
++                io::ErrorKind::UnexpectedEof,
++                "event file is shorter than the last validated record boundary",
++            ));
++        }
++        file.seek(SeekFrom::Start(offset))?;
++        Ok(BufReader::new(file))
++    }
++
++    fn reopen_after_eof(&self) -> bool {
++        true
++    }
+ }
+ 
+ #[cfg(test)]
+diff --git a/tensorboard/data/server/event_file.rs b/tensorboard/data/server/event_file.rs
+index 84fdc27..5394678 100644
+--- a/tensorboard/data/server/event_file.rs
++++ b/tensorboard/data/server/event_file.rs
+@@ -34,6 +34,9 @@ pub struct EventFileReader<R> {
+     reader: TfRecordReader<R>,
+     /// Whether to compute CRCs for records before parsing as protos.
+     checksum: bool,
++    /// Exact TFRecord byte length of the last successfully parsed event.
++    /// This must use the original record, not a re-encoding of its protobuf.
++    last_record_bytes: u64,
+ }
+ 
+ /// Error returned by [`EventFileReader::read_event`].
+@@ -71,6 +74,7 @@ impl<R: Read> EventFileReader<R> {
+             last_wall_time: None,
+             reader: TfRecordReader::new(reader),
+             checksum: true,
++            last_record_bytes: 0,
+         }
+     }
+ 
+@@ -99,9 +103,20 @@ impl<R: Read> EventFileReader<R> {
+             return Err(ReadEventError::NanWallTime(event));
+         }
+         self.last_wall_time = Some(wall_time);
++        self.last_record_bytes = record.data.len() as u64 + 16;
+         Ok(event)
+     }
+ 
++    /// Size of the last successfully read event, including TFRecord framing.
++    pub fn last_record_bytes(&self) -> u64 {
++        self.last_record_bytes
++    }
++
++    /// Distinguishes an unfinished record from a clean end of file.
++    pub fn has_partial_record(&self) -> bool {
++        self.reader.has_partial_record()
++    }
++
+     /// Gets the wall time of the event most recently read from the event file, or `None` if no
+     /// events have yet been read.
+     pub fn last_wall_time(&self) -> &Option<f64> {
+diff --git a/tensorboard/data/server/logdir.rs b/tensorboard/data/server/logdir.rs
+index b58f29a..6d2cb5e 100644
+--- a/tensorboard/data/server/logdir.rs
++++ b/tensorboard/data/server/logdir.rs
+@@ -44,6 +44,29 @@ pub trait Logdir {
+     ///
+     /// The `path` should be one of the values returned by a previous call to [`Self::discover`].
+     fn open(&self, path: &EventFileBuf) -> io::Result<Self::File>;
++
++    /// Opens a fresh stream at a previously validated record boundary.
++    ///
++    /// Used only when a reader must discard stale buffered bytes. Backends that
++    /// support seeking should override this fallback to avoid reading the prefix.
++    fn open_at(&self, path: &EventFileBuf, offset: u64) -> io::Result<Self::File> {
++        let mut file = self.open(path)?;
++        let skipped = io::copy(&mut file.by_ref().take(offset), &mut io::sink())?;
++        if skipped != offset {
++            return Err(io::Error::new(
++                io::ErrorKind::UnexpectedEof,
++                "event file is shorter than the last validated record boundary",
++            ));
++        }
++        Ok(file)
++    }
++
++    /// Whether EOF should discard the reader as well as its partial record.
++    /// Local/shared files can cheaply reopen and seek; streaming backends keep
++    /// their normal incremental EOF behavior and reopen only after an error.
++    fn reopen_after_eof(&self) -> bool {
++        false
++    }
+ }
+ 
+ /// An opaque reference to an event file within the context of a specific log directory.
+diff --git a/tensorboard/data/server/run.rs b/tensorboard/data/server/run.rs
+index 99185e6..ef7588c 100644
+--- a/tensorboard/data/server/run.rs
++++ b/tensorboard/data/server/run.rs
+@@ -15,7 +15,7 @@ limitations under the License.
+ 
+ //! Loader for a single run, with one or more event files.
+ 
+-use log::{debug, warn};
++use log::{debug, info, warn};
+ use std::collections::{BTreeMap, HashMap, HashSet};
+ use std::io::Read;
+ use std::sync::{Arc, RwLock};
+@@ -41,9 +41,8 @@ pub struct RunLoader<R> {
+     /// The event files in this run.
+     ///
+     /// Event files are sorted and read lexicographically by name, which is designed to coincide
+-    /// with actual start time. See [`EventFile::Dead`] for conditions under which an event file
+-    /// may be dead. Once an event file is added to this map, it may become dead, but it will not
+-    /// be removed entirely. This way, we know not to just re-open it again at the next load cycle.
++    /// with actual start time. Retain their validated offsets across transient read/open errors
++    /// and temporary absence, so recovery does not replay or skip events.
+     files: BTreeMap<EventFileBuf, EventFile<R>>,
+ 
+     /// Whether to compute CRCs for records before parsing as protos.
+@@ -56,15 +55,87 @@ pub struct RunLoader<R> {
+ }
+ 
+ #[derive(Debug)]
+-enum EventFile<R> {
+-    /// An event file that may still have more valid data.
+-    Active(EventFileReader<R>),
+-    /// An event file that can no longer be read.
+-    ///
+-    /// This can be because of a non-recoverable read error (e.g., a bad length checksum), due to
+-    /// the last-read record being very old (note: not yet implemented), or due to the file being
+-    /// deleted.
+-    Dead,
++struct EventFile<R> {
++    reader: Option<EventFileReader<R>>,
++    /// End of the last successfully validated and parsed record.
++    offset: u64,
++    present: bool,
++    /// An observed record has not yet been validated. Unlike open failure
++    /// diagnostics, this must survive a later temporary clean EOF.
++    pending_record: bool,
++    retry: RetryDiagnostics,
++}
++
++impl<R> EventFile<R> {
++    fn new() -> Self {
++        Self {
++            reader: None,
++            offset: 0,
++            present: true,
++            pending_record: false,
++            retry: RetryDiagnostics::default(),
++        }
++    }
++}
++
++const STALL_WARNING_DELAY: Duration = Duration::from_secs(60);
++const STALL_WARNING_INTERVAL: Duration = Duration::from_secs(300);
++
++#[derive(Debug, Default)]
++struct RetryDiagnostics {
++    first_error: Option<Instant>,
++    last_warning: Option<Instant>,
++    detail: String,
++}
++
++impl RetryDiagnostics {
++    fn warning_due(&mut self, now: Instant) -> bool {
++        let since = match self.first_error {
++            Some(since) => since,
++            None => return false,
++        };
++        if now.duration_since(since) < STALL_WARNING_DELAY {
++            return false;
++        }
++        if self.last_warning.map_or(false, |last| {
++            now.duration_since(last) < STALL_WARNING_INTERVAL
++        }) {
++            return false;
++        }
++        self.last_warning = Some(now);
++        true
++    }
++
++    fn failed(&mut self, filename: &EventFileBuf, offset: u64, detail: String) {
++        self.first_error.get_or_insert_with(Instant::now);
++        self.detail = detail;
++        self.warn_if_stalled(filename, offset);
++    }
++
++    fn warn_if_stalled(&mut self, filename: &EventFileBuf, offset: u64) {
++        let now = Instant::now();
++        if self.warning_due(now) {
++            warn!(
++                "Read stalled for {:.0}s at byte {} of {}; reopening and retrying without skipping records: {}",
++                now.duration_since(self.first_error.unwrap()).as_secs_f64(),
++                offset,
++                filename.0.display(),
++                self.detail,
++            );
++        }
++    }
++
++    fn recovered(&mut self, filename: &EventFileBuf, offset: u64) {
++        if self.last_warning.is_some() {
++            info!(
++                "Read recovered after {:.0}s at byte {} of {}; resumed without skipping records",
++                self.first_error.unwrap().elapsed().as_secs_f64(),
++                offset,
++                filename.0.display(),
++            );
++        }
++        *self = Self::default();
++    }
+ }
+ 
+ /// Holds data staged by a `RunLoader` that will be committed to the `Commit`.
+@@ -209,10 +280,10 @@ impl<R: Read> RunLoader<R> {
+         let run_name = self.run.0.clone();
+         debug!("Starting load for run {:?}", run_name);
+         let start = Instant::now();
+-        self.update_file_set(logdir, filenames);
++        self.update_file_set(filenames);
+         let mut n = 0;
+         let mut last_commit_time = Instant::now();
+-        self.reload_files(|run_loader_data, event| {
++        self.reload_files(logdir, |run_loader_data, event| {
+             run_loader_data.read_event(event);
+             n += 1;
+             // Reduce overhead of checking elapsed time by only doing it every 100 events.
+@@ -237,64 +308,113 @@ impl<R: Read> RunLoader<R> {
+ 
+     /// Updates the active key set of `self.files` to match the given filenames.
+     ///
+-    /// After this function returns, `self.files` may still have keys not in `filenames`, but they
+-    /// will all map to [`EventFile::Dead`].
+-    fn update_file_set(&mut self, logdir: &impl Logdir<File = R>, filenames: Vec<EventFileBuf>) {
+-        // Remove any discarded files.
++    /// Missing files retain their offsets, but no open handle. If they reappear,
++    /// reopen at the last committed record instead of treating them as forever dead.
++    /// A missing older file holds newer files in this same run to preserve event
++    /// ordering. Intentional per-file deletion requires restoring it or restarting
++    /// the loader; removing an entire run is handled independently by LogdirLoader.
++    fn update_file_set(&mut self, filenames: Vec<EventFileBuf>) {
+         let new_file_set: HashSet<&EventFileBuf> = filenames.iter().collect();
+         for (k, v) in self.files.iter_mut() {
+-            if !new_file_set.contains(k) {
+-                *v = EventFile::Dead;
++            v.present = new_file_set.contains(k);
++            if !v.present {
++                v.reader = None;
++                v.retry.failed(
++                    k,
++                    v.offset,
++                    "event file missing from directory discovery".to_string(),
++                );
+             }
+         }
+-
+-        // Open readers for any new files.
+         for filename in filenames {
+-            use std::collections::btree_map::Entry;
+-            match self.files.entry(filename) {
+-                Entry::Occupied(_) => {}
+-                Entry::Vacant(v) => {
+-                    let event_file = match logdir.open(v.key()) {
+-                        Ok(file) => {
+-                            let mut reader = EventFileReader::new(file);
+-                            reader.checksum(self.checksum);
+-                            EventFile::Active(reader)
+-                        }
+-                        // TODO(@wchargin): Improve error handling?
+-                        Err(e) => {
+-                            warn!("Failed to open event file {:?}: {:?}", v.key(), e);
+-                            EventFile::Dead
+-                        }
+-                    };
+-                    v.insert(event_file);
+-                }
+-            };
++            self.files
++                .entry(filename)
++                .or_insert_with(EventFile::new)
++                .present = true;
+         }
+     }
+ 
+     /// Reads data from all active event files, and calls a handler for each event.
+-    fn reload_files<F: FnMut(&mut RunLoaderData, pb::Event)>(&mut self, mut handle_event: F) {
++    fn reload_files<F: FnMut(&mut RunLoaderData, pb::Event)>(
++        &mut self,
++        logdir: &impl Logdir<File = R>,
++        mut handle_event: F,
++    ) {
+         for (filename, ef) in self.files.iter_mut() {
+-            let reader = match ef {
+-                EventFile::Dead => continue,
+-                EventFile::Active(reader) => reader,
+-            };
+-
++            if !ef.present {
++                ef.retry.warn_if_stalled(filename, ef.offset);
++                break;
++            }
++            if ef.reader.is_none() {
++                match logdir.open_at(filename, ef.offset) {
++                    Ok(file) => {
++                        let mut reader = EventFileReader::new(file);
++                        reader.checksum(self.checksum);
++                        ef.reader = Some(reader);
++                    }
++                    Err(e) => {
++                        ef.retry.failed(filename, ef.offset, format!("open: {}", e));
++                        // Keep chronological order inside this run. Otherwise
++                        // recovery of older steps can preempt newer-file points
++                        // already stored in the reservoir. Other runs still load.
++                        break;
++                    }
++                }
++            }
+             loop {
+                 use crate::event_file::ReadEventError::ReadRecordError;
+                 use crate::tf_record::ReadRecordError::Truncated;
+-                let event = match reader.read_event() {
+-                    Ok(event) => event,
+-                    Err(ReadRecordError(Truncated)) => break,
++                let result = {
++                    let reader = ef.reader.as_mut().unwrap();
++                    reader
++                        .read_event()
++                        .map(|event| (event, reader.last_record_bytes()))
++                };
++                let (event, record_bytes) = match result {
++                    Ok(record) => record,
++                    Err(ReadRecordError(Truncated)) => {
++                        // A shared file may expose partial/stale bytes, or be
++                        // replaced after EOF. A new local handle on the next
++                        // poll drops both BufReader and TFRecord caches.
++                        let partial = ef.reader.as_ref().unwrap().has_partial_record();
++                        if partial {
++                            ef.pending_record = true;
++                            ef.retry
++                                .failed(filename, ef.offset, "incomplete record".to_string());
++                        } else if !ef.pending_record {
++                            // A missing file may return unchanged at EOF. No
++                            // observed record is pending, so release newer
++                            // files after this successful fresh read.
++                            ef.retry.recovered(filename, ef.offset);
++                        }
++                        if logdir.reopen_after_eof() {
++                            ef.reader = None;
++                        }
++                        ef.retry.warn_if_stalled(filename, ef.offset);
++                        break;
++                    }
+                     Err(e) => {
+-                        // TODO(@wchargin): Improve error handling?
+-                        warn!("Read error in {}: {:?}", filename.0.display(), e);
+-                        *ef = EventFile::Dead;
++                        let partial = ef.reader.as_ref().unwrap().has_partial_record();
++                        let observed_record = match &e {
++                            ReadRecordError(crate::tf_record::ReadRecordError::Io(_)) => partial,
++                            _ => true,
++                        };
++                        ef.pending_record |= observed_record;
++                        ef.reader = None;
++                        ef.retry.failed(filename, ef.offset, e.to_string());
+                         break;
+                     }
+                 };
++                ef.retry.recovered(filename, ef.offset);
++                ef.pending_record = false;
++                ef.offset += record_bytes;
+                 handle_event(&mut self.data, event);
+             }
++            // Never feed a newer file's events ahead of an unresolved older
++            // record. A clean EOF without a prior failure does not block it.
++            if ef.retry.first_error.is_some() {
++                break;
++            }
+         }
+     }
+ }
+@@ -808,4 +928,389 @@ mod test {
+ 
+         Ok(())
+     }
++
++    fn scalar_bytes(step: i64) -> Vec<u8> {
++        let mut bytes = Vec::new();
++        bytes
++            .write_scalar(
++                &Tag("retry_metric".to_string()),
++                Step(step),
++                WallTime::new(1000.0 + step as f64).unwrap(),
++                step as f32,
++            )
++            .unwrap();
++        bytes
++    }
++
++    fn poll<R: Read>(
++        loader: &mut RunLoader<R>,
++        logdir: &impl Logdir<File = R>,
++        paths: &[EventFileBuf],
++    ) -> Vec<i64> {
++        loader.update_file_set(paths.to_vec());
++        let mut steps = Vec::new();
++        loader.reload_files(logdir, |_, event| steps.push(event.step));
++        steps
++    }
++
++    #[test]
++    fn retry_bad_or_partial_record_from_last_validated_boundary() {
++        use crate::tf_record::TfRecord;
++        use std::fs;
++        let first = scalar_bytes(0);
++        let second = scalar_bytes(1);
++        let third = scalar_bytes(2);
++        let mut header_crc = second.clone();
++        header_crc[8] ^= 1;
++        let mut payload_crc = second.clone();
++        *payload_crc.last_mut().unwrap() ^= 1;
++        let mut invalid_proto = Vec::new();
++        TfRecord::from_data(vec![0xff])
++            .write(&mut invalid_proto)
++            .unwrap();
++        let mut stale_partial_payload = second[..15].to_vec();
++        stale_partial_payload[13] ^= 1;
++        for (name, bad, has_later_records) in [
++            ("length CRC", header_crc, true),
++            ("data CRC", payload_crc, true),
++            ("protobuf", invalid_proto, true),
++            ("partial header", second[..5].to_vec(), false),
++            ("stale partial header", vec![0; 6], false),
++            ("partial payload", second[..15].to_vec(), false),
++            ("stale partial payload", stale_partial_payload, false),
++            ("partial footer", second[..second.len() - 2].to_vec(), false),
++        ] {
++            let dir = tempfile::tempdir().unwrap();
++            let path = EventFileBuf(dir.path().join("events.tfevents.1"));
++            let mut before = [first.clone(), bad].concat();
++            if has_later_records {
++                before.extend(&third);
++            }
++            fs::write(&path.0, &before).unwrap();
++            let logdir = DiskLogdir::new(dir.path().to_path_buf());
++            let mut loader = RunLoader::new(
++                Run(name.to_string()),
++                Arc::new(PluginSamplingHint::default()),
++            );
++            assert_eq!(
++                poll(&mut loader, &logdir, &[path.clone()]),
++                vec![0],
++                "{}",
++                name
++            );
++            for _ in 0..3 {
++                assert!(
++                    poll(&mut loader, &logdir, &[path.clone()]).is_empty(),
++                    "{}",
++                    name
++                );
++                assert_eq!(loader.files[&path].offset, first.len() as u64, "{}", name);
++            }
++            let repaired = [first.clone(), second.clone(), third.clone()].concat();
++            fs::write(&path.0, &repaired).unwrap();
++            assert_eq!(
++                poll(&mut loader, &logdir, &[path.clone()]),
++                vec![1, 2],
++                "{}",
++                name
++            );
++            assert_eq!(
++                loader.files[&path].offset,
++                repaired.len() as u64,
++                "{}",
++                name
++            );
++            assert!(poll(&mut loader, &logdir, &[path]).is_empty(), "{}", name);
++        }
++    }
++
++    #[test]
++    fn retry_open_failure_and_file_reappearance_without_replaying_prefix() {
++        use std::fs;
++        let dir = tempfile::tempdir().unwrap();
++        let logdir = DiskLogdir::new(dir.path().to_path_buf());
++        let path = EventFileBuf(dir.path().join("events.tfevents.1"));
++        let mut loader = RunLoader::new(
++            Run("retry".to_string()),
++            Arc::new(PluginSamplingHint::default()),
++        );
++        for _ in 0..3 {
++            assert!(poll(&mut loader, &logdir, &[path.clone()]).is_empty());
++        }
++        let first = scalar_bytes(0);
++        fs::write(&path.0, &first).unwrap();
++        assert_eq!(poll(&mut loader, &logdir, &[path.clone()]), vec![0]);
++        fs::remove_file(&path.0).unwrap();
++        for _ in 0..3 {
++            assert!(poll(&mut loader, &logdir, &[path.clone()]).is_empty());
++        }
++        // The directory scanner can also temporarily stop reporting this file.
++        assert!(poll(&mut loader, &logdir, &[]).is_empty());
++        assert!(!loader.files[&path].present);
++        fs::write(&path.0, [first, scalar_bytes(1)].concat()).unwrap();
++        assert_eq!(poll(&mut loader, &logdir, &[path.clone()]), vec![1]);
++        assert!(loader.files[&path].retry.first_error.is_none());
++    }
++
++    #[test]
++    fn retry_eof_reopens_replaced_inode_at_validated_offset() {
++        use std::fs;
++        let dir = tempfile::tempdir().unwrap();
++        let logdir = DiskLogdir::new(dir.path().to_path_buf());
++        let path = EventFileBuf(dir.path().join("events.tfevents.1"));
++        let first = scalar_bytes(0);
++        fs::write(&path.0, &first).unwrap();
++        let mut loader = RunLoader::new(
++            Run("retry".to_string()),
++            Arc::new(PluginSamplingHint::default()),
++        );
++        assert_eq!(poll(&mut loader, &logdir, &[path.clone()]), vec![0]);
++        let replacement = dir.path().join("replacement");
++        fs::write(&replacement, [first, scalar_bytes(1)].concat()).unwrap();
++        fs::rename(replacement, &path.0).unwrap();
++        assert_eq!(poll(&mut loader, &logdir, &[path.clone()]), vec![1]);
++        assert!(poll(&mut loader, &logdir, &[path]).is_empty());
++    }
++
++    #[test]
++    fn retry_preserves_same_run_file_order_but_other_runs_continue() {
++        use std::fs;
++        let dir = tempfile::tempdir().unwrap();
++        let logdir = DiskLogdir::new(dir.path().to_path_buf());
++        let bad = EventFileBuf(dir.path().join("events.tfevents.1"));
++        let newer = EventFileBuf(dir.path().join("events.tfevents.2"));
++        let first = scalar_bytes(0);
++        fs::write(
++            &bad.0,
++            [first.clone(), vec![0; 12], scalar_bytes(2)].concat(),
++        )
++        .unwrap();
++        fs::write(&newer.0, scalar_bytes(10)).unwrap();
++        let mut loader = RunLoader::new(
++            Run("retry".to_string()),
++            Arc::new(PluginSamplingHint::default()),
++        );
++        assert_eq!(
++            poll(&mut loader, &logdir, &[bad.clone(), newer.clone()]),
++            vec![0]
++        );
++        fs::write(&newer.0, [scalar_bytes(10), scalar_bytes(11)].concat()).unwrap();
++        for _ in 0..3 {
++            assert!(poll(&mut loader, &logdir, &[bad.clone(), newer.clone()]).is_empty());
++            assert_eq!(loader.files[&bad].offset, first.len() as u64);
++            assert_eq!(loader.files[&newer].offset, 0);
++        }
++        let mut peer = RunLoader::new(
++            Run("other_run".to_string()),
++            Arc::new(PluginSamplingHint::default()),
++        );
++        assert_eq!(poll(&mut peer, &logdir, &[newer.clone()]), vec![10, 11]);
++        // Even if a faulty record temporarily becomes EOF, do not let a newer
++        // file overtake it. Its committed prefix and retry state are retained.
++        fs::write(&bad.0, &first).unwrap();
++        assert!(poll(&mut loader, &logdir, &[bad.clone(), newer.clone()]).is_empty());
++        fs::write(&bad.0, [first, scalar_bytes(1), scalar_bytes(2)].concat()).unwrap();
++        assert_eq!(
++            poll(&mut loader, &logdir, &[bad, newer]),
++            vec![1, 2, 10, 11]
++        );
++    }
++
++    #[test]
++    fn retry_partial_record_holds_newer_file_but_clean_eof_does_not() {
++        use std::fs;
++        let dir = tempfile::tempdir().unwrap();
++        let logdir = DiskLogdir::new(dir.path().to_path_buf());
++        let older = EventFileBuf(dir.path().join("events.tfevents.1"));
++        let newer = EventFileBuf(dir.path().join("events.tfevents.2"));
++        let first = scalar_bytes(0);
++        let second = scalar_bytes(1);
++        fs::write(&older.0, [first.clone(), second[..5].to_vec()].concat()).unwrap();
++        fs::write(&newer.0, scalar_bytes(10)).unwrap();
++        let mut loader = RunLoader::new(
++            Run("retry".to_string()),
++            Arc::new(PluginSamplingHint::default()),
++        );
++        assert_eq!(
++            poll(&mut loader, &logdir, &[older.clone(), newer.clone()]),
++            vec![0]
++        );
++        assert!(poll(&mut loader, &logdir, &[older.clone(), newer.clone()]).is_empty());
++        fs::write(&older.0, [first, second].concat()).unwrap();
++        assert_eq!(poll(&mut loader, &logdir, &[older, newer]), vec![1, 10]);
++    }
++
++    #[test]
++    fn retry_missing_older_file_holds_newer_until_reappearance() {
++        use std::fs;
++        let dir = tempfile::tempdir().unwrap();
++        let logdir = DiskLogdir::new(dir.path().to_path_buf());
++        let older = EventFileBuf(dir.path().join("events.tfevents.1"));
++        let newer = EventFileBuf(dir.path().join("events.tfevents.2"));
++        let first = scalar_bytes(0);
++        fs::write(&older.0, &first).unwrap();
++        let mut loader = RunLoader::new(
++            Run("retry".to_string()),
++            Arc::new(PluginSamplingHint::default()),
++        );
++        assert_eq!(poll(&mut loader, &logdir, &[older.clone()]), vec![0]);
++        fs::remove_file(&older.0).unwrap();
++        fs::write(&newer.0, scalar_bytes(10)).unwrap();
++        for _ in 0..3 {
++            assert!(poll(&mut loader, &logdir, &[newer.clone()]).is_empty());
++            assert_eq!(loader.files[&older].offset, first.len() as u64);
++            assert_eq!(loader.files[&newer].offset, 0);
++        }
++        fs::write(&older.0, [first, scalar_bytes(1)].concat()).unwrap();
++        assert_eq!(poll(&mut loader, &logdir, &[older, newer]), vec![1, 10]);
++    }
++
++    #[test]
++    fn retry_missing_older_file_restored_unchanged_releases_newer_file() {
++        use std::fs;
++        let dir = tempfile::tempdir().unwrap();
++        let logdir = DiskLogdir::new(dir.path().to_path_buf());
++        let older = EventFileBuf(dir.path().join("events.tfevents.1"));
++        let newer = EventFileBuf(dir.path().join("events.tfevents.2"));
++        let first = scalar_bytes(0);
++        fs::write(&older.0, &first).unwrap();
++        let mut loader = RunLoader::new(
++            Run("retry".to_string()),
++            Arc::new(PluginSamplingHint::default()),
++        );
++        assert_eq!(poll(&mut loader, &logdir, &[older.clone()]), vec![0]);
++        fs::remove_file(&older.0).unwrap();
++        fs::write(&newer.0, scalar_bytes(10)).unwrap();
++        assert!(poll(&mut loader, &logdir, &[newer.clone()]).is_empty());
++        assert!(loader.files[&older].retry.first_error.is_some());
++        assert!(!loader.files[&older].pending_record);
++        fs::write(&older.0, &first).unwrap();
++        assert_eq!(
++            poll(&mut loader, &logdir, &[older.clone(), newer]),
++            vec![10]
++        );
++        assert!(loader.files[&older].retry.first_error.is_none());
++    }
++
++    #[test]
++    fn retry_io_error_mid_record_uses_fresh_stream_and_generic_open_at() {
++        use std::io::{self, Cursor};
++        use std::sync::atomic::{AtomicBool, Ordering};
++        struct FaultReader {
++            inner: Cursor<Vec<u8>>,
++            fail_at: u64,
++            enabled: Arc<AtomicBool>,
++        }
++        impl Read for FaultReader {
++            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
++                if self.inner.position() >= self.fail_at
++                    && self.enabled.swap(false, Ordering::SeqCst)
++                {
++                    return Err(io::Error::new(
++                        io::ErrorKind::Other,
++                        "temporary read failure",
++                    ));
++                }
++                self.inner.read(buf)
++            }
++        }
++        struct FaultLogdir {
++            contents: Vec<u8>,
++            fail_at: u64,
++            enabled: Arc<AtomicBool>,
++        }
++        impl Logdir for FaultLogdir {
++            type File = FaultReader;
++            fn discover(&self) -> io::Result<HashMap<Run, Vec<EventFileBuf>>> {
++                Ok(HashMap::new())
++            }
++            fn open(&self, _: &EventFileBuf) -> io::Result<Self::File> {
++                Ok(FaultReader {
++                    inner: Cursor::new(self.contents.clone()),
++                    fail_at: self.fail_at,
++                    enabled: self.enabled.clone(),
++                })
++            }
++        }
++        let first = scalar_bytes(0);
++        let logdir = FaultLogdir {
++            contents: [first.clone(), scalar_bytes(1)].concat(),
++            fail_at: first.len() as u64 + 12,
++            enabled: Arc::new(AtomicBool::new(true)),
++        };
++        let path = EventFileBuf("opaque-event".into());
++        let mut loader = RunLoader::new(
++            Run("retry".to_string()),
++            Arc::new(PluginSamplingHint::default()),
++        );
++        assert_eq!(poll(&mut loader, &logdir, &[path.clone()]), vec![0]);
++        assert_eq!(loader.files[&path].offset, first.len() as u64);
++        assert_eq!(poll(&mut loader, &logdir, &[path.clone()]), vec![1]);
++        assert!(poll(&mut loader, &logdir, &[path]).is_empty());
++
++        // An I/O error before observing any bytes of the next record must not
++        // leave a healthy EOF permanently pending after a successful reopen.
++        let eof_logdir = FaultLogdir {
++            contents: first.clone(),
++            fail_at: first.len() as u64,
++            enabled: Arc::new(AtomicBool::new(true)),
++        };
++        let eof_path = EventFileBuf("opaque-eof".into());
++        let mut eof_loader = RunLoader::new(
++            Run("eof".to_string()),
++            Arc::new(PluginSamplingHint::default()),
++        );
++        assert_eq!(
++            poll(&mut eof_loader, &eof_logdir, &[eof_path.clone()]),
++            vec![0]
++        );
++        assert!(!eof_loader.files[&eof_path].pending_record);
++        assert!(eof_loader.files[&eof_path].retry.first_error.is_some());
++        assert!(poll(&mut eof_loader, &eof_logdir, &[eof_path.clone()]).is_empty());
++        assert!(eof_loader.files[&eof_path].retry.first_error.is_none());
++    }
++
++    #[test]
++    fn retry_boundary_counts_unknown_proto_fields_in_original_record() {
++        use crate::tf_record::{TfRecord, TfRecordReader};
++        use std::fs;
++        use std::io::Cursor;
++        let mut record = TfRecordReader::new(Cursor::new(scalar_bytes(0)))
++            .read_record()
++            .unwrap()
++            .data;
++        // Unknown protobuf field 100 (varint 1) is dropped by decode/re-encode.
++        record.extend([0xa0, 0x06, 0x01]);
++        let mut first = Vec::new();
++        TfRecord::from_data(record).write(&mut first).unwrap();
++        let dir = tempfile::tempdir().unwrap();
++        let logdir = DiskLogdir::new(dir.path().to_path_buf());
++        let path = EventFileBuf(dir.path().join("events.tfevents.1"));
++        fs::write(&path.0, [first.clone(), vec![0; 12]].concat()).unwrap();
++        let mut loader = RunLoader::new(
++            Run("retry".to_string()),
++            Arc::new(PluginSamplingHint::default()),
++        );
++        assert_eq!(poll(&mut loader, &logdir, &[path.clone()]), vec![0]);
++        assert_eq!(loader.files[&path].offset, first.len() as u64);
++        fs::write(&path.0, [first, scalar_bytes(1)].concat()).unwrap();
++        assert_eq!(poll(&mut loader, &logdir, &[path]), vec![1]);
++    }
++
++    #[test]
++    fn retry_warning_is_delayed_and_rate_limited() {
++        let start = Instant::now();
++        let mut retry = RetryDiagnostics::default();
++        assert!(!retry.warning_due(start));
++        retry.first_error = Some(start);
++        assert!(!retry.warning_due(start + Duration::from_secs(59)));
++        assert!(retry.warning_due(start + Duration::from_secs(60)));
++        assert!(!retry.warning_due(start + Duration::from_secs(65)));
++        assert!(!retry.warning_due(start + Duration::from_secs(359)));
++        assert!(retry.warning_due(start + Duration::from_secs(360)));
++        let path = EventFileBuf("events.tfevents.1".into());
++        retry.recovered(&path, 42);
++        assert!(retry.first_error.is_none());
++        assert!(retry.last_warning.is_none());
++    }
+ }
+diff --git a/tensorboard/data/server/tf_record.rs b/tensorboard/data/server/tf_record.rs
+index fccc521..ce37e9f 100644
+--- a/tensorboard/data/server/tf_record.rs
++++ b/tensorboard/data/server/tf_record.rs
+@@ -179,6 +179,12 @@ impl<R: Read> TfRecordReader<R> {
+         self.reader
+     }
+ 
++    /// Whether a truncated read retained bytes from an unfinished record.
++    /// A clean EOF has no partial record and can safely yield to a newer file.
++    pub fn has_partial_record(&self) -> bool {
++        !self.header.is_empty() || !self.data_plus_footer.is_empty()
++    }
++
+     /// Attempts to read a TFRecord, pausing gracefully in the face of truncations. If the record
+     /// is truncated, the result is a `Truncated` error; call `read_record` again once more data
+     /// may have been written to resume reading where it left off. If the record is read

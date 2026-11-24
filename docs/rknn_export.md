@@ -28,8 +28,14 @@ cd /opt/yanbo/gmt
 /mnt/workspace/yanbo/miniconda3/envs/rknn/bin/python tools/setup_rknn.py
 ```
 
-`setup_rknn.py` 和训练导出器都以同步脚本生成的 `.dsw-runtime.json` 识别 DSW 部署：
+训练导出器优先读取绝对路径环境变量 `GMT_RKNN_PYTHON`。DLC 启动脚本默认将其设为
+`/cpfs01/user/S0/yanbo/miniconda3/envs/rknn/bin/python`，因此共享代码副本即使没有
+`.dsw-runtime.json`，也不会错误地查找副本里的 `.venv-rknn`。启动时先验证转换环境可导入，
+不会在训练过程中安装或升级依赖。可通过该变量指定其他独立转换环境；显式路径无效时直接报告错误。
+
+未设置该变量时，训练导出器按 `.dsw-runtime.json` 识别 DSW 部署：
 有部署标记时使用上述 Conda 环境，无标记的本地仓库使用 `.venv-rknn`。
+安装入口 `setup_rknn.py` 仍按部署标记选择安装目标，不会因训练环境变量而改写另一环境。
 DSW 缺少 Conda 环境时明确报错，不会退回仓库内的虚拟环境或修改训练环境。
 训练启动命令不变，不需要 `conda activate rknn`。转换日志和 manifest 会记录实际解释器路径。
 
