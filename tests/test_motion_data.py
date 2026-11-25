@@ -30,7 +30,7 @@ class MotionDatasetConfigTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.config = self.root / 'config/a3u/motion_sets/v1_v2/config.yaml'
+        self.config = self.root / 'config/legacy_fixture/config.yaml'
         self.config.parent.mkdir(parents=True)
         for dataset, files in [('v1', ['a.npz', 'nested/b.npy']), ('v2', ['c.npz']), ('v3', ['large.npz'])]:
             for name in files:

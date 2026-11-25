@@ -110,6 +110,56 @@ def test_dataset_priors_and_selected_paths(tmp_path):
     assert [weight for _, weight, _ in infos] == [2, 1]
 
 
+def test_native_yaml_priors_match_legacy_index_before_and_after_pool_restore(tmp_path):
+    """Moving weights must not alter GMT's uniform/adaptive mixture."""
+    import copy
+    import yaml
+
+    for dataset, frames in [("a", [15, 25, 40]), ("b", [80, 90, 100])]:
+        for i, length in enumerate(frames):
+            write_motion(tmp_path / dataset / f"{i}.npz", length)
+    inventory = tmp_path / "inventory.yaml"
+    inventory.write_text(f"root: {tmp_path}\ndatasets: [{{path: a}}, {{path: b}}]\n")
+    catalogue = build_catalogue(inventory)
+    index = tmp_path / "all.json"
+    write_catalogue(catalogue, index)
+    original_index = index.read_bytes()
+    legacy_catalogue = copy.deepcopy(catalogue)
+    for source in legacy_catalogue["datasets"]:
+        source["weight"] = 1.0
+    legacy = tmp_path / "equal.json"
+    write_catalogue(legacy_catalogue, legacy)
+    weights = tmp_path / "weights.yaml"
+    weights.write_text(yaml.safe_dump({"dataset_weights": {"a": 1, "b": 1}}))
+    options = dict(pool_sampling_strategy="s0_native", max_motions_per_rank=6, max_frames_per_rank=1000)
+    old = make_command(legacy, **options)
+    new = make_command(index, sampling_config=str(weights), **options)
+    assert old.pool_plan == new.pool_plan
+    for command in (old, new):
+        command.motion_avg_survival_time.copy_(command.motion_effective_lengths * torch.linspace(.1, .9, 6))
+        command.motion_avg_tracking_error.copy_(torch.linspace(.01, .3, 6))
+        command.motion_tracking_steps.fill_(1000)
+        command.set_global_sim_step(1_000_000)
+    torch.testing.assert_close(old.motion_sample_weights, new.motion_sample_weights)
+    torch.testing.assert_close(old._clip_sampling_terms()["weights"], new._clip_sampling_terms()["weights"])
+    assert new.sampling_weights.diagnostics(torch.ones(6))["sources"]["a"]["target"] == .5
+
+    state = new.sampling_checkpoint_state()
+    restored = make_command(index, sampling_config=str(weights), **options)
+    assert restored.validate_pool_checkpoint(state["contract"])
+    restored.restore_sampling_checkpoint(state)
+    restored.mark_resumed()
+    assert restored.prepare_iteration(1)
+    torch.testing.assert_close(restored.motion_sample_weights, new.motion_sample_weights)
+    assert index.read_bytes() == original_index
+
+    weights.write_text(yaml.safe_dump({"dataset_weights": {"a": 3, "b": 1}}))
+    changed = make_command(index, sampling_config=str(weights), **options)
+    assert not changed.validate_pool_checkpoint(state["contract"])
+    assert changed.sampling_weights.diagnostics(torch.ones(6))["sources"]["a"]["target"] == .75
+    assert index.read_bytes() == original_index
+
+
 def test_coverage_disjoint_ranks_repeatability_and_frame_bound():
     datasets = [0] * 37 + [1] * 19
     lengths = [10 + i % 7 for i in range(len(datasets))]

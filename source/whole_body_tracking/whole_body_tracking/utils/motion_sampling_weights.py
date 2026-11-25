@@ -47,6 +47,11 @@ def _digest(value):
 class SamplingWeights:
     """Apply conditional group shares to nonnegative clip scores.
 
+    ``dataset_weights`` supplies all catalogue dataset shares independently of
+    the metadata index. Omission preserves legacy catalogue weights (or frame
+    totals). Explicit mappings must cover every dataset, so adding data cannot
+    silently change the requested experiment distribution.
+
     ``directory_weights`` maps catalogue dataset names to relative directory
     weight maps.  The longest matching path wins; ``__other__`` contains the
     remainder and defaults to weight 1.  ``category_weights`` is one optional
@@ -68,10 +73,31 @@ class SamplingWeights:
             raise ValueError("Sampling weights need nonempty motions and unique dataset names")
         config = {}
         self.config_path = None if not config_path else Path(config_path).resolve()
+        if self.config_path and self.config_path.is_dir():
+            self.config_path = self.config_path / "config.yaml"
         if self.config_path:
             config = yaml.safe_load(self.config_path.read_text()) or {}
-        if not isinstance(config, dict) or set(config) - {"directory_weights", "category_weights", "category_manifest"}:
-            raise ValueError("Sampling config accepts directory_weights, category_weights and category_manifest")
+        if isinstance(config, dict) and "index" in config:
+            from .motion_config import read_data_config, SAMPLING_KEYS
+
+            indexed = read_data_config(self.config_path)
+            expected = [{"name": entry["path"], "weight": entry["weight"]} for entry in indexed["datasets"]]
+            if catalogue["datasets"] != expected:
+                raise ValueError("Data YAML changed or its selected datasets do not match the loaded catalogue")
+            config = {key: indexed[key] for key in SAMPLING_KEYS if key in indexed}
+        if not isinstance(config, dict) or set(config) - {
+            "dataset_weights", "directory_weights", "category_weights", "category_manifest"
+        }:
+            raise ValueError("Sampling config accepts dataset_weights, directory_weights, "
+                             "category_weights and category_manifest")
+        dataset_cfg = config.get("dataset_weights")
+        if dataset_cfg is not None:
+            dataset_cfg = _positive_weights(dataset_cfg, "dataset_weights")
+            missing = set(self.source_names) - set(dataset_cfg)
+            unknown = set(dataset_cfg) - set(self.source_names)
+            if missing or unknown:
+                raise ValueError("dataset_weights must cover exactly the catalogue datasets; "
+                                 f"missing={sorted(missing)}, unknown={sorted(unknown)}")
         directory_cfg = config.get("directory_weights") or {}
         if not isinstance(directory_cfg, dict) or set(directory_cfg) - set(self.source_names):
             raise ValueError("directory_weights must name existing catalogue datasets")
@@ -92,10 +118,15 @@ class SamplingWeights:
         frame_totals = [0] * len(self.source_names)
         for motion in motions:
             frame_totals[motion["dataset"]] += motion["frames"]
-        source_weights = [item["weight"] if item["weight"] is not None else float(frame_totals[i])
-                          for i, item in enumerate(catalogue["datasets"])]
+        source_weights = ([dataset_cfg[name] for name in self.source_names] if dataset_cfg is not None else
+                          [item["weight"] if item["weight"] is not None else float(frame_totals[i])
+                           for i, item in enumerate(catalogue["datasets"])])
         if any(not math.isfinite(w) or w <= 0 for w in source_weights):
             raise ValueError("Catalogue source weights must be finite and positive")
+        # Also feed these priors into GMT's pre-normalization difficulty mixture.
+        # Overriding only the final group masses would leave the old index's
+        # weights affecting its adaptive/uniform mixture inside each group.
+        self.dataset_prior_weights = tuple(source_weights)
         self.source_weights = torch.tensor(source_weights, device=self.device, dtype=torch.float64)
         self.source_weights /= self.source_weights.sum()
 

@@ -1,0 +1,35 @@
+# 唯一的训练数据配置：公共索引 + 训练范围 + 采样权重。v0/v1 共用。
+# index/root/category_manifest 的相对路径相对于本 YAML；绝对路径可直接使用。
+# NPZ 元数据只在 index 中保存。改下面的范围/权重无需重建索引。
+index: /mnt/workspace/yanbo/src/gmt/data/a3u_all.json
+
+# 可选：覆盖索引记录的数据根目录。默认使用索引中的 root。
+# root: /mnt/workspace/yanbo/src/gmt/data
+
+# path 相对于数据根目录；未列出的数据不参与训练。
+# 任意深度目录均可列出，例如 v1-1105/bones-seed。
+# 多项存在父子关系时，动作只分给匹配最深的一项，父项收纳其余动作。
+# weight 为各项的相对目标份额；要么每项都写正数，要么全部省略（按帧数）。
+datasets:
+  - path: v1-1105
+    weight: 1
+  - path: v2-1105
+    weight: 1
+  - path: v3-1724
+    weight: 1
+  - path: v4-1117
+    weight: 1
+
+# 可选：在某项的预算内继续分配子目录份额，最长前缀优先。
+# 例如保留 v1 的 25% 总份额，其中 bones-seed:其余 = 3:1：
+# directory_weights:
+#   v1-1105:
+#     bones-seed: 3
+#     __other__: 1
+directory_weights: {}
+
+# 可选：偏向含特定类别的整条动作，不限制起始帧属于哪种类别。
+# 未配置类别不额外分组；启用时需要元数据与当前 NPZ 匹配的分类清单。
+# category_weights: {walk: 2, run: 1, jump: 1, __other__: 1}
+# category_manifest: /mnt/workspace/yanbo/src/gmt/data/a3u_v1v4_categories.jsonl
+category_weights: null

@@ -6,8 +6,12 @@ export GMT_CPFS="${GMT_CPFS:-/cpfs01/user/S0}"
 export GMT_CODE="${GMT_CODE:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 GMT_PYTHON="${GMT_PYTHON:-$GMT_CPFS/yanbo/envs/gmt_newton/bin/python}"
 GMT_LOGS="${GMT_LOGS:-$GMT_CPFS/yanbo/src/gmt/logs/rsl_rl}"
-GMT_MOTION_INDEX="${GMT_MOTION_INDEX:-$GMT_CPFS/yanbo/src/gmt/data/a3u_all_v1v4_equal.json}"
-GMT_SAMPLING_CONFIG="${GMT_SAMPLING_CONFIG:-$GMT_CODE/config/a3u/sampling/nativepool_v1.yaml}"
+# One YAML selects indexed motions and all sampling shares.
+if [[ -n "${GMT_MOTION_INDEX:-}" || -n "${GMT_SAMPLING_CONFIG:-}" ]]; then
+  echo "请移除 GMT_MOTION_INDEX/GMT_SAMPLING_CONFIG；统一在 GMT_DATA_CONFIG 指定的 YAML 中配置索引和权重" >&2
+  exit 1
+fi
+GMT_DATA_CONFIG="${GMT_DATA_CONFIG:-$GMT_CODE/config/a3u/data.yaml}"
 export GMT_RKNN_PYTHON="${GMT_RKNN_PYTHON:-$GMT_CPFS/yanbo/miniconda3/envs/rknn/bin/python}"
 
 export PYTHONUNBUFFERED=1
@@ -24,10 +28,9 @@ test -f "$GMT_CODE/scripts/train_dlc.py" || {
   echo "代码目录缺少训练入口：$GMT_CODE/scripts/train_dlc.py"
   exit 1
 }
-test -s "$GMT_SAMPLING_CONFIG" || { echo "找不到采样配置：$GMT_SAMPLING_CONFIG"; exit 1; }
 test -x "$GMT_RKNN_PYTHON" || { echo "找不到独立 RKNN 转换环境：$GMT_RKNN_PYTHON"; exit 1; }
-test -s "$GMT_MOTION_INDEX" || {
-  echo "动作索引尚未生成完成：$GMT_MOTION_INDEX"
+test -s "$GMT_DATA_CONFIG" || {
+  echo "找不到数据配置：$GMT_DATA_CONFIG"
   exit 1
 }
 
@@ -72,8 +75,8 @@ GMT_CONSOLE_DIR="$GMT_LOGS/_dlc_console/${MASTER_ADDR:?DLC 未设置 MASTER_ADDR
 GMT_CONSOLE_LOG="$GMT_CONSOLE_DIR/node_${RANK:?DLC 未设置 RANK}.log"
 exec > >("$GMT_PYTHON" "$GMT_CODE/tools/resilient_tee.py" "$GMT_CONSOLE_LOG") 2>&1
 date -Iseconds
-printf 'Code: %s\nMotion index: %s\nSampling config: %s\nConsole log: %s\n' \
-  "$GMT_CODE" "$GMT_MOTION_INDEX" "$GMT_SAMPLING_CONFIG" "$GMT_CONSOLE_LOG"
+printf 'Code: %s\nData config: %s\nConsole log: %s\n' \
+  "$GMT_CODE" "$GMT_DATA_CONFIG" "$GMT_CONSOLE_LOG"
 cd "$GMT_CODE"
 
 # Fail early if the shared converter cannot run in this image. It never imports
@@ -101,7 +104,7 @@ exec "$GMT_PYTHON" scripts/train_dlc.py \
   --log-root "$GMT_LOGS" \
   -- \
   --task Tracking-Flat-A3U-Sonic-v1 \
-  --motion_file "$GMT_MOTION_INDEX" \
+  --motion_file "$GMT_DATA_CONFIG" \
   --num_envs "${GMT_NUM_ENVS:-12288}" \
   --max_iterations "${GMT_MAX_ITERATIONS:-100000}" \
   --run_name "${GMT_RUN_NAME:-a3u_sonic_v1_nativepool_v1v4_equal_12288}" \
@@ -112,7 +115,6 @@ exec "$GMT_PYTHON" scripts/train_dlc.py \
   env.commands.motion.max_motions_per_rank=1024 \
   env.commands.motion.max_frames_per_rank=4000000 \
   env.commands.motion.pool_sampling_strategy=s0_native \
-  env.commands.motion.sampling_config="$GMT_SAMPLING_CONFIG" \
   env.commands.motion.pool_interval_iterations="${GMT_POOL_INTERVAL_ITERATIONS:-250}" \
   env.commands.motion.native_sync_interval_iterations="${GMT_NATIVE_SYNC_INTERVAL_ITERATIONS:-200}" \
   env.commands.motion.load_stagger_seconds=2 \

@@ -1,7 +1,9 @@
 # Disk-full recovery for distributed PPO
 
 The v1 DLC launcher supports a stable recovery run. On first launch it verifies
-an explicit legacy bootstrap checkpoint and all sampling sidecars. Later restarts
+an explicit complete v2 bootstrap checkpoint and all sampling sidecars. Convert
+older pooled checkpoints first using [the offline v2 converter](checkpoint_v2.md).
+Later restarts
 prefer the highest complete checkpoint in the stable run; corrupt/incomplete
 newer checkpoints are ignored. It never silently starts from random weights.
 
@@ -21,6 +23,9 @@ at the same time. Keep the bootstrap environment variables in the command: they
 are fallback inputs, not a request to rewind on every restart. In automatic
 recovery mode `--max_iterations` is the total target, default 100000, so repeated
 restarts do not extend the target. Resume of model_26500 starts at update 26501.
+Deploy the updated code before using the command; the launcher reads its
+`config/a3u/data.yaml`, or an explicit `GMT_DATA_CONFIG`. It does not use the old
+separate index/sampling environment variables.
 
 Checkpoints stage the model and all rank-local sampling state in a hidden
 transaction directory. Every rank votes after preparation, writing and commit.

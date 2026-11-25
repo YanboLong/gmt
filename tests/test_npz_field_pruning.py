@@ -227,3 +227,68 @@ def test_unfinished_legacy_conversion_is_not_bypassed(tmp_path):
     assert f.read_bytes()==before
     (state/'status.json').write_text(json.dumps({'state':'complete'}))
     assert apply(tmp_path)['converted_now']==1
+
+
+def test_local_s0_only_prunes_published_passes(tmp_path):
+    root = tmp_path/'v50908_npz'
+    source = tmp_path/'v50908'
+    (source/'Chingmu').mkdir(parents=True)
+    (source/'AMASS/all/g1').mkdir(parents=True)
+    fields = {k: np.arange(3) for k in prune.KEEP_FIELDS - {'quat_order'}}
+    fields.update(quality_status=np.array('passed_kinematic_checks'), review_required=np.array(False),
+                  diagnostic=np.arange(30))
+    cases = {
+        'Chingmu/walk/g1/ok.npz': {},
+        'Chingmu/walk/g1/pending.npz': {'review_required': np.array(True)},
+        'Chingmu/walk/g1/unknown.npz': {'quality_status': np.array('unknown')},
+        'Chingmu/walk/g1/failed.npz': {},
+        'Chingmu/walk/g1/reported-review.npz': {},
+        'Chingmu/walk/g1/extra-order.npz': {'quat_order': np.array('wxyz')},
+        'Chingmu/walk/g1/never-listed.npz': {},
+        'Chingmu/need_review/walk/g1/hold.npz': {},
+        'Chingmu/fail/walk/g1/hold.npz': {},
+        'Chingmu_mirror/walk/g1/mirror.npz': {},
+        'Chingmu_mirror/walk/g1/no-flag.npz': {},
+        'AMASS/normal/a3/ok.npz': {},
+        'AMASS/normal/a3/need_review/hold.npz': {},
+        'AMASS/abnormal/a3/ok.npz': {},
+        'AMASS/a3/hold.npz': {},
+        'PNS/other/g1/ok.npz': {},
+    }
+    original = {}
+    for rel, updates in cases.items():
+        p = root/rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        values = dict(fields, **updates)
+        if p.name == 'no-flag.npz':
+            values.pop('review_required')
+        np.savez_compressed(p, **values)
+        original[rel] = p.read_bytes()
+    for ds in ('Chingmu', 'AMASS'):
+        reports = root/ds/'_conversion_reports'
+        reports.mkdir()
+        approved = [str(root/p) for p in cases if p.startswith(ds+'/') and 'never-listed' not in p]
+        (reports/'approved_npz.txt').write_text('\n'.join(approved)+'\n')
+        (reports/'failed_files.csv').write_text('source,output,error\n/raw/failed.pkl,fail/failed.error.json,IK\n')
+        (reports/'review_files.csv').write_text('source,output,review_reasons\n/raw/reported-review.pkl,need_review/reported-review.npz,IK\n')
+    options = ('--local-s0','--s0-source-root',str(source))
+    preview = prune.run(args(root,*options))
+    assert preview['files_to_convert'] == 3
+    assert not list(root.rglob('SOURCE_ROOT.txt'))
+    with pytest.raises(ValueError, match='training-stopped'):
+        prune.run(args(root,*options,'--apply'))
+    actual = prune.run(args(root,*options,'--apply','--training-stopped'))
+    assert actual['saving_bytes'] == preview['saving_bytes']
+    selected = {'Chingmu/walk/g1/ok.npz', 'Chingmu_mirror/walk/g1/mirror.npz', 'AMASS/normal/a3/ok.npz'}
+    for rel in cases:
+        p = root/rel
+        if rel in selected:
+            with np.load(p) as slim:
+                assert set(slim.files) == prune.KEEP_FIELDS - {'quat_order'}
+                for name in slim.files:
+                    np.testing.assert_array_equal(slim[name], fields[name])
+        else:
+            assert p.read_bytes() == original[rel]
+    for ds, dest in [('AMASS','AMASS/all/g1'), ('Chingmu','Chingmu'), ('Chingmu_mirror','Chingmu')]:
+        assert (root/ds/'SOURCE_ROOT.txt').read_text().strip() == str(source/dest)
+    assert prune.run(args(root,*options,'--apply','--training-stopped'))['files_to_convert'] == 0

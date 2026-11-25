@@ -236,7 +236,8 @@ def test_sampling_sidecars_do_not_shadow_auto_selected_model(tmp_path):
     # Match the default get_checkpoint_path discovery pattern, including dirs.
     selected = [path.name for path in tmp_path.iterdir() if re.match("model_.*.pt", path.name)]
     assert selected == [checkpoint.name]
-    state = torch.load(tmp_path / "motion_pool_state/model_500.pt/rank_00000.pt", weights_only=False)
+    from whole_body_tracking.utils.checkpoint_transaction import read_sampling_checkpoint
+    state = read_sampling_checkpoint(checkpoint, 0)
     assert state["rank"] == 0 and state["saved"]
 
 

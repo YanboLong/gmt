@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Keep GMT + SuperMimic training NPZ fields and update GMT index sizes.
 
-Standard-library only (Python >= 3.10). Dry-run unless --apply --training-stopped.
-See docs/npz_field_pruning.md. No array deserialization or recompression is used.
+Indexed mode uses the standard library. --local-s0 additionally needs NumPy for QC flags.
+Both modes default to dry-run unless --apply --training-stopped.
+See docs/npz_field_pruning.md. Retained ZIP members are copied without recompression.
 """
 from __future__ import annotations
 
@@ -127,9 +128,11 @@ def members(path):
         return records, spans, z.comment, predicted
 
 
-def rewrite(path, records, spans, comment, reserve_bytes, prepared):
+def rewrite(path, records, spans, comment, reserve_bytes, prepared, *, expected=None):
     """Validate the new NPZ, journal its checksum, then replace the original."""
     before = signature(path)
+    if expected is not None and before != expected:
+        raise ValueError(f'Source changed since quality inspection: {path}')
     required_space = sum(spans[i.filename][1]+len(r) for i,r in records if i.filename in KEEP_MEMBERS)+65536
     if shutil.disk_usage(path.parent).free < required_space + reserve_bytes:
         raise OSError(28, f'Insufficient space for temporary NPZ plus reserve: {path}')
@@ -177,7 +180,8 @@ def rewrite(path, records, spans, comment, reserve_bytes, prepared):
         if (temp.stat().st_uid,temp.stat().st_gid) != (st.st_uid,st.st_gid):
             os.chown(temp, st.st_uid, st.st_gid)
         # Persist the intent BEFORE rename: a crash immediately after rename is recoverable.
-        prepared(temp.stat().st_size, sha(temp))
+        if prepared is not None:
+            prepared(temp.stat().st_size, sha(temp))
         os.replace(temp, path)
         sync_dir(path.parent)
     finally:
@@ -250,10 +254,133 @@ def write_size_report(path, motions, before, after, mode):
     atomic_write(path, write)
 
 
+
+LOCAL_DATASETS = ('Chingmu', 'Chingmu_mirror', 'AMASS')
+LOCAL_KEPT = KEEP_MEMBERS - {'quat_order.npy'}
+LOCAL_EXCLUDED = {'abnormal', 'need_review', 'after_review_fail', 'fail'}
+
+
+def local_candidates(dataset):
+    """Only enter published G1 action folders or the normal AMASS bucket."""
+    if dataset.name == 'AMASS':
+        folders = [dataset/'normal'/'a3']
+    else:
+        folders = [category/'g1' for category in sorted(dataset.iterdir())
+                   if category.name not in LOCAL_EXCLUDED and not category.name.startswith(('.', '_'))]
+    for folder in folders:
+        if folder.parent.is_symlink() or folder.is_symlink() or not folder.is_dir():
+            continue
+        for path in sorted(folder.glob('*.npz')):
+            if path.name.startswith('.') or path.name.endswith('.tmp.npz') or '.pending-' in path.name:
+                continue
+            if path.is_file() and not path.is_symlink():
+                yield path
+
+
+def local_quality_lists(dataset):
+    reports = dataset/'_conversion_reports'
+    if dataset.name == 'Chingmu_mirror' and not reports.exists():
+        return None, set()
+    approved = set((reports/'approved_npz.txt').read_text().splitlines())
+    blocked = set()
+    # A failed/reviewed attempt can be recorded under fail/ or need_review/
+    # while an older full NPZ with the same clip name still sits in normal/.
+    for name in ('review_files.csv', 'failed_files.csv'):
+        with (reports/name).open(newline='', encoding='utf-8') as stream:
+            rows = csv.DictReader(stream)
+            if 'source' not in (rows.fieldnames or ()):
+                raise ValueError(f'Missing source column in {reports/name}')
+            blocked.update(Path(row['source']).stem for row in rows)
+    return approved, blocked
+
+
+def prune_local_file(path, apply, reserve):
+    import numpy as np
+
+    before = signature(path)
+    records, spans, comment, after = members(path)
+    names = {info.filename for info, _ in records}
+    if names == LOCAL_KEPT:
+        return 'already_slim', 0
+    if names & KEEP_MEMBERS != LOCAL_KEPT:
+        return 'skipped_schema', 0
+    with np.load(path, allow_pickle=False) as z:
+        if ('review_required' not in z.files or 'quality_status' not in z.files
+                or z['review_required'].item() is not False
+                or z['quality_status'].item() != 'passed_kinematic_checks'):
+            return 'skipped_quality', 0
+    if apply:
+        rewrite(path, records, spans, comment, reserve, prepared=None, expected=before)
+    return 'eligible', before[0] - after
+
+
+def run_local_s0(args, root):
+    if args.index or args.report_csv or args.state_dir:
+        raise ValueError('Index, state-dir and report-csv options are for indexed GMT data only')
+    source_root = Path(args.s0_source_root).resolve() if args.s0_source_root else None
+    datasets = [root/name for name in LOCAL_DATASETS]
+    summaries = {}
+    processed = 0
+    reserve = int(args.min_free_gib*2**30)
+    # A directory lock excludes concurrent local apply runs without writing a lock file.
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        if args.apply:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        selections = {}
+        for dataset in datasets:
+            if dataset.is_symlink() or not dataset.is_dir():
+                raise ValueError(f'Missing or symlinked dataset: {dataset}')
+            selections[dataset] = local_quality_lists(dataset)
+        source_files = {}
+        if source_root:
+            for dataset in datasets:
+                source = source_root/('AMASS/all/g1' if dataset.name == 'AMASS' else 'Chingmu')
+                note = dataset/'SOURCE_ROOT.txt'
+                if not source.is_dir() or note.is_symlink():
+                    raise ValueError(f'Invalid source or source-root file: {source}, {note}')
+                if note.exists() and note.read_text().strip() != str(source):
+                    raise ValueError(f'Existing source-root file disagrees: {note}')
+                if not note.exists():
+                    source_files[note] = source
+            if args.apply:
+                for note, source in source_files.items():
+                    atomic_write(note, lambda f: f.write(str(source)+'\n'))
+        for dataset, (approved, blocked) in selections.items():
+            counts = dict(eligible=0, already_slim=0, skipped_report=0, skipped_schema=0,
+                          skipped_quality=0, saved_bytes=0)
+            for path in local_candidates(dataset):
+                if path.stem in blocked or (approved is not None and str(path) not in approved):
+                    counts['skipped_report'] += 1
+                else:
+                    try:
+                        status, saved = prune_local_file(path, args.apply, reserve)
+                    except Exception as error:
+                        raise RuntimeError(f'{path}: {error}') from error
+                    counts[status] += 1
+                    counts['saved_bytes'] += saved
+                processed += 1
+                if processed % args.progress_every == 0:
+                    print(json.dumps(dict(scanned=processed, dataset=dataset.name, **counts)), flush=True)
+            summaries[dataset.name] = counts
+            print(json.dumps(dict(dataset=dataset.name, **counts)), flush=True)
+    finally:
+        os.close(fd)
+    result = dict(mode='apply' if args.apply else 'dry-run', datasets=summaries,
+                  files_to_convert=sum(c['eligible'] for c in summaries.values()),
+                  saving_bytes=sum(c['saved_bytes'] for c in summaries.values()))
+    print(json.dumps(result), flush=True)
+    return result
+
+
 def run(args):
     root = Path(args.data_root).resolve()
     if args.apply and not args.training_stopped:
         raise ValueError('--apply requires --training-stopped; stop ALL jobs reading this data first')
+    if args.local_s0:
+        return run_local_s0(args, root)
+    if args.s0_source_root:
+        raise ValueError('--s0-source-root requires --local-s0')
     indices = [Path(p).resolve() for p in args.index] if args.index else [root/n for n in DEFAULT_INDICES if (root/n).is_file()]
     if not indices or len(indices) != len(set(indices)):
         raise ValueError('Supply unique --index paths, or create the default four-version index')
@@ -386,7 +513,10 @@ def process(args,root,index_paths,state,db):
 
 def parser():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--data-root',default='/mnt/workspace/yanbo/src/gmt/data',help='Shared data root containing v1/v2/v3/v4')
+    p.add_argument('--data-root',default='/mnt/workspace/yanbo/src/gmt/data',help='GMT index root or, with --local-s0, the v50908_npz directory')
+    p.add_argument('--local-s0', action='store_true',
+                   help='Prune only passed Chingmu, Chingmu_mirror and AMASS/normal files to 13 fields')
+    p.add_argument('--s0-source-root', help='With --local-s0, record a SOURCE_ROOT.txt in each dataset on apply')
     p.add_argument('--index',action='append',help='Catalogue to update; repeat for all consumers. Default: both a3u_all_v1v4_equal.json and a3u_all.json when present')
     p.add_argument('--state-dir',help='Durable journal and original index backups; default DATA_ROOT/.prune-training-fields; reuse on restart')
     p.add_argument('--report-csv',help='Per-file before/after byte counts; opt-in for preview, defaults to STATE_DIR/file_sizes.csv on apply')

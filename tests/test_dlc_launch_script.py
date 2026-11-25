@@ -28,9 +28,10 @@ class DlcLaunchScriptTests(unittest.TestCase):
             root = Path(temporary)
             (root / 'scripts').mkdir()
             (root / 'scripts/train_dlc.py').touch()
-            index, sampling, arguments = [root / name for name in ('motions.json', 'sampling.yaml', 'args')]
-            index.write_text('{}')
-            sampling.write_text('version: 1')
+            arguments = root / 'args'
+            data_config = root / 'config/a3u/data.yaml'
+            data_config.parent.mkdir(parents=True)
+            data_config.write_text('index: shared.json\ndatasets: [{path: v1, weight: 1}]\n')
             python = root / 'python'
             python.write_text('#!/usr/bin/env bash\n'
                               'if [[ "$1" == - ]]; then cat >/dev/null; exit 0; fi\n'
@@ -40,7 +41,6 @@ class DlcLaunchScriptTests(unittest.TestCase):
             env = {key: value for key, value in os.environ.items() if not key.startswith('GMT_')}
             env.update(GMT_CODE=str(root), GMT_CPFS=str(root), GMT_PYTHON=str(python),
                        GMT_RKNN_PYTHON=str(python), GMT_LOGS=str(root / 'logs'),
-                       GMT_MOTION_INDEX=str(index), GMT_SAMPLING_CONFIG=str(sampling),
                        GMT_TEST_ARGS=str(arguments), WORLD_SIZE='4', RANK='0', NPROC_PER_NODE='8',
                        MASTER_ADDR='master', MASTER_PORT='29500')
             env.update(overrides or {})
@@ -57,7 +57,7 @@ class DlcLaunchScriptTests(unittest.TestCase):
         self.assertIn('env.commands.motion.pool_sampling_strategy=s0_native', args)
         self.assertIn('env.commands.motion.pool_interval_iterations=250', args)
         self.assertIn('env.commands.motion.native_sync_interval_iterations=200', args)
-        self.assertTrue(any(a.startswith('env.commands.motion.sampling_config=') for a in args))
+        self.assertFalse(any(a.startswith('env.commands.motion.sampling_config=') for a in args))
         self.assertFalse(any('pool_replacement_fraction' in a or 'pool_resume_replan' in a for a in args))
 
     def test_auto_resume_requires_stable_run_and_keeps_bootstrap(self):
@@ -66,6 +66,24 @@ class DlcLaunchScriptTests(unittest.TestCase):
         self.assertEqual(args[args.index('--checkpoint') + 1], 'model_26500.pt')
         with self.assertRaises(subprocess.CalledProcessError):
             self.launch({'GMT_AUTO_RESUME': '1'})
+
+    def test_default_entry_uses_only_one_yaml(self):
+        args = self.launch()
+        self.assertTrue(args[args.index('--motion_file') + 1].endswith('/config/a3u/data.yaml'))
+        self.assertFalse(any(a.startswith('env.commands.motion.sampling_config=') for a in args))
+
+    def test_legacy_configuration_variables_fail_with_migration_message(self):
+        for key in ('GMT_MOTION_INDEX', 'GMT_SAMPLING_CONFIG'):
+            with self.subTest(variable=key), self.assertRaises(subprocess.CalledProcessError) as caught:
+                self.launch({key: 'old-file'})
+            self.assertIn('GMT_DATA_CONFIG', caught.exception.stderr)
+
+    def test_explicit_data_yaml_is_forwarded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'experiment.yaml'
+            path.write_text('index: shared.json\ndatasets: [{path: v1, weight: 1}]\n')
+            args = self.launch({'GMT_DATA_CONFIG': str(path)})
+            self.assertEqual(args[args.index('--motion_file') + 1], str(path))
 
     def test_resume_and_schedule_overrides_are_forwarded(self):
         args = self.launch({'GMT_RESUME_RUN': 'previous-run', 'GMT_CHECKPOINT': 'model_500.pt',

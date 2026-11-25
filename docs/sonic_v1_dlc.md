@@ -4,6 +4,11 @@
 任务注册文件 `source/whole_body_tracking/whole_body_tracking/tasks/tracking/config/a3u/__init__.py`
 中有 v0/v1 对比注释。
 
+当前原生抽池启动脚本只读取 `config/a3u/data.yaml`，在这一份 YAML 中引用公共索引、选择训练目录、
+设置版本/子目录/类别权重，通过 `GMT_DATA_CONFIG` 选择实验配置。
+修改训练范围和权重无需生成新的索引。完整配置及迁移规则见
+[训练数据配置](../config/a3u/README.md)。以下早期 coverage 换池说明不代表当前 `s0_native` 的调度策略。
+
 ## 数据与训练行为
 
 - v0：每个 rank 全量加载选中动作，训练中不换池。
@@ -45,7 +50,7 @@
 - 运行仓库：`/opt/yanbo/gmt`，其 `data`、`logs` 链接到 CPFS。
 - Python：`/mnt/workspace/yanbo/envs/gmt_newton/bin/python`。
 
-`config/a3u/motion_sets/dlc_all.yaml` 已选择这三个数据版本，包含 v3 目录下实际存在的子目录。
+现在统一在 `config/a3u/data.yaml` 的 `datasets` 中选择训练目录。
 新增/删除动作或修改数据后应重新生成索引；训练期间将索引和数据视为不可变快照。
 加载驻留动作时检查文件大小、实际帧数/FPS和数组合法性，索引摘要不等价于全库内容校验和。
 
@@ -55,7 +60,7 @@
 ```bash
 cd /opt/yanbo/gmt
 /mnt/workspace/yanbo/envs/gmt_newton/bin/python tools/build_motion_index.py \
-  config/a3u/motion_sets/dlc_all.yaml \
+  /mnt/workspace/yanbo/src/gmt/data \
   --output /mnt/workspace/yanbo/src/gmt/data/a3u_all.json
 ```
 

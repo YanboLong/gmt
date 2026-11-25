@@ -911,7 +911,18 @@ class OnPolicyRunner:
             OnPolicyRunner._after_checkpoint(self, path)
 
     def load(self, path: str, load_optimizer: bool = True):
+        manifest = None
+        if load_optimizer:
+            from whole_body_tracking.utils.checkpoint_transaction import validate_resume_checkpoint
+            from whole_body_tracking.utils.distributed import rank_zero_call
+            import torch.distributed as dist
+            world = dist.get_world_size() if dist.is_initialized() else 1
+            # Verify the complete self-contained snapshot for manual resumes too.
+            # Evaluation/exports remain able to load a standalone root model.
+            manifest = rank_zero_call(lambda: validate_resume_checkpoint(path, world))
         loaded_dict = torch.load(path, map_location=self.device, weights_only=False)
+        if load_optimizer and manifest is not None and bool(manifest['sampling']) != ('motion_pool' in loaded_dict):
+            raise ValueError('Checkpoint manifest sampling contract differs from the root model')
         motion_pool = self._motion_pool_command()
         pool_compatible = False
         if load_optimizer and motion_pool is not None and "motion_pool" in loaded_dict:
@@ -944,9 +955,12 @@ class OnPolicyRunner:
                 self.alg.learning_rate = self.alg.actor_optimizer.param_groups[0]["lr"]
                 self.alg.critic_learning_rate = self.alg.critic_optimizer.param_groups[0]["lr"]
             elif "optimizer_state_dict" in loaded_dict :
-                self.alg.optimizer.load_state_dict(loaded_dict["optimizer_state_dict"])
-                # old checkpoint with single optimizer: cannot load into separate optimizers, skip
-                print("[Resume] Warning: checkpoint has old optimizer format, skipping optimizer load. Use --resume with a newer checkpoint for full resume.")
+                if hasattr(self.alg, "optimizer"):
+                    self.alg.optimizer.load_state_dict(loaded_dict["optimizer_state_dict"])
+                else:
+                    # A single legacy optimizer cannot be split into actor/critic
+                    # optimizers without a separate parameter-mapping migration.
+                    print("[Resume] Warning: legacy single optimizer cannot be loaded into separate actor/critic optimizers; retaining freshly initialized optimizers.")
             # -- RND optimizer if used
             if self.alg.rnd:
                 self.alg.rnd_optimizer.load_state_dict(loaded_dict["rnd_optimizer_state_dict"])
@@ -963,18 +977,12 @@ class OnPolicyRunner:
             if load_optimizer and motion_pool is not None:
                 from whole_body_tracking.utils.distributed import all_rank_call
                 if pool_compatible:
+                    from whole_body_tracking.utils.checkpoint_transaction import read_sampling_checkpoint
                     def load_sampling():
-                        sidecar = os.path.join(self._sampling_checkpoint_dir(path), f"rank_{motion_pool.pool_rank:05d}.pt")
-                        motion_pool.restore_sampling_checkpoint(torch.load(sidecar, map_location="cpu", weights_only=False))
-                    try:
-                        all_rank_call(load_sampling)
-                        print("[MotionPool] Restored compatible per-rank sampling state", flush=True)
-                    except RuntimeError as error:
-                        if not getattr(motion_pool, "_native_enabled", False):
-                            raise
-                        pool_compatible = False
-                        print(f"[MotionPool] Sampling sidecars unavailable/incompatible; rebuilding on ALL ranks: {error}",
-                              flush=True)
+                        state = read_sampling_checkpoint(path, motion_pool.pool_rank, manifest)
+                        motion_pool.restore_sampling_checkpoint(state)
+                    all_rank_call(load_sampling)
+                    print("[MotionPool] Restored verified compressed per-rank sampling state", flush=True)
                 if not pool_compatible and getattr(motion_pool, "_native_enabled", False):
                     all_rank_call(motion_pool.rebuild_sampling_state)
                 self._normalization_coverage_start = (loaded_dict.get("normalization_coverage_start", 0)

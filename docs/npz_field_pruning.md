@@ -67,6 +67,8 @@ python3 /mnt/workspace/yanbo/src/gmt/tools/prune_npz_training_fields.py \
 
 ## 参数
 
+以下参数用于 GMT 索引模式；本地 S0 发布目录模式见文末。
+
 - `--data-root PATH`：包含四版本数据的根目录。
 - `--index PATH`：待同步索引，可重复；覆盖默认两个文件列表。
 - `--state-dir PATH`：持久化进度及索引备份目录；默认 `DATA_ROOT/.prune-training-fields`。
@@ -125,3 +127,33 @@ python -m pytest -q tests/test_npz_field_pruning.py
 测试使用临时合成数据，覆盖压缩/未压缩 ZIP、字节保持、SuperMimic 显式/旧版速度模式、
 GMT 名称重排与四元数顺序、逐文件大小报告、CRC 损坏、空间不足、重复执行、
 rename 后中断及第二份索引发布失败后的恢复，不访问正式数据。
+
+## 本地 S0 发布目录模式
+
+`--local-s0` 用于 `v50908_npz` 下的 Chingmu、Chingmu_mirror、AMASS 发布目录，
+额外依赖 NumPy。它不使用或更新 GMT 索引，不接受 `--index`、`--state-dir`、
+`--report-csv`；与远端四版本索引模式分别执行。
+
+```bash
+# 先只读预览。
+python tools/prune_npz_training_fields.py \
+  --data-root /home/yanbo/work/data/s0_share_data/v50908_npz --local-s0
+
+# 停止这些目录的读取/写入任务后原地精简。
+python tools/prune_npz_training_fields.py \
+  --data-root /home/yanbo/work/data/s0_share_data/v50908_npz --local-s0 \
+  --s0-source-root /home/yanbo/work/data/s0_share_data/v50908 \
+  --apply --training-stopped
+```
+
+只处理 Chingmu/Chingmu_mirror 的发布 `类别/g1/*.npz` 和 AMASS 的
+`normal/a3/*.npz`；跳过待审、失败、异常、隐藏/临时和符号链接文件。
+Chingmu、AMASS 必须同时符合发布白名单，且未命中 review/failed 报告中的动作名。
+Chingmu_mirror 缺少报告时依赖文件内 QC 标记。文件内还必须明确
+`review_required=false`、`quality_status=passed_kinematic_checks`，且保留字段符合
+预期的 13 字段格式（包含 `quaternion_order`，没有 `quat_order`）。不满足条件的文件保留原样。
+
+保留字段依然按原压缩字节复制，替换前验证来源未发生变化；已精简文件可跳过，
+重跑可继续。该模式没有逐文件 SQLite 日志，也不备份删除的诊断字段。
+`--s0-source-root` 只在正式执行时写入各数据集的 `SOURCE_ROOT.txt` 来源指针，
+不修改所指向的原始数据。

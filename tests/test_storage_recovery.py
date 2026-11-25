@@ -82,6 +82,7 @@ def test_async_writer_recreated_not_reused(tmp_path, monkeypatch):
 
 
 def _worker(rank, root, rendezvous):
+    from whole_body_tracking.utils import compact_sampling
     os.environ['GMT_STORAGE_RESERVE_GB']='0'
     os.environ['GMT_STORAGE_RETRY_SECONDS']='0'
     torch.distributed.init_process_group('gloo',init_method=f'file://{rendezvous}',rank=rank,world_size=2,
@@ -89,15 +90,23 @@ def _worker(rank, root, rendezvous):
     try:
         root=Path(root)
         parameter=torch.nn.Parameter(torch.ones(1)); optimizer=torch.optim.SGD([parameter],lr=.1)
-        def state():return {'rank':rank,'tensor':parameter.detach().clone()}
+        def state():
+            return {'format':'native-ragged-v1','rank':rank,'tensor':parameter.detach().clone(),
+                    'contract':{'world_size':2},
+                    'native':{'format':'s0-native-v1','configuration':{'rank':rank,'seed':42},
+                              'visits':torch.tensor([1.,2.+rank,3.]),'failures':torch.tensor([1.,2.,1.+rank]),
+                              'generator':torch.Generator().manual_seed(rank).get_state()}}
         command=SimpleNamespace(sampling_checkpoint_state=state)
         runner=SimpleNamespace(current_learning_iteration=10,_motion_pool_command=lambda:command,
                                save=lambda p:transaction.torch_write({'iter':11,'weight':parameter.detach().clone()},p))
-        path=root/'model_10.pt';original=transaction.torch_write
-        def fail_one(value,p):
+        path=root/'model_10.pt';original=compact_sampling.write_rank_state
+        with patch.object(compact_sampling,'write_native_base',side_effect=lambda *args:full()):
+            assert not transaction.save_checkpoint(runner,path)
+        assert not path.exists() and not (root/'.model_10.pt.complete.json').exists()
+        def fail_one(value,p,**kwargs):
             if rank==1:full()
-            return original(value,p)
-        with patch.object(transaction,'torch_write',side_effect=fail_one):
+            return original(value,p,**kwargs)
+        with patch.object(compact_sampling,'write_rank_state',side_effect=fail_one):
             assert not transaction.save_checkpoint(runner,path)
         assert not path.exists() and not (root/'.model_10.pt.complete.json').exists()
         # A real optimizer update still works on ALL ranks after the failed save.
@@ -105,6 +114,7 @@ def _worker(rank, root, rendezvous):
         assert parameter.item()<1
         assert transaction.save_checkpoint(runner,path)
         transaction.validate_complete(path,2)
+        compact_sampling.assert_state_equal(state(),transaction.read_sampling_checkpoint(path,rank))
         torch.distributed.barrier()
         runner.current_learning_iteration=11
         next_path=root/'model_11.pt';replace=os.replace
@@ -151,6 +161,72 @@ def test_explicit_legacy_bootstrap_and_stable_run(tmp_path):
     assert selected==str(old/'model_26500.pt') and run==str(tmp_path/'stable')
     with pytest.raises(ValueError):transaction.resolve_auto_resume(tmp_path,'../escape','old','model_26500.pt',32)
     with pytest.raises(ValueError):transaction.resolve_auto_resume(tmp_path,'stable','','model_.*.pt',32)
+
+
+def test_old_sampling_bootstrap_requires_conversion_but_old_v0_optimizer_remains_supported(tmp_path):
+    path=tmp_path/'model_1.pt'
+    state={'model_state_dict':{},'optimizer_state_dict':{},'iter':2}
+    torch.save(state,path)
+    assert transaction.validate_resume_checkpoint(path,8) is None
+    state['motion_pool']={'world_size':8}
+    torch.save(state,path)
+    with pytest.raises(ValueError,match='convert the sampling state offline'):
+        transaction.validate_resume_checkpoint(path,8)
+    marker=path.with_name('.'+path.name+'.complete.json')
+    marker.write_text(json.dumps({'format':'gmt-checkpoint-v1','sampling':True,'model':path.name}))
+    with pytest.raises(ValueError,match='convert the sampling state offline'):
+        transaction.validate_resume_checkpoint(path,8)
+
+
+def test_v2_manifest_requires_every_rank_and_rejects_external_base(tmp_path,monkeypatch):
+    monkeypatch.setenv('GMT_STORAGE_RESERVE_GB','0')
+    command=SimpleNamespace(sampling_checkpoint_state=lambda:{'rank':0,'saved':True})
+    runner=SimpleNamespace(current_learning_iteration=1,_motion_pool_command=lambda:command,
+        save=lambda p:transaction.torch_write({'model_state_dict':{},'iter':2,'motion_pool':{}},p))
+    path=tmp_path/'model_1.pt'
+    assert transaction.save_checkpoint(runner,path)
+    manifest=transaction.validate_complete(path,1)
+    assert manifest['format']=='gmt-checkpoint-v2'
+    assert manifest['sampling_format']=='gmt-sampling-v2'
+    assert manifest['native_base'] is None
+    assert transaction.read_sampling_checkpoint(path,0)['saved']
+    marker=path.with_name('.'+path.name+'.complete.json')
+    bad=dict(manifest,native_base='../other_checkpoint/native_base.pt.gz')
+    marker.write_text(json.dumps(bad))
+    with pytest.raises(ValueError,match='base path'):
+        transaction.validate_complete(path,1)
+    missing=dict(manifest,files={path.name:manifest['files'][path.name]})
+    marker.write_text(json.dumps(missing))
+    with pytest.raises(ValueError,match='member set'):
+        transaction.validate_complete(path,1)
+
+
+@pytest.mark.parametrize('failure',['after_marker_rename','after_commit_vote'])
+def test_published_checkpoint_survives_post_commit_failure(tmp_path,monkeypatch,failure):
+    monkeypatch.setenv('GMT_STORAGE_RESERVE_GB','0')
+    command=SimpleNamespace(sampling_checkpoint_state=lambda:{'rank':0,'saved':True})
+    runner=SimpleNamespace(current_learning_iteration=1,_motion_pool_command=lambda:command,
+        save=lambda p:transaction.torch_write({'model_state_dict':{},'iter':2,'motion_pool':{}},p))
+    path=tmp_path/'model_1.pt'
+    replace=transaction.os.replace
+    vote=transaction._vote
+    def replace_then_fail(source,target):
+        replace(source,target)
+        if str(target).endswith('.complete.json'):
+            raise RuntimeError('injected after marker publication')
+    def vote_then_fail(action):
+        result=vote(action)
+        if action.__name__=='commit':
+            raise RuntimeError('injected after commit collective')
+        return result
+    if failure=='after_marker_rename':
+        monkeypatch.setattr(transaction.os,'replace',replace_then_fail)
+    else:
+        monkeypatch.setattr(transaction,'_vote',vote_then_fail)
+    with pytest.raises(RuntimeError,match='injected after'):
+        transaction.save_checkpoint(runner,path)
+    transaction.validate_complete(path,1)
+    assert transaction.read_sampling_checkpoint(path,0)['saved']
 
 
 def test_runner_keeps_updates_and_backfills_checkpoint_after_disk_recovers(tmp_path, monkeypatch):

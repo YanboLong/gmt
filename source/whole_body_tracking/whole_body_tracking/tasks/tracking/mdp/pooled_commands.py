@@ -14,6 +14,7 @@ from isaaclab.utils import configclass
 
 from whole_body_tracking.utils.distributed import all_rank_call, coordinates, rank_zero_call, require_same
 from whole_body_tracking.utils.motion_catalog import catalogue_digest, load_catalogue, pool_sources, write_catalogue
+from whole_body_tracking.utils.motion_config import read_data_config
 from whole_body_tracking.utils.motion_pool import build_motion_pool_plan
 from whole_body_tracking.utils.native_motion_sampler import NativeMotionSampler, NativePoolSelection
 from whole_body_tracking.utils.motion_sampling_weights import SamplingWeights
@@ -52,8 +53,15 @@ class PooledMotionCommand(MotionCommand):
         # No remote stat()/directory traversal here: validate only resident files.
         self.catalogue_hash = catalogue_digest(self.catalogue)
         if self._native_enabled:
+            def sampling_weights():
+                unified = read_data_config(self.cfg.motion_file)
+                if unified is not None and self.cfg.sampling_config:
+                    raise ValueError("Indexed data YAML already contains weights; omit sampling_config")
+                source = self.cfg.motion_file if unified is not None else self.cfg.sampling_config
+                return SamplingWeights(self.catalogue, source, device=self.device)
+
             self.sampling_weights = all_rank_call(
-                lambda: SamplingWeights(self.catalogue, self.cfg.sampling_config, device=self.device))
+                sampling_weights)
             require_same(self.sampling_weights.config_digest, "sampling weights")
             self._sampling_draw_counts = torch.zeros(len(self.sampling_weights.bucket_names), device=self.device)
             self._sampling_step_counts = torch.zeros_like(self._sampling_draw_counts)
@@ -93,7 +101,8 @@ class PooledMotionCommand(MotionCommand):
             probabilities = self.sampling_weights.apply(self.native_sampler.motion_scores())
             self.pool_plan = self.native_sampler.draw(probabilities, epoch=epoch)
             self._set_native_selection(self.pool_plan)
-            return pool_sources(self.catalogue, self.pool_plan.global_indices)
+            return pool_sources(self.catalogue, self.pool_plan.global_indices,
+                                dataset_weights=self.sampling_weights.dataset_prior_weights)
         self.pool_plan = build_motion_pool_plan(
             [motion["dataset"] for motion in motions],
             max_motions_per_rank=self.cfg.max_motions_per_rank,
@@ -279,7 +288,8 @@ class PooledMotionCommand(MotionCommand):
         restored = self._restored_native_selection
         if restored is not None and (restored.epoch == epoch or self.native_sampler.full_resident):
             self._set_native_selection(restored)
-            files, infos = pool_sources(self.catalogue, restored.global_indices)
+            files, infos = pool_sources(self.catalogue, restored.global_indices,
+                                        dataset_weights=self.sampling_weights.dataset_prior_weights)
         else:
             files, infos = self._select_pool(epoch)
         self._restored_native_selection = None

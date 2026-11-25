@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .motion_config import config_relative_path, read_data_config, select_catalogue
 from .motion_data import resolve_motion_source
 
 SCHEMA = "gmt-motion-index-v1"
@@ -116,6 +117,15 @@ def write_catalogue(catalogue, output):
 
 def load_catalogue(source, *, data_root=None):
     path = Path(source).resolve()
+    config = read_data_config(path)
+    if config is not None:
+        root = data_root
+        if root is None and "root" in config:
+            root = config_relative_path(path, config["root"])
+        catalogue = load_catalogue(config_relative_path(path, config["index"]), data_root=root)
+        catalogue = select_catalogue(catalogue, config)
+        validate_catalogue(catalogue)
+        return catalogue
     if path.suffix.lower() != ".json":
         return build_catalogue(path, data_root=data_root)
     catalogue = json.loads(path.read_text())
@@ -125,8 +135,13 @@ def load_catalogue(source, *, data_root=None):
     return catalogue
 
 
-def pool_sources(catalogue, indices):
-    """Preserve full-catalogue dataset priors within a stratified resident pool."""
+def pool_sources(catalogue, indices, *, dataset_weights=None):
+    """Preserve full-catalogue priors, optionally supplied by runtime YAML."""
+    if dataset_weights is not None and (
+        len(dataset_weights) != len(catalogue["datasets"])
+        or any(isinstance(w, bool) or not math.isfinite(w) or w <= 0 for w in dataset_weights)
+    ):
+        raise ValueError("dataset_weights must supply one finite positive weight per dataset")
     totals = [0] * len(catalogue["datasets"])
     for motion in catalogue["motions"]:
         totals[motion["dataset"]] += motion["frames"]
@@ -135,6 +150,7 @@ def pool_sources(catalogue, indices):
         members = [str(Path(catalogue["root"]) / catalogue["motions"][i]["path"])
                    for i in indices if catalogue["motions"][i]["dataset"] == dataset]
         if members:
-            weight = info["weight"] if info["weight"] is not None else float(totals[dataset])
+            weight = (dataset_weights[dataset] if dataset_weights is not None else
+                      info["weight"] if info["weight"] is not None else float(totals[dataset]))
             infos.append((info["name"], weight, members))
     return [file for _, _, files in infos for file in files], infos

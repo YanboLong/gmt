@@ -74,6 +74,50 @@ class MotionSamplingWeightsTests(unittest.TestCase):
         sampler = SamplingWeights(catalogue)
         torch.testing.assert_close(sampler.apply(torch.ones(6)), torch.ones(6) / 6)
 
+    def test_yaml_dataset_weights_override_index_without_mutating_it(self):
+        catalogue = copy.deepcopy(self.catalogue)
+        for source in catalogue["datasets"]:
+            source["weight"] = None
+        before = copy.deepcopy(catalogue)
+        sampler = self.configured({"dataset_weights": {"v1": 3, "v2": 1, "v3": 1, "v4": 1}}, catalogue)
+        actual = sampler.apply(torch.tensor([1., 2., 7., 100., .01, 9.]))
+        torch.testing.assert_close(actual, torch.tensor([.05, .1, .35, 1 / 6, 1 / 6, 1 / 6]))
+        self.assertEqual(sampler.dataset_prior_weights, (3., 1., 1., 1.))
+        self.assertEqual(catalogue, before)
+        self.assertEqual(sampler.diagnostics(torch.ones(6))["sources"]["v1"]["target"], .5)
+
+    def test_yaml_versions_directories_categories_and_partial_pool_compose(self):
+        self.manifest([{"walk": 100}, {"kneel": 100}, {"standing": 100}])
+        sampler = self.configured({
+            "dataset_weights": {"v1": 3, "v2": 1, "v3": 1, "v4": 1},
+            "directory_weights": {"v1": {"xsens": 3, "__other__": 1}},
+            "category_weights": {"walk": 3, "kneel": 1}, "category_manifest": "classes.jsonl",
+        })
+        actual = sampler.apply(torch.ones(6))
+        torch.testing.assert_close(actual[:3], torch.tensor([.5 * .75 * .75, .5 * .75 * .25, .5 * .25]))
+        torch.testing.assert_close(sampler.apply(torch.ones(2), [2, 4]), torch.tensor([.75, .25]))
+
+    def test_same_effective_weights_have_same_sampling_digest_and_probabilities(self):
+        catalogue = copy.deepcopy(self.catalogue)
+        for source in catalogue["datasets"]:
+            source["weight"] = 1.0
+        legacy = SamplingWeights(catalogue)
+        for source in catalogue["datasets"]:
+            source["weight"] = None
+        external = self.configured({"dataset_weights": {f"v{i}": 1 for i in range(1, 5)}}, catalogue)
+        self.assertEqual(legacy.config_digest, external.config_digest)
+        torch.testing.assert_close(legacy.apply(torch.arange(1., 7.)), external.apply(torch.arange(1., 7.)))
+        changed = self.configured({"dataset_weights": {"v1": 2, "v2": 1, "v3": 1, "v4": 1}}, catalogue)
+        self.assertNotEqual(changed.config_digest, external.config_digest)
+
+    def test_dataset_weights_fail_on_partial_unknown_or_invalid_values(self):
+        weights = {f"v{i}": 1 for i in range(1, 5)}
+        cases = [{}, {"v1": 1}, {**weights, "v5": 1}, []]
+        cases += [{**weights, "v1": invalid} for invalid in (0, -1, True, None, float("nan"), float("inf"))]
+        for invalid in cases:
+            with self.subTest(weights=invalid), self.assertRaises(ValueError):
+                self.configured({"dataset_weights": invalid})
+
     def test_directory_target_ignores_changed_difficulty_between_buckets(self):
         sampler = self.configured({"directory_weights": {"v1": {"xsens": 3, "__other__": 1}}})
         actual = sampler.apply(torch.tensor([1., 2., 1000., 1., 1., 1.]))

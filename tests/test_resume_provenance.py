@@ -47,8 +47,10 @@ class ResumeProvenanceTest(unittest.TestCase):
         runner.num_steps_per_env = 24
         runner.disable_logs = True
         runner.env = SimpleNamespace(common_step_counter=0)
-        with patch('torch.load', return_value=state):
-            runner.load('checkpoint.pt')
+        with tempfile.TemporaryDirectory() as temporary:
+            checkpoint = Path(temporary) / 'checkpoint.pt'
+            torch.save(state, checkpoint)
+            runner.load(str(checkpoint))
         self.assertEqual(runner.alg.learning_rate, 2.25e-5)
         self.assertEqual(runner.alg.critic_learning_rate, 4e-4)
         self.assertEqual(runner.current_learning_iteration, 7000)
@@ -59,7 +61,9 @@ class ResumeProvenanceTest(unittest.TestCase):
         )
         runner.env.command_manager = SimpleNamespace(active_terms=["motion"], get_term=lambda _: command)
         state["motion_pool"] = {"world_size": 16}
-        with patch('torch.load', return_value=state), self.assertRaisesRegex(ValueError, "different topology"):
+        with patch('torch.load', return_value=state), \
+                patch('whole_body_tracking.utils.checkpoint_transaction.validate_resume_checkpoint', return_value={'sampling': True}), \
+                self.assertRaisesRegex(ValueError, "different topology"):
             runner.load('checkpoint.pt')
         # One-GPU evaluation of a multi-node checkpoint must remain supported.
         with patch('torch.load', return_value=state):

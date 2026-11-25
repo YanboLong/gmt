@@ -18,10 +18,37 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+import torch
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("gmt_sonic_export", ROOT / "scripts/rsl_rl/export_sonic_onnx.py")
 export = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(export)
+
+
+def test_offline_export_rebuilds_gated_sonic_policy_from_checkpoint():
+    architecture = dict(
+        proprio_dim=3, history_length=2, cmd_per_frame_dim=4, cmd_window_len=2,
+        token_dim=4, actor_hidden_dims=[12, 8], robot_encoder_hidden_dims=[11, 7],
+        motion_ref_decoder_hidden_dims=[9, 6], critic_hidden_dims=[10],
+    )
+    original = export.SonicRobotMotionActorCritic(
+        num_actor_obs=14, num_critic_obs=15, num_actions=2,
+        enable_motion_reconstruction=True, **architecture,
+    ).eval()
+    cfg = SimpleNamespace(policy=SimpleNamespace(
+        class_name="SonicRobotMotionActorCritic", enable_motion_reconstruction=False, **architecture,
+    ))
+
+    rebuilt = export._build_sonic_policy(cfg, original.state_dict())
+
+    with torch.inference_mode():
+        obs = torch.randn(4, 14)
+        token = original.encode_robot_motion_token(obs[:, 6:])
+        torch.testing.assert_close(rebuilt.act_inference(obs), original.act_inference(obs), rtol=0, atol=0)
+        torch.testing.assert_close(
+            rebuilt.decode_robot_motion_command(token), original.decode_robot_motion_command(token), rtol=0, atol=0,
+        )
 
 
 class SonicExportMetadataTest(unittest.TestCase):

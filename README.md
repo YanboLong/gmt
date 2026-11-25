@@ -13,6 +13,9 @@
 
 ## Overview
 
+GMT 的训练、部署、数据处理及实验报告统一收录在 [docs 文档目录](docs/README.md)。
+A3U 训练的数据范围与权重统一配置在 [config/a3u/data.yaml](config/a3u/data.yaml)。
+
 BeyondMimic is a versatile humanoid control framework that provides highly dynamic motion tracking with the
 state-of-the-art motion quality on real-world deployment and steerable test-time control with guided diffusion-based
 controllers.

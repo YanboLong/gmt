@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import torch
+import pytest
 
 from test_motion_pool import make_catalogue, make_command, write_motion
 from whole_body_tracking.tasks.tracking.a3u_env import A3UTrackingEnv, ManagerBasedRLEnv
@@ -159,7 +160,7 @@ def test_sidecar_snapshot_is_independent_and_rebuild_clears_sampling_state(tmp_p
     assert command.motion_assigned_counts.eq(0).all()
 
 
-def test_runner_missing_native_sidecar_keeps_ppo_optimizer_and_normalization(tmp_path):
+def test_runner_missing_native_sidecar_refuses_to_reset_sampling_history(tmp_path):
     command = native(make_catalogue(tmp_path / "data", n=20))
     command.native_sampler.failures.fill_(123)
     actor = torch.optim.AdamW([torch.nn.Parameter(torch.zeros(1))], lr=2e-5)
@@ -188,14 +189,131 @@ def test_runner_missing_native_sidecar_keeps_ppo_optimizer_and_normalization(tmp
     )
     runner.env = SimpleNamespace(common_step_counter=0,
         command_manager=SimpleNamespace(active_terms=["motion"], get_term=lambda _: command))
+    with pytest.raises(RuntimeError, match="convert the sampling state offline"):
+        runner.load(str(checkpoint))
+    assert runner.alg.learning_rate == 2e-5
+    assert runner.privileged_obs_normalizer._mean.item() == 0
+    assert command.native_sampler.failures.eq(123).all()
+    assert command.native_sampler.visits.eq(1).all()
+
+
+def test_runner_compressed_native_resume_and_damaged_snapshot_fail_closed(tmp_path, monkeypatch):
+    from whole_body_tracking.utils import checkpoint_transaction as transaction
+    from whole_body_tracking.utils.compact_sampling import assert_state_equal
+    monkeypatch.setenv("GMT_STORAGE_RESERVE_GB", "0")
+    command = native(make_catalogue(tmp_path / "data", n=20))
+    command.native_sampler.update([0, 4], [1, 3], [True, False])
+    command.bin_failed_counts.fill_(7)
+    runner = object.__new__(OnPolicyRunner)
+    runner.device, runner.num_steps_per_env, runner.disable_logs = "cpu", 24, True
+    runner.empirical_normalization = False
+    runner.current_learning_iteration = 7300
+    runner.alg = SimpleNamespace(
+        actor_optimizer=torch.optim.AdamW([torch.nn.Parameter(torch.zeros(1))], lr=7e-5),
+        critic_optimizer=torch.optim.AdamW([torch.nn.Parameter(torch.zeros(1))], lr=3e-4), rnd=None,
+        policy=SimpleNamespace(state_dict=lambda: {}, load_state_dict=lambda _: True),
+        load_extra_state_dict=lambda _: None, extra_state_dict=lambda: {},
+    )
+    runner.env = SimpleNamespace(common_step_counter=0,
+        command_manager=SimpleNamespace(active_terms=["motion"], get_term=lambda _: command))
+    checkpoint = tmp_path / "model_7300.pt"
+    expected = command.sampling_checkpoint_state()
+    assert transaction.save_checkpoint(runner, checkpoint)
+    command.rebuild_sampling_state()
     runner.load(str(checkpoint))
+    assert_state_equal(expected, command.sampling_checkpoint_state())
     assert runner.current_learning_iteration == 7301
     assert runner.alg.learning_rate == 7e-5
-    assert runner.privileged_obs_normalizer._mean.item() == 3.5
-    assert command.native_sampler.failures.eq(1).all()
-    assert command.native_sampler.visits.eq(1).all()
     assert command._resume_full_reset
     assert command._global_sim_step == 7301 * 24
+    command.native_sampler.failures.fill_(123)
+    with patch.object(command, "restore_sampling_checkpoint", side_effect=ValueError("incompatible rank payload")):
+        with pytest.raises(RuntimeError, match="incompatible rank payload"):
+            runner.load(str(checkpoint))
+    assert command.native_sampler.failures.eq(123).all()
+    sidecar = tmp_path / "motion_pool_state/model_7300.pt/rank_00000.pt.gz"
+    sidecar.write_bytes(b"damaged")
+    command.native_sampler.failures.fill_(123)
+    with pytest.raises(RuntimeError, match="failed verification"):
+        runner.load(str(checkpoint))
+    assert command.native_sampler.failures.eq(123).all()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a local CUDA device")
+def test_cuda_checkpoint_restores_adam_normalizer_sampler_and_next_update(tmp_path, monkeypatch):
+    """Production save/load with real CUDA learning state; no physics simulator."""
+    from whole_body_tracking.utils import checkpoint_transaction as transaction
+    from whole_body_tracking.utils.compact_sampling import assert_state_equal
+    monkeypatch.setenv("GMT_STORAGE_RESERVE_GB", "0")
+    index = make_catalogue(tmp_path / "data", n=20)
+
+    def make_runner():
+        command = native(index)
+        runner = object.__new__(OnPolicyRunner)
+        runner.device, runner.num_steps_per_env, runner.disable_logs = "cuda:0", 24, True
+        runner.current_learning_iteration = 50
+        runner.empirical_normalization = True
+        runner.obs_normalizer = torch.nn.Identity().cuda()
+        runner.privileged_obs_normalizer = EmpiricalNormalization(4).cuda()
+        runner.privileged_obs_normalizer.defer_updates = True
+        policy = torch.nn.ModuleDict({"actor": torch.nn.Linear(4, 2), "critic": torch.nn.Linear(4, 1)}).cuda()
+        runner.alg = SimpleNamespace(policy=policy, rnd=None,
+            actor_optimizer=torch.optim.Adam(policy["actor"].parameters(), lr=7e-5),
+            critic_optimizer=torch.optim.Adam(policy["critic"].parameters(), lr=3e-4),
+            learning_rate=7e-5, critic_learning_rate=3e-4,
+            load_extra_state_dict=lambda _: None, extra_state_dict=lambda: {})
+        runner.env = SimpleNamespace(common_step_counter=0,
+            command_manager=SimpleNamespace(active_terms=["motion"], get_term=lambda _: command))
+        return runner, command
+
+    inputs = torch.arange(32, device="cuda:0", dtype=torch.float32).reshape(8, 4) / 10
+    targets = torch.arange(8, device="cuda:0", dtype=torch.float32).reshape(8, 1) / 20
+
+    def update(runner):
+        alg = runner.alg
+        normalized = runner.privileged_obs_normalizer(inputs)
+        loss = (alg.policy["actor"](inputs) - targets).square().mean()
+        loss = loss + (alg.policy["critic"](normalized) - targets).square().mean()
+        alg.actor_optimizer.zero_grad()
+        alg.critic_optimizer.zero_grad()
+        loss.backward()
+        alg.actor_optimizer.step()
+        alg.critic_optimizer.step()
+        runner.privileged_obs_normalizer.synchronize()
+        return loss.detach()
+
+    source, source_command = make_runner()
+    for _ in range(3):
+        update(source)
+    source_command.native_sampler.update([0, 4], [1, 3], [True, False])
+    source_command.bin_failed_counts.fill_(7)
+    source_command.bin_total_counts.fill_(11)
+    source_command._sampling_draw_counts.fill_(13)
+    source_command._sampling_step_counts.fill_(19)
+    expected_sampling = source_command.sampling_checkpoint_state()
+    checkpoint = tmp_path / "model_50.pt"
+    assert transaction.save_checkpoint(source, checkpoint)
+    restored, restored_command = make_runner()
+    restored.load(str(checkpoint))
+    for field in ("policy", "actor_optimizer", "critic_optimizer"):
+        # torch.load(map_location=device) may move Adam's scalar step counter
+        # from CPU to CUDA; its exact value and the next update must still match.
+        torch.testing.assert_close(getattr(source.alg, field).state_dict(),
+                                   getattr(restored.alg, field).state_dict(), rtol=0, atol=0,
+                                   check_device=(field == "policy"))
+    torch.testing.assert_close(source.privileged_obs_normalizer.state_dict(),
+                               restored.privileged_obs_normalizer.state_dict(), rtol=0, atol=0)
+    assert_state_equal(expected_sampling, restored_command.sampling_checkpoint_state())
+    assert restored.current_learning_iteration == 51
+    assert source_command.native_sampler.draw(source_command.native_sampler.motion_scores(), epoch=26) == \
+           restored_command.native_sampler.draw(restored_command.native_sampler.motion_scores(), epoch=26)
+    torch.testing.assert_close(update(source), update(restored), rtol=0, atol=0)
+    for field in ("policy", "actor_optimizer", "critic_optimizer"):
+        torch.testing.assert_close(getattr(source.alg, field).state_dict(),
+                                   getattr(restored.alg, field).state_dict(), rtol=0, atol=0,
+                                   check_device=(field == "policy"))
+    torch.testing.assert_close(source.privileged_obs_normalizer.state_dict(),
+                               restored.privileged_obs_normalizer.state_dict(), rtol=0, atol=0)
 
 
 def test_full_resident_native_pool_does_not_rotate(tmp_path):

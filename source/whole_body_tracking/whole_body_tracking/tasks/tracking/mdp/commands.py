@@ -260,6 +260,16 @@ class MotionCommand(CommandTerm):
 
         if self.cfg.motion_file:
             from whole_body_tracking.utils.motion_data import resolve_motion_source
+            from whole_body_tracking.utils.motion_config import read_data_config
+
+            if read_data_config(self.cfg.motion_file) is not None:
+                from whole_body_tracking.utils.motion_catalog import load_catalogue, pool_sources
+                from whole_body_tracking.utils.motion_sampling_weights import SamplingWeights
+
+                catalogue = load_catalogue(self.cfg.motion_file)
+                self._indexed_sampling_weights = SamplingWeights(catalogue, self.cfg.motion_file, device=self.device)
+                return pool_sources(catalogue, range(len(catalogue["motions"])),
+                                    dataset_weights=self._indexed_sampling_weights.dataset_prior_weights)
 
             motion_files, folder_infos = resolve_motion_source(self.cfg.motion_file)
 
@@ -1127,6 +1137,10 @@ class MotionCommand(CommandTerm):
         w_uniform = max(float(self.cfg.sampling_uniform_floor), 1.0 - progress)
         weights = (1.0 - w_uniform) * adaptive + w_uniform * prob_uniform
         weights = weights / weights.sum().clamp(min=1e-12)
+        # Opt-in unified YAML for v0: load every selected motion, then apply the
+        # same configured group shares. Legacy directory/YAML inputs are unchanged.
+        if getattr(self, "_indexed_sampling_weights", None) is not None:
+            weights = self._indexed_sampling_weights.apply(weights)
         return {
             "survival_ratio": survival_ratio,
             "prob_uniform": prob_uniform,

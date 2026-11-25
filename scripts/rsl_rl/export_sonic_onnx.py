@@ -56,7 +56,12 @@ def _install_minimal_package_stubs() -> None:
 
 _install_minimal_package_stubs()
 
-from whole_body_tracking.rsl_rl.exporter import export_sonic_policy_onnx_segments
+from whole_body_tracking.rsl_rl.exporter import (
+    export_sonic_policy_onnx_segments,
+    sonic_gated_mlp_out_features,
+    sonic_state_dict_actor_num_actions,
+    sonic_state_dict_mlp_in_features,
+)
 from whole_body_tracking.rsl_rl.modules.sonic_robot_motion_actor_critic import SonicRobotMotionActorCritic
 from whole_body_tracking.utils.onnx_deploy_metadata import (
     attach_sonic_decoder_metadata,
@@ -71,6 +76,8 @@ DEFAULT_TASK_NAME = "Tracking-Flat-A3U-Sonic-v0"
 _SONIC_POLICY_CFG_KEYS = (
     "init_noise_std",
     "actor_hidden_dims",
+    "robot_encoder_hidden_dims",
+    "motion_ref_decoder_hidden_dims",
     "critic_hidden_dims",
     "activation",
     "proprio_dim",
@@ -79,7 +86,6 @@ _SONIC_POLICY_CFG_KEYS = (
     "cmd_window_len",
     "token_dim",
     "fsq_num_levels",
-    "enable_motion_reconstruction",
     "diag_std_min",
     "diag_std_max",
     "history_encoder_type",
@@ -269,13 +275,8 @@ def _resolve_checkpoint_path(
 
 def _infer_sonic_dims(state_dict: dict[str, torch.Tensor], policy_cfg: Any) -> tuple[int, int, int]:
     """从权重推断 num_actor_obs / num_critic_obs / num_actions。"""
-    if "robot_encoder.fc1.weight" not in state_dict:
-        raise KeyError(
-            "checkpoint 中无 robot_encoder 权重，不是 Sonic 策略。"
-            "请确认 checkpoint 与 --agent-cfg 是否匹配。"
-        )
-    num_actions = int(state_dict["actor.fc_out.weight"].shape[0])
-    cmd_flat = int(state_dict["robot_encoder.fc1.weight"].shape[1])
+    cmd_flat = sonic_state_dict_mlp_in_features(state_dict, "robot_encoder")
+    num_actions = sonic_state_dict_actor_num_actions(state_dict)
     num_critic_obs = int(state_dict["critic.0.weight"].shape[1])
 
     proprio_dim = int(policy_cfg.proprio_dim)
@@ -533,9 +534,10 @@ def main() -> None:
     state_dict = loaded["model_state_dict"]
 
     policy = _build_sonic_policy(runner_cfg, state_dict)
+    num_actions = sonic_gated_mlp_out_features(policy.actor)
     print(
         f"[export] policy: num_actor_obs={policy.proprio_history_dim + policy.cmd_window_flat_dim}, "
-        f"num_critic_obs={policy.num_critic_obs}, num_actions={policy.actor.fc_out.out_features}, "
+        f"num_critic_obs={policy.num_critic_obs}, num_actions={num_actions}, "
         f"cmd_flat={policy.cmd_window_flat_dim}, token={policy.token_out_dim}, "
         f"motion_ref_decoder={'yes' if policy.motion_ref_decoder is not None else 'no'}"
     )
@@ -565,7 +567,7 @@ def main() -> None:
     if not args.no_metadata:
         try:
             deploy_joint_names, joint_source = _resolve_deploy_joint_names(
-                args, loaded, ckpt_path, agent_cfg_entry, policy.actor.fc_out.out_features
+                args, loaded, ckpt_path, agent_cfg_entry, num_actions
             )
 
             meta_path, metadata, _ = attach_sonic_decoder_metadata(
