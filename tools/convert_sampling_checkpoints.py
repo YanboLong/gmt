@@ -3,7 +3,7 @@
 
 CPU/PyTorch only; importing this script does not initialize Isaac Lab or CUDA.
 Default is inventory only. Conversion requires --apply --training-stopped;
---delete-originals removes only the verified old rank files after v2 commit.
+--delete-originals removes verified old files after directory publication.
 One worker owns one complete checkpoint, so --workers scales across iterations.
 """
 from __future__ import annotations
@@ -72,13 +72,20 @@ def regular(path):
 @contextlib.contextmanager
 def checkpoint_lock(model):
     # Keep the empty lock inode: unlinking a lock can allow concurrent owners.
-    lock = model.with_name("." + model.name + ".conversion.lock")
+    _, transaction = modules()
+    root = model.parent.parent if transaction.is_bundle(model) else model.parent
+    lock_root = root / 'checkpoint-conversion-locks'
+    lock_root.mkdir(exist_ok=True)
+    lock = lock_root / (model.name + '.lock')
     with lock.open("a+b") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
 
 
 def paths_for(model):
+    _, transaction = modules()
+    if transaction.is_bundle(model):
+        return model.parent, model.parent / 'complete.json'
     side = model.parent / "motion_pool_state" / model.name
     if side.is_symlink() or side.parent.is_symlink():
         raise ValueError(f"Sampling directory must not be a symlink: {side}")
@@ -171,7 +178,7 @@ def cleanup_originals(model, manifest):
     return deleted
 
 
-def convert_checkpoint(model, *, delete_originals=False, verify_only=False):
+def _convert_flat_checkpoint(model, *, delete_originals=False, verify_only=False):
     import torch
     codec, transaction = modules()
     model = Path(model)
@@ -315,12 +322,129 @@ def result_row(model, manifest, status, deleted, started):
             "verified_all_fields": True, "seconds": round(time.monotonic() - started, 3)}
 
 
+def _cleanup_flat_layout(model, manifest):
+    """Delete only previously verified flat members, after verifying the bundle."""
+    _, transaction = modules()
+    root = model.parent.parent
+    sources = manifest.get('layout_migration', {}).get('sources', {})
+    allowed = {model.name, f'.{model.name}.complete.json'}
+    prefix = Path('motion_pool_state') / model.name
+    allowed.update(str(prefix / Path(name).name) for name in manifest['files'] if name != model.name)
+    if not set(sources) <= allowed:
+        raise ValueError('Unexpected layout migration source paths')
+    remaining = []
+    for name, info in sources.items():
+        path = root / name
+        if path.exists():
+            check_unchanged(path, info)
+            remaining.append(path)
+    deleted = 0
+    for path in remaining:
+        deleted += path.stat().st_size
+        path.unlink()
+    side = root / prefix
+    # Uncompressed originals, if retained earlier, still have their own receipt.
+    if manifest.get('conversion') and side.exists():
+        deleted += cleanup_originals(root / model.name, manifest)
+    for directory in (side, side.parent):
+        if directory.exists() and not any(directory.iterdir()):
+            directory.rmdir()
+    sync_dir(root)
+    return deleted
+
+
+def _audit_directory_or_flat(model):
+    """Check both migrated snapshots and snapshots written directly by training."""
+    _, transaction = modules()
+    manifest = transaction.validate_complete(model)
+    if manifest.get('conversion'):
+        return verify_new(model)
+    for rank in range(manifest['world_size'] if manifest['sampling'] else 0):
+        transaction.read_sampling_checkpoint(model, rank, manifest)
+    return manifest
+
+
+def _directory_result(model, manifest, status, deleted, started):
+    sampling_bytes = sum(info['size'] for name, info in manifest['files'].items() if name != model.name)
+    originals = manifest.get('conversion', {}).get('source_files', {})
+    return {'model': str(model), 'status': status, 'ranks': manifest['world_size'],
+            'model_bytes': manifest['files'][model.name]['size'],
+            'old_sampling_bytes': sum(info['size'] for info in originals.values()) if originals else sampling_bytes,
+            'new_sampling_bytes': sampling_bytes, 'deleted_old_bytes': deleted,
+            'verified_all_fields': True, 'seconds': round(time.monotonic() - started, 3)}
+
+
+def convert_checkpoint(model, *, delete_originals=False, verify_only=False):
+    """Convert old sampling codecs as needed, then publish one visible directory."""
+    _, transaction = modules()
+    started = time.monotonic()
+    model = transaction.model_path(model)
+    destination = model.parent if transaction.is_bundle(model) else model.parent / model.stem
+    bundled = destination / model.name
+    if (destination / 'complete.json').is_file():
+        with checkpoint_lock(bundled):
+            manifest = _audit_directory_or_flat(bundled)
+            deleted = _cleanup_flat_layout(bundled, manifest) if delete_originals and not verify_only else 0
+        return _directory_result(bundled, manifest, 'verified' if verify_only else 'already_bundled', deleted, started)
+    if verify_only:
+        with checkpoint_lock(model):
+            manifest = _audit_directory_or_flat(model)
+        return _directory_result(model, manifest, 'verified', 0, started)
+    _, source_marker = paths_for(model)
+    already_v2 = source_marker.is_file() and json.loads(source_marker.read_text()).get('format') == NEW_FORMAT
+    if already_v2:
+        row = {'deleted_old_bytes': 0}
+    else:
+        row = _convert_flat_checkpoint(model, delete_originals=delete_originals)
+    with checkpoint_lock(model):
+        source = _audit_directory_or_flat(model)
+        _, marker = paths_for(model)
+        sources = dict(source['files'])
+        sources[marker.name] = transaction.fingerprint(marker)
+        manifest = dict(source, layout='directory',
+                        files={Path(name).name: info for name, info in source['files'].items()},
+                        native_base=Path(source['native_base']).name if source.get('native_base') else None,
+                        layout_migration={'sources': sources})
+        stage = Path(tempfile.mkdtemp(prefix='pending-bundle-', dir=model.parent))
+        try:
+            for name in source['files']:
+                # Same filesystem: hard links avoid duplicating large sampling files.
+                # Other filesystems may reject links; copying remains safe before commit.
+                try:
+                    os.link(model.parent / name, stage / Path(name).name)
+                except OSError as exc:
+                    import errno
+                    if exc.errno not in (errno.EXDEV, errno.EPERM, errno.EOPNOTSUPP):
+                        raise
+                    shutil.copyfile(model.parent / name, stage / Path(name).name)
+                    with (stage / Path(name).name).open('rb') as stream:
+                        os.fsync(stream.fileno())
+            for name, info in sources.items():
+                check_unchanged(model.parent / name, info)
+            transaction.write_json(stage / 'complete.json', manifest)
+            sync_dir(stage)
+            if destination.exists():
+                raise FileExistsError(f'Checkpoint directory already exists: {destination}')
+            os.replace(stage, destination)
+            sync_dir(model.parent)
+        finally:
+            if stage.exists():
+                shutil.rmtree(stage)
+        _audit_directory_or_flat(bundled)
+        deleted = _cleanup_flat_layout(bundled, manifest) if delete_originals else 0
+    return _directory_result(bundled, manifest, 'bundled', row['deleted_old_bytes'] + deleted, started)
+
+
 def discover(inputs):
     result = set()
     for raw in inputs:
         path = Path(raw).absolute()
         if path.is_dir():
-            result.update(p for p in path.glob("model_*.pt") if MODEL_RE.fullmatch(p.name))
+            _, transaction = modules()
+            if (path / 'complete.json').is_file():
+                result.add(transaction.model_path(path))
+            else:
+                result.update(p for p in transaction.checkpoint_candidates(path) if MODEL_RE.fullmatch(p.name))
         elif MODEL_RE.fullmatch(path.name) and path.is_file():
             result.add(path)
         else:
@@ -340,11 +464,11 @@ def _job(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("paths", nargs="+", help="Run directories or explicit model_N.pt files")
+    parser.add_argument("paths", nargs="+", help="Run directories, model_N directories or model_N.pt files")
     parser.add_argument("--workers", type=int, default=min(32, os.cpu_count() or 1), help="Parallel checkpoint processes")
     parser.add_argument("--apply", action="store_true", help="Convert; default is read-only inventory")
     parser.add_argument("--training-stopped", action="store_true", help="Confirm these source runs are no longer writing")
-    parser.add_argument("--delete-originals", action="store_true", help="Remove verified old rank files after commit")
+    parser.add_argument("--delete-originals", action="store_true", help="Remove verified old flat model, marker and sampling files after commit")
     parser.add_argument("--verify-only", action="store_true", help="Audit every decoded rank against conversion receipts")
     parser.add_argument("--report", type=Path, help="Write per-checkpoint results as JSONL, followed by summary")
     args = parser.parse_args(argv)

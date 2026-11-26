@@ -119,7 +119,7 @@ def _worker(rank, root, rendezvous):
         runner.current_learning_iteration=11
         next_path=root/'model_11.pt';replace=os.replace
         def fail_commit(a,b):
-            if str(b).endswith('.complete.json'):full()
+            if Path(b).name == 'model_11':full()
             return replace(a,b)
         with patch.object(transaction.os,'replace',side_effect=fail_commit):
             assert not transaction.save_checkpoint(runner,next_path)
@@ -131,9 +131,9 @@ def _worker(rank, root, rendezvous):
         torch.distributed.barrier()
         # Corrupt newest completed model; restart must fall back to previous.
         if rank==0:
-            next_path.write_bytes(b'partial')
+            transaction.model_path(next_path).write_bytes(b'partial')
             selected,log=transaction.resolve_auto_resume(root.parent,root.name,'','',2)
-            assert selected==str(path)
+            assert selected==str(transaction.model_path(path))
             (root/'result.json').write_text(json.dumps({'rank_failure_recovered':True,'commit_failure_recovered':True}))
         torch.distributed.barrier()
     finally:
@@ -190,7 +190,7 @@ def test_v2_manifest_requires_every_rank_and_rejects_external_base(tmp_path,monk
     assert manifest['sampling_format']=='gmt-sampling-v2'
     assert manifest['native_base'] is None
     assert transaction.read_sampling_checkpoint(path,0)['saved']
-    marker=path.with_name('.'+path.name+'.complete.json')
+    marker=transaction.manifest_path(path)
     bad=dict(manifest,native_base='../other_checkpoint/native_base.pt.gz')
     marker.write_text(json.dumps(bad))
     with pytest.raises(ValueError,match='base path'):
@@ -212,7 +212,7 @@ def test_published_checkpoint_survives_post_commit_failure(tmp_path,monkeypatch,
     vote=transaction._vote
     def replace_then_fail(source,target):
         replace(source,target)
-        if str(target).endswith('.complete.json'):
+        if Path(target).name == 'model_1':
             raise RuntimeError('injected after marker publication')
     def vote_then_fail(action):
         result=vote(action)

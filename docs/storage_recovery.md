@@ -27,10 +27,11 @@ Deploy the updated code before using the command; the launcher reads its
 `config/a3u/data.yaml`, or an explicit `GMT_DATA_CONFIG`. It does not use the old
 separate index/sampling environment variables.
 
-Checkpoints stage the model and all rank-local sampling state in a hidden
-transaction directory. Every rank votes after preparation, writing and commit.
-Only after all members are written and flushed is `.model_N.pt.complete.json`
-published, with member sizes and SHA-256 checksums. The previous complete
+Checkpoints stage the model and all rank-local sampling state in a temporary
+`pending-model_.../` directory. Every rank votes after preparation, writing and commit.
+Only after all members are written and flushed is the complete `model_N/` directory
+atomically published, containing the model, rank states and visible `complete.json`
+with member sizes and SHA-256 checksums. Existing flat v2 checkpoints remain readable. The previous complete
 checkpoint is never overwritten. Optional ONNX/RKNN export runs after commit.
 A disk-full error from one rank makes all ranks skip the save; other failures
 (e.g. invalid state, permissions, CUDA or collectives) are not hidden.

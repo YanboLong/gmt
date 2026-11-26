@@ -224,7 +224,7 @@ def test_deferred_normalization_rollout_transform_and_rollback():
 
 
 def test_sampling_sidecars_do_not_shadow_auto_selected_model(tmp_path):
-    import re
+    from whole_body_tracking.utils.checkpoint_paths import get_checkpoint_path
     runner = _runner(_Environment())
     runner.disable_logs = False
     command = SimpleNamespace(prepare_iteration=lambda _: False, pool_rank=0,
@@ -233,9 +233,9 @@ def test_sampling_sidecars_do_not_shadow_auto_selected_model(tmp_path):
     runner.save = lambda path: Path(path).touch()
     checkpoint = tmp_path / "model_500.pt"
     runner._save_training_checkpoint(str(checkpoint))
-    # Match the default get_checkpoint_path discovery pattern, including dirs.
-    selected = [path.name for path in tmp_path.iterdir() if re.match("model_.*.pt", path.name)]
-    assert selected == [checkpoint.name]
+    # Exercise the same resolver used by train/play, not the removed flat glob.
+    selected = get_checkpoint_path(tmp_path.parent, tmp_path.name, "model_.*.pt")
+    assert selected == str(tmp_path / checkpoint.stem / checkpoint.name)
     from whole_body_tracking.utils.checkpoint_transaction import read_sampling_checkpoint
     state = read_sampling_checkpoint(checkpoint, 0)
     assert state["rank"] == 0 and state["saved"]

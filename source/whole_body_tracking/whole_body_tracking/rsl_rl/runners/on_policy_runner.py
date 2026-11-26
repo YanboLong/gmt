@@ -150,6 +150,7 @@ class OnPolicyRunner:
 
     def _save_training_checkpoint(self, path):
         from whole_body_tracking.utils.checkpoint_transaction import save_checkpoint
+        from whole_body_tracking.utils.checkpoint_paths import model_path
         from whole_body_tracking.utils.storage_safety import storage_guard
         ok = save_checkpoint(self, path)
         self._checkpoint_pending = not ok
@@ -158,7 +159,7 @@ class OnPolicyRunner:
         if ok:
             self._last_saved_iteration = self.current_learning_iteration
             if not self.disable_logs:
-                storage_guard(self.log_dir).run("checkpoint export", lambda: self._after_checkpoint(path))
+                storage_guard(self.log_dir).run("checkpoint export", lambda: self._after_checkpoint(str(model_path(path))))
         if not self.disable_logs:
             print(f"[Checkpoint] current={self.current_learning_iteration} "
                   f"last_success={getattr(self, '_last_saved_iteration', -1)} "
@@ -169,10 +170,6 @@ class OnPolicyRunner:
         """Optional exports, invoked only after the collective commit."""
         if getattr(self, "logger_type", "tensorboard") in ["neptune", "wandb"] and not self.disable_logs:
             self.writer.save_model(path, self.current_learning_iteration)
-
-    @staticmethod
-    def _sampling_checkpoint_dir(path):
-        return os.path.join(os.path.dirname(path), "motion_pool_state", os.path.basename(path))
 
     def __init__(self, env: VecEnv, train_cfg: dict, log_dir: str | None = None, device="cpu"):
         self.cfg = train_cfg
@@ -911,6 +908,8 @@ class OnPolicyRunner:
             OnPolicyRunner._after_checkpoint(self, path)
 
     def load(self, path: str, load_optimizer: bool = True):
+        from whole_body_tracking.utils.checkpoint_paths import model_path
+        path = str(model_path(path))
         manifest = None
         if load_optimizer:
             from whole_body_tracking.utils.checkpoint_transaction import validate_resume_checkpoint

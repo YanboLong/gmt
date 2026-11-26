@@ -107,7 +107,7 @@ exec "$GMT_PYTHON" scripts/train_dlc.py \
   --motion_file "$GMT_DATA_CONFIG" \
   --num_envs "${GMT_NUM_ENVS:-12288}" \
   --max_iterations "${GMT_MAX_ITERATIONS:-100000}" \
-  --run_name "${GMT_RUN_NAME:-a3u_sonic_v1_nativepool_v1v4_equal_12288}" \
+  --run_name "${GMT_RUN_NAME:-a3u_sonic_v1_nativepool}" \
   --logger "${GMT_LOGGER:-tensorboard}" \
   "${logger_args[@]}" \
   --viz none \

@@ -92,7 +92,7 @@ from isaaclab.app import launch_simulation
 from isaaclab.envs import DirectMARLEnvCfg, DirectRLEnvCfg, ManagerBasedRLEnvCfg
 from isaaclab_rl.entrypoints.common import apply_video_recording, pre_launch_video_config
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
-from isaaclab_tasks.utils import get_checkpoint_path
+from whole_body_tracking.utils.checkpoint_paths import get_checkpoint_path, run_directory
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
 
@@ -155,7 +155,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         print(f"[INFO]: Loading model checkpoint from: {resume_path}")
 
-    log_dir = os.path.dirname(resume_path)
+    log_dir = str(run_directory(resume_path))
     pre_launch_video_config(env_cfg, args_cli=args_cli)
     env_cfg.log_dir = log_dir
     apply_video_recording(env_cfg, log_dir, args_cli, subdir="play", checkpoint_path=resume_path)

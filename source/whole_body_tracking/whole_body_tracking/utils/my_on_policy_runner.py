@@ -3,6 +3,7 @@ from pathlib import Path
 
 from whole_body_tracking.rsl_rl.env import VecEnv
 from whole_body_tracking.rsl_rl.runners.on_policy_runner import OnPolicyRunner
+from whole_body_tracking.utils.checkpoint_paths import run_directory
 from whole_body_tracking.utils.rknn_export import export_checkpoint_rknn
 
 
@@ -16,7 +17,7 @@ class MyOnPolicyRunner(OnPolicyRunner):
     def _after_checkpoint(self, path):
         from whole_body_tracking.utils.exporter import attach_onnx_metadata, export_motion_policy_as_onnx
 
-        export_model_dir = os.path.join(os.path.dirname(path), "exported")
+        export_model_dir = str(run_directory(path) / "exported")
         try:
             exported = export_motion_policy_as_onnx(
                 self.env.unwrapped, self.alg.policy, normalizer=self.obs_normalizer, path=export_model_dir
@@ -50,7 +51,7 @@ class MotionOnPolicyRunner(OnPolicyRunner):
     def _after_checkpoint(self, path):
         from whole_body_tracking.utils.exporter import attach_onnx_metadata, export_motion_policy_as_onnx
 
-        export_model_dir = os.path.join(os.path.dirname(path), "exported")
+        export_model_dir = str(run_directory(path) / "exported")
         try:
             exported = export_motion_policy_as_onnx(
                 self.env.unwrapped, self.alg.policy, normalizer=self.obs_normalizer, path=export_model_dir

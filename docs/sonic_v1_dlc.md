@@ -1,195 +1,173 @@
-# A3U Sonic v1：动作池与 DLC 多节点训练
+# A3U Sonic v1：当前 DLC 训练流程
 
-任务 ID：`Tracking-Flat-A3U-Sonic-v1`。统一训练入口仍为 `scripts/train.py`。
-任务注册文件 `source/whole_body_tracking/whole_body_tracking/tasks/tracking/config/a3u/__init__.py`
-中有 v0/v1 对比注释。
+任务 ID：`Tracking-Flat-A3U-Sonic-v1`。本文描述当前 `s0_native` 默认策略；
+早期每 500 轮替换约 25% 的 `coverage` 策略仍在代码中，但不由当前启动脚本启用。
+入口为 `dlc_scripts/launch_a3u_sonic_v1.sh` → `scripts/train_dlc.py` → `scripts/train.py`。
+本地提交不会自动同步共享代码目录，也不会改变正在运行的进程。
 
-当前原生抽池启动脚本只读取 `config/a3u/data.yaml`，在这一份 YAML 中引用公共索引、选择训练目录、
-设置版本/子目录/类别权重，通过 `GMT_DATA_CONFIG` 选择实验配置。
-修改训练范围和权重无需生成新的索引。完整配置及迁移规则见
-[训练数据配置](../config/a3u/README.md)。以下早期 coverage 换池说明不代表当前 `s0_native` 的调度策略。
+## 数据与采样
 
-## 数据与训练行为
+只维护 `config/a3u/data.yaml`：公共索引、选中的目录、版本/子目录/类别权重都由它定义。
+通过 `GMT_DATA_CONFIG` 选择另一份实验 YAML。`GMT_MOTION_INDEX` 和
+`GMT_SAMPLING_CONFIG` 已停用，残留这些变量会报错，不会静默采用旧配置。
 
-- v0：每个 rank 全量加载选中动作，训练中不换池。
-- v1：先建立 CPU 元数据目录，只加载本 rank 的动作池；默认最多 1,024 条、4,000,000 帧，
-  每 500 次完成的训练迭代替换约 25%。各 rank 在两次 rollout 之间同步，只重置引用已换出动作的环境。
-  保留其余环境的当前帧、观测历史、回合统计和策略记忆，并重映射动作的局部 ID。
-- 保持 v0 的机器人、物理、观测、奖励、Sonic 网络和 PPO 超参数。
-  参考数据仍是 GMT 的六组预计算数组，不引入 S0 的 PKL/FK、SMPL 或 v2_hybrid 困难动作重放。
-- 数据池规划移植自 `LHM-Robot/S0/gear_sonic/utils/motion_lib/motion_pool_rotation.py`：
-  按数据集分层配额、共享种子固定打乱。渐进模式使用稳定 rank 分片内的重叠窗口；
-  数据集较小时允许跨 rank 重叠，同一 rank 内不重复。
-- 帧数预算使用各数据集配额内最长的 q 条动作之和计算固定保守配额，避免简单截断导致尾部动作永远不被加载。
-  因此实际驻留量可能低于预算；如果连每个数据集的一条最长动作都放不下，会明确报错。
-  A3U 29 关节、14 跟踪刚体的六组 float32 数据约 960 字节/帧，百万帧约 916 MiB，
-  此预算不包含仿真、网络、rollout 和采样统计。旧池在新池上传前释放。
-- JSON 索引仅记录相对路径、帧数、FPS、文件大小、数据集及权重。制作索引读取 NPZ 头部，
-  无需解压整条参考数组；使用现成索引启动时不扫描数据目录、不逐条 stat 全库。
-  NPZ/目录/原有 GMT YAML 也可直接传入，此时只有 rank 0 扫描并广播索引。
-- 使用命名轴对齐，保留 GMT 四元数转换。v1 严格要求 FPS 等于控制频率（当前 50 Hz），
-  不自动重采样；不匹配的数据应离线转换。
-- 无 YAML 权重时，数据集基础份额由全库帧数决定；显式权重时使用 YAML 的数据集份额。
-  池内仍按帧数和 GMT 难度采样。池选择会改变短期采样分布；覆盖表示“加载过”，不等于充分训练。
-- clip/bin 自适应统计按全局动作 ID 缓存在 CPU，返回池中时恢复；`global_sim_step` 连续。
-  checkpoint 记录下一次迭代及池配置，每个 rank 另存采样状态到 `motion_pool_state/model_N.pt/rank_XXXXX.pt`。
-  恢复时将 sidecar 与模型一起保留，并校验索引、拓扑、种子、预算和采样 bin 配置。
-  不保证仿真/RNG 的逐位恢复。
-- 换池/异常重置后的 critic 输入使用当前归一化参数，且不重复计数。v1 在 rollout 和 PPO 更新内
-  固定变换，成功更新后跨 rank 合并新增样本矩；旧公共统计只计算一次，失败 rollout 的统计一起回滚。
-  至少训练 4000 轮且完成一次池调度覆盖后才冻结，取消第一池内的 1e8 样本上限。actor 仍是 Identity。
-- 人工 reset 不进入正常回合日志；v1 的回合奖励、长度和 reset 均值按完成回合数跨 rank 加权，
-  不再只取 rank 0 最后 100 个回合。新增 `Train/mean_step_reward`、`Train/completed_episodes`、
-  `MotionPool/reset_envs` 和归一化状态。`Episode_Termination` 是各 rank 最近终止状态占比的均值。
+当前默认索引是 `/mnt/workspace/yanbo/src/gmt/data/a3u_all.json`，选中 v1-1105、
+v2-1105、v3-1724、v4-1117、v5-1125、v6-1126；v1～v5 各 19%，v6 为 5%。
+截至 2026-11-26 的 580 索引共 374,318 条、约 847.09 小时。后续数据规模以实际索引为准。
+目录层 `directory_weights: {}`、类别层 `category_weights: null` 默认关闭。
+修改权重不重新扫描 NPZ；新增/删除/改写数据需要更新公共索引。运行中不热更新配置。
 
-## 580 现有路径
+- v0：每张卡加载选中的全量动作，不换池。
+- v1：每卡独立、有放回地从全库抽池；最多 1,024 个抽样槽位，驻留帧预算 4,000,000。
+  同一动作重复抽中时只加载一次，以重复次数保留抽样质量；帧预算可能进一步降低槽位数。
+- 全库抽池使用 S0 的 50 帧分段失败/访问统计、长度修正和 10% 均匀混合，默认每 200 次
+  PPO 更新跨卡同步。每 250 次 PPO 更新重新抽池，间隔可配置；没有确定的全库覆盖周期。
+- 池内保留 GMT 的跟踪误差、存活率、难度公式和 warmup/ramp，再施加分组权重；
+  抽中 bin 后在合法区间随机起步，不加四秒回退。
+- 换池发生在完整 rollout/PPO 更新之间，结算已执行统计，重载动作并重置全部环境；
+  actor、critic、command 观测和历史同步刷新。人工截断不作为失败或正常结束回合统计。
+- S0 全库统计与 GMT 池内缓存分别维护。critic 归一化在 rollout/PPO 内固定，成功更新后
+  跨卡合并新统计；当前 native 策略不再按覆盖轮数冻结。Sonic actor 仍使用 Identity。
 
-2026-11-12 只读核对：
+版本 → 子目录 → 类别 → 动作 → GMT bin → 随机帧，各层规则见
+[统一数据配置](../config/a3u/README.md)。目标份额不等于每池精确条数或最终训练时长份额。
+子目录在父组预算内归一；类别权重偏向整条动作，抽中动作后仍可能从其他类别帧起步。
+启用类别层前需要与当前数据匹配的分类清单，不能直接使用归档的旧分类结果。
 
-- 数据：`/mnt/workspace/yanbo/src/gmt/data/{v1-1105,v2-1105,v3-1724}`。
-- 运行仓库：`/opt/yanbo/gmt`，其 `data`、`logs` 链接到 CPFS。
-- Python：`/mnt/workspace/yanbo/envs/gmt_newton/bin/python`。
+## Checkpoint 保存与恢复
 
-现在统一在 `config/a3u/data.yaml` 的 `datasets` 中选择训练目录。
-新增/删除动作或修改数据后应重新生成索引；训练期间将索引和数据视为不可变快照。
-加载驻留动作时检查文件大小、实际帧数/FPS和数组合法性，索引摘要不等价于全库内容校验和。
+默认 `agent.save_interval=500`，训练结束也尝试保存。每次恢复点为一个普通目录：
 
-以下命令需要先在用于 DLC 的代码副本中部署本次更改；不会由启动脚本自动覆盖 580 上正在训练的代码。
-先在挂载同一 CPFS 的实例上制作一次索引，不要让每个 DLC worker 重复制作：
-
-```bash
-cd /opt/yanbo/gmt
-/mnt/workspace/yanbo/envs/gmt_newton/bin/python tools/build_motion_index.py \
-  /mnt/workspace/yanbo/src/gmt/data \
-  --output /mnt/workspace/yanbo/src/gmt/data/a3u_all.json
+```text
+logs/rsl_rl/a3u_flat_sonic_v1/<run>/
+  model_79000/
+    model_79000.pt       # actor/critic、优化器、归一化、下一次迭代及池契约
+    complete.json        # 成员列表、大小、SHA256
+    native_base.pt.gz     # 全库采样统计公共基线
+    rank_00000.pt.gz      # 各卡无损采样状态
+    ...
+    rank_00031.pt.gz
+  exported/              # 最近一组 ONNX/RKNN，与模型目录分开
+  motion_pools/          # 索引快照、各 rank 换池记录
 ```
 
-索引路径相对于索引文件保存，整体移动数据和索引可保留相对布局。
-单独改变数据挂载位置时，训练参数可加 `env.commands.motion.motion_data_root=/新挂载/data`。
+先写 `pending-model_.../`，32 卡共同确认文件写入成功，再原子发布整个 `model_N/`。
+任何卡磁盘空间不足或配额耗尽，全体跳过本次保存；上一个完整恢复点保留。
+空间恢复后自动补存当前状态。默认每 5 轮尝试补存，写盘故障退避 30 秒，并预留 2 GiB。
+不自动删除旧 checkpoint；空间不足期间若进程再次退出，未保存的更新仍会丢失。
 
-## DLC 启动
+保存模型成功后，rank 0 才执行 ONNX 和独立 CPU 子进程 RKNN 导出。
+`GMT_RKNN_PYTHON` 指向独立转换环境；导出失败不取消已完成的模型恢复点。
+导出物对应的 checkpoint 看 `exported/rknn_manifest.json`，不能只凭固定文件名判断版本。
 
-根据团队[阿里云使用指南](https://yuanceai.feishu.cn/wiki/YAojwSigJiCo6PkDb2xc1IUXnVH)，
-DLC 不会自动加载用户 `.bashrc`，启动目录也不能假设是仓库目录；使用显式 Python 和脚本路径。
-镜像应包含可运行 GMT 的 Isaac Lab/仿真依赖，所有节点应挂载同一 CPFS 数据、环境和日志目录。
-580 的本地 `/opt/yanbo/gmt` 不会仅因挂载 CPFS 就自动出现在 DLC：需将部署代码包含在镜像内，
-或将独立代码副本挂载到每个节点，并相应替换下面的脚本路径。
+续训检查恢复点文件完整性、模型结构及分布式卡数，再判断采样配置是否兼容：
 
-[阿里云官方启动示例](https://help.aliyun.com/zh/pai/product-overview/distributed-training-dlc-quickstart)
-中，DLC 注入的 `WORLD_SIZE` 和 `RANK` 在节点入口表示**节点数和节点编号**。
-`train_dlc.py` 将其传给 torchrun；torchrun 子进程的同名变量才表示 GPU 进程数与全局 rank。
-例如 DLC 配置 4 节点、每节点 8 卡，在每个节点运行相同命令：
+- 数据、权重、池参数等一致：恢复模型、优化器、学习率、归一化、轮数，以及每卡池名单、
+  重复次数、抽池 RNG、S0 全库统计、GMT 缓存和调度状态。仿真现场不在 checkpoint 中，环境会重置。
+- 数据/权重/采样配置变化：仍恢复学习状态和轮数，但重建动作池与采样统计。
+  当前没有按动作身份迁移新增数据前统计的功能；更换数据不会被误称为完整采样恢复。
+- 仅裁剪 NPZ 的非训练字段：经过离线保留字段校验并记录 `training_identity` 后，可保留原采样身份。
+  这不适用于新增动作、路径重命名、改变帧数/顺序或改变采样权重。
+- 同配置恢复缺文件、损坏或解码错误会报错；不会用静默重置统计掩盖损坏。
 
-```bash
-/mnt/workspace/yanbo/envs/gmt_newton/bin/python /opt/yanbo/gmt/scripts/train_dlc.py \
-  --nproc-per-node 8 \
-  --log-root /mnt/workspace/yanbo/src/gmt/logs/rsl_rl \
-  -- \
-  --motion_file /mnt/workspace/yanbo/src/gmt/data/a3u_all.json \
-  --num_envs 12288 --max_iterations 100000 --run_name a3u_sonic_v1_poolfix_12288 \
-  --viz none \
-  env.commands.motion.max_motions_per_rank=1024 \
-  env.commands.motion.max_frames_per_rank=4000000 \
-  env.commands.motion.pool_replacement_fraction=0.25 \
-  env.commands.motion.pool_interval_iterations=500 \
-  env.commands.motion.load_stagger_seconds=2
-```
+复制完整恢复点时复制整个 `model_N/`；只有主 `.pt` 足够评估/导出，但不够恢复各卡采样状态。
+`GMT_CHECKPOINT=model_79000` 和 `model_79000.pt` 都支持。v1 完成 model_79000 后从 79001 继续。
+文件布局、旧格式转换及指纹详见 [checkpoint v2](checkpoint_v2.md)。
 
-任务默认就是 Sonic v1；也可显式传 `--task Tracking-Flat-A3U-Sonic-v1`。
-`--num_envs` 是每个 GPU 进程的环境数；4×8 卡、每卡 12288 环境合计 393216 环境。
-节点数由 DLC 提供，脚本不会替用户创建/提交 DLC 任务。
-在 `--` 之前加入 `--dry-run` 只打印命令，不创建进程或导入仿真。
-本地演练可显式传 `--nnodes 2 --node-rank 0 --master-addr <主节点地址> --master-port 29500`。
+## DLC 资源与启动参数
 
-`--log-root` 设置 `GMT_TRAINING_LOG_ROOT`，v1 实验目录为 `a3u_flat_sonic_v1`。
-rank 0 创建并广播 run 目录名、统一解析 resume checkpoint，仅 rank 0 写模型与主日志。
-每个 rank 写 `motion_pools/rank_XXXXX.jsonl`，包含全库索引、池摘要、实际帧数/字节和加载耗时；
-`motion_pools/catalogue_<摘要>.json` 保存对应全库快照，便于将全局索引还原为动作路径；
-单卡回放可更换动作集，不要求匹配训练池的拓扑，也不会覆盖原数据快照。
-这里加载耗时包含等待慢 rank 的时间，换池会产生停顿，并非后台无阻塞流式读取。
+DLC 控制台设置 4 节点 × 8 GPU；每节点执行同一条命令。入口的 `WORLD_SIZE`/`RANK`
+表示节点数/编号，`NPROC_PER_NODE` 表示每节点卡数，`MASTER_ADDR`/`MASTER_PORT` 由平台提供。
+脚本转换成 torchrun 启动参数，训练子进程的 WORLD_SIZE 才是 32。
+每卡 12,288 环境，总计 393,216 环境；命令本身不会申请或修改 DLC 资源。
 
-所有 rank 在进入 PPO 前共同传播元数据或动作加载异常；进程组默认超时 1800 秒，
-可通过 `GMT_DIST_TIMEOUT_SECONDS` 修改。`--max_restarts=0` 避免 torchrun 静默重启重训。
-使用 `--resume --load_run <目录名> --checkpoint model_XXXX.pt` 恢复（放在 `--` 后）。
-旧 checkpoint 与新池契约不一致时，必须显式加 `env.commands.motion.pool_resume_replan=true`：
-保留模型和优化器，丢弃旧分片采样状态，并从恢复位置重新等待一次覆盖后再冻结归一化。
-重规划只允许同一 catalogue；换数据索引仍会拒绝。旧冻结的 critic 统计恢复更新后可能有适应期。
+CPFS 保持挂载 `/cpfs01/user/S0`，脚本检查并建立 `/mnt/workspace/yanbo` 兼容链接。
+默认代码根是启动脚本所在仓库，`env -u GMT_CODE` 防止继承旧镜像路径。
+现有环境镜像可复用，但共享副本必须已经包含想运行的代码；本地 commit 不等于远端部署。
 
-NCCL/eRDMA 网卡与插件设置取决于实际 DLC 资源和镜像，启动器继承平台提供的设置，
-不硬编码 HCA、网卡名，不自动禁用 IB。如需卡隔离，可沿用 `GMT_DIST_PHYSICAL_GPUS=0,1,...`，
-列表长度必须等于本节点进程数，各节点按本机 GPU 编号设置。
+常用环境变量：
 
-## 验证范围
+- `GMT_NUM_ENVS=12288`：每卡环境数。
+- `GMT_POOL_INTERVAL_ITERATIONS=250`：换池间隔，单位是成功完成的 PPO 更新。
+- `GMT_NATIVE_SYNC_INTERVAL_ITERATIONS=200`：全库采样统计同步间隔。
+- `GMT_MAX_ITERATIONS=100000`：**普通模式为本次执行的更新数；自动恢复模式为累计总目标。**
+- `GMT_DATA_CONFIG`：默认 `<代码目录>/config/a3u/data.yaml`，更换配置用绝对路径。
+- `GMT_RUN_NAME=a3u_sonic_v1_nativepool`：普通模式时间戳后的名字；自动模式使用固定 run 名。
+- `GMT_LOGGER=tensorboard`：也可选 `wandb`、`swanlab`，相应 SDK 和账号配置需在运行环境可用。
+- `GMT_LOG_PROJECT_NAME`：W&B / SwanLab 项目名。
+- `GMT_LOGS`：默认 `/cpfs01/user/S0/yanbo/src/gmt/logs/rsl_rl`，会再追加实验目录和 run。
+- `GMT_DIST_TIMEOUT_SECONDS=7200`：此 shell 启动器的进程组超时；底层默认是 1800 秒。
+- `GMT_PYTHON`：默认共享 `yanbo/envs/gmt_newton/bin/python`。
+- `GMT_RKNN_PYTHON`：默认共享 `yanbo/miniconda3/envs/rknn/bin/python`，启动前检查 Toolkit 可用性。
 
-CPU 测试覆盖真实 NPZ 的索引/加载/换池、帧数预算、跨 rank 覆盖、恢复配置、
-两进程 Gloo 同步及单 rank 数据损坏时的错误传播，另有训练循环换池边界与 DLC 参数转换测试。
-未在 DLC 上启动训练；GPU NCCL/eRDMA、镜像启动和真实仿真吞吐仍需部署后的多节点 smoke run 验证。
+在 shell 脚本末尾追加 Hydra 参数，例如 `agent.save_interval=250`、
+`env.commands.motion.max_motions_per_rank=2048`、`env.commands.motion.max_frames_per_rank=6000000`。
+这些参数覆盖脚本默认值；新增环境变量名不会自动成为参数，必须使用脚本已有入口。
+NCCL/eRDMA 设置沿用平台环境，不硬编码网卡；torchrun 内部重启次数为 0，自动重试由 DLC 管理。
 
-## 2026-11-13 修复后的默认启动
-
-本次代码位于 580 的 `/mnt/workspace/yanbo/src/gmt/test_32_gpu/gmt_sonic_20261113_v1`，
-DLC 对应 `/cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt_sonic_20261113_v1`。
-该副本与 580 的 `/opt/yanbo/gmt` 独立。
-启动脚本默认运行自身所在仓库，也支持 `GMT_CODE` 显式指定，避免悄悄运行镜像内旧代码。
-现有索引可复用，无需重新扫描。保持当前挂载、每卡 12288 环境、TensorBoard、100000 轮。
+### 从头训练
 
 ```bash
-env -u GMT_CODE -u GMT_RESUME_RUN -u GMT_CHECKPOINT \
-  GMT_POOL_RESUME_REPLAN=false \
-  bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt_sonic_20261113_v1/dlc_scripts/launch_a3u_sonic_v1.sh \
-  --run_name a3u_sonic_v1_fresh_12288 --resume false
+env -u GMT_CODE -u GMT_RESUME_RUN -u GMT_CHECKPOINT -u GMT_AUTO_RESUME_RUN \
+  GMT_AUTO_RESUME=0 \
+  GMT_NUM_ENVS=12288 \
+  GMT_POOL_INTERVAL_ITERATIONS=250 \
+  GMT_MAX_ITERATIONS=100000 \
+  GMT_RUN_NAME=a3u_v1_v1v6_fresh \
+  GMT_LOGGER=tensorboard \
+  bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt-test02-20261117-nativepool-v1/dlc_scripts/launch_a3u_sonic_v1.sh
 ```
 
-上述命令清除继承的代码路径及恢复参数，并显式设置 `--resume false`，从头初始化模型和优化器。
-启动脚本从自身所在仓库运行，`--run_name` 可按实验修改，无需为每次实验维护单独的包装脚本。
-从旧 run 恢复则使用普通入口：
+日志位于 `logs/rsl_rl/a3u_flat_sonic_v1/<时间戳>_a3u_v1_v1v6_fresh/`。
+这条命令每次都是从头训练；若直接让 DLC 重试相同命令，也会从头开始。
+当前自动恢复模式不支持在没有任何 checkpoint 时自动从头初始化。
+
+### 指定 checkpoint 续训，并在之后的 DLC 重启时自动恢复
+
+以下把旧 run 的 model_79000 作为首次启动的来源，在一个新固定 run 中续训到累计 100000 轮。
+选择尚未使用的 `GMT_AUTO_RESUME_RUN` 名字，才能保证首次从指定模型开始。
 
 ```bash
-GMT_RESUME_RUN=2026-11-12_19-33-47_a3u_sonic_v1_dlc_12288 \
-GMT_CHECKPOINT=model_2500.pt \
-GMT_POOL_RESUME_REPLAN=true \
-bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt_sonic_20261113_v1/dlc_scripts/launch_a3u_sonic_v1.sh
+env -u GMT_CODE \
+  GMT_AUTO_RESUME=1 \
+  GMT_AUTO_RESUME_RUN=2026-11-26_gmt_v1_v1v6_resume79000 \
+  GMT_RESUME_RUN=2026-11-20_gmt_test02_storage_safe_resume26500 \
+  GMT_CHECKPOINT=model_79000 \
+  GMT_NUM_ENVS=12288 \
+  GMT_POOL_INTERVAL_ITERATIONS=250 \
+  GMT_MAX_ITERATIONS=100000 \
+  GMT_LOGGER=tensorboard \
+  bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt-test02-20261117-nativepool-v1/dlc_scripts/launch_a3u_sonic_v1.sh
 ```
 
-真实 253655 条索引在 32 卡下的每卡 v1/v2/v3 配额为 **22/49/953**，每次前进 **6/13/239** 条，
-共 258 条（25.2%）。28 个窗口覆盖全库；从零开始在第 13500 轮进入最后一个窗口，第 14000 轮
-才满足归一化冻结条件。“覆盖”仅表示加载过，不等于充分训练。当前仍重建整个常驻 tensor bank，
-25% 是动作集合替换比例，不表示只做 25% I/O。
+日志写入 `logs/rsl_rl/a3u_flat_sonic_v1/2026-11-26_gmt_v1_v1v6_resume79000/`。
+优先选择这个固定目录中最新、完整且校验通过的 checkpoint，跳过损坏/未完成的新候选；
+只有该目录无可用恢复点时，才使用 `GMT_RESUME_RUN` + `GMT_CHECKPOINT`。
+因此保留来源变量不会在每次重启都回退到 79000。无可用来源时直接失败，不随机初始化模型。
+不要让两个作业同时写同一固定 run。当前六版本 YAML 与旧四版本 checkpoint 不同，会重建采样统计。
 
-## S0 换池处理对照
+如果只要普通续训而不自动选择新恢复点：设 `GMT_AUTO_RESUME=0`，并提供
+`GMT_RESUME_RUN`、`GMT_CHECKPOINT`；它创建新的时间戳日志目录。
+此时 `GMT_MAX_ITERATIONS=10000` 表示从恢复位置再执行 10000 次更新，而不是训练到第 10000 轮。
 
-参考 `LHM-Robot/S0/gear_sonic` 的以下实现：
+## 日志和写盘降级
 
-- `utils/motion_lib/motion_pool_rotation.py` 按条数分配各数据集池大小，固定随机顺序推进覆盖游标；
-  GMT 增加帧预算和稳定 rank 分片内的重叠窗口。
-- `trl/trainer/ppo_trainer.py::_maybe_rotate_motion_pool` 在 rollout 边界同步、可选同步采样统计、
-  rank 错峰加载、传播错误并 reset 全部环境。GMT 保留同步保障，改为只 reset 被换出动作的环境。
-- `envs/manager_env/mdp/commands.py::rotate_motion_pool` 重建动作索引、未来帧与时间状态；
-  GMT 映射保留动作的局部索引，保留其当前帧，并保护部分 reset 时的观测历史。
-- `utils/motion_lib/v2_hybrid_pool.py` 混合覆盖池与困难动作重放，复用全库采样状态。
-  GMT 采用按全局 ID 保留统计的思路，尚未实现困难动作回放池或全库跨 rank 难度同步。
-  大数据集的稳定分片使动作由同一 rank 管理；小数据集复制时各 rank 独立保存统计。
-- S0 的 `sync_running_mean_std` 在训练迭代后同步归一化；GMT 在同一边界合并新增样本矩。
+主模型和主日志由 rank 0 写，各 rank 写自己的采样状态与换池记录。
+每节点控制台镜像位于 `<GMT_LOGS>/_dlc_console/<MASTER_ADDR>/node_<RANK>.log`。
+启动时记录机器人布局、实际控制参数、训练配置和数据快照，便于复现与部署核对。
 
-## 固定动作集评估
+TensorBoard、CSV、换池记录、导出等可选输出遇到 ENOSPC/EDQUOT 时暂停并告警，训练继续。
+恢复后写后续数据，不无限缓存或补齐缺失日志。其他模型、权限、CUDA 和分布式错误不会被当作磁盘满吞掉。
 
-生成一次数据集均衡的 96 条监控集（每组 32 条，不读取 NPZ 数组）：
+- `GMT_STORAGE_RETRY_SECONDS=30`：可选写盘恢复探测/退避间隔。
+- `GMT_STORAGE_RETRY_ITERATIONS=5`：待补存 checkpoint 的重试间隔。
+- `GMT_STORAGE_RESERVE_GB=2`：空间预留量，保存前还估算一个完整 checkpoint 的空间需求。
+- `Storage/current_iteration`、`Storage/last_saved_iteration`、`Storage/checkpoint_pending`：
+  区分训练进度与最后成功落盘进度；空间不足时控制台仍输出这些信息。
 
-```bash
-python tools/build_fixed_motion_eval.py /mnt/workspace/yanbo/src/gmt/data/a3u_all.json \
-  --output /mnt/workspace/yanbo/src/gmt/data/a3u_eval_fixed_v1.json
-```
-
-在单独空闲 GPU 上，使用没有 torchrun 分布式环境变量的终端运行：
-
-```bash
-bash dlc_scripts/evaluate_a3u_sonic_v1.sh <run目录名> model_2500.pt
-```
-
-同一 seed、384 环境、固定 env→clip 分配，从动作起点运行 500 步，无自适应采样和换池。
-结果在 run 下的 `evaluations/model_2500.json`，包括索引摘要、每步奖励、每环境第一个回合的
-奖励/长度（含未结束回合）、完成回合数和跟踪指标。这是固定训练监控集，**不是未见动作泛化测试集**。
-同时看训练每步奖励、完成回合数、强制 reset 数和固定评估，不应只凭换池瞬间的回合均值判断策略崩溃。
+TensorBoard 默认使用；SwanLab 的独立模式不会同时生成 tfevents，详细参数见
+[SwanLab](swanlab.md)。W&B 仍可通过 `--logger wandb` 使用。
+写盘保护和自动恢复细节见 [storage recovery](storage_recovery.md)。
 
 ## 580 上的 TensorBoard
 

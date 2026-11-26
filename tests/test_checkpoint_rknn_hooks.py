@@ -23,8 +23,9 @@ from whole_body_tracking.utils.my_on_policy_runner import MotionOnPolicyRunner, 
 
 
 class CheckpointHooksTests(unittest.TestCase):
-    def run_save(self, runner_type, directory, fail_onnx=False):
-        checkpoint = directory / "model_50.pt"
+    def run_save(self, runner_type, directory, fail_onnx=False, bundled=False):
+        checkpoint = directory / "model_50" / "model_50.pt" if bundled else directory / "model_50.pt"
+        checkpoint.parent.mkdir(parents=True, exist_ok=True)
         runner = object.__new__(runner_type)
         runner.env = SimpleNamespace(unwrapped=object())
         runner.alg = SimpleNamespace(policy=object())
@@ -36,6 +37,7 @@ class CheckpointHooksTests(unittest.TestCase):
 
         def save_onnx(*args, **kwargs):
             self.assertTrue(checkpoint.exists())
+            self.assertEqual(kwargs['path'], str(exported))
             if fail_onnx:
                 raise RuntimeError("intentional ONNX failure")
             paths = [exported / name for name in ("policy.onnx", "gmt_encoder.onnx", "gmt_decoder.onnx")]
@@ -74,6 +76,11 @@ class CheckpointHooksTests(unittest.TestCase):
     def test_onnx_failure_never_converts_stale_files(self):
         with tempfile.TemporaryDirectory() as directory:
             self.run_save(MotionOnPolicyRunner, Path(directory), fail_onnx=True)
+
+    def test_bundled_model_keeps_exports_at_run_level(self):
+        for runner_type in (MotionOnPolicyRunner, MyOnPolicyRunner):
+            with self.subTest(runner=runner_type), tempfile.TemporaryDirectory() as directory:
+                self.run_save(runner_type, Path(directory), bundled=True)
 
 
 if __name__ == "__main__":

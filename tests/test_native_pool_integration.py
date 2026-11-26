@@ -231,7 +231,7 @@ def test_runner_compressed_native_resume_and_damaged_snapshot_fail_closed(tmp_pa
         with pytest.raises(RuntimeError, match="incompatible rank payload"):
             runner.load(str(checkpoint))
     assert command.native_sampler.failures.eq(123).all()
-    sidecar = tmp_path / "motion_pool_state/model_7300.pt/rank_00000.pt.gz"
+    sidecar = tmp_path / "model_7300/rank_00000.pt.gz"
     sidecar.write_bytes(b"damaged")
     command.native_sampler.failures.fill_(123)
     with pytest.raises(RuntimeError, match="failed verification"):

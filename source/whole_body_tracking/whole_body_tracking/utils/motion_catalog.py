@@ -7,7 +7,6 @@ headers provide frame counts without decompressing the full reference state.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import os
@@ -44,9 +43,8 @@ def read_motion_metadata(path):
 
 
 def catalogue_digest(catalogue):
-    # Mount locations may differ; relative file identities and metadata may not.
-    payload = {key: catalogue[key] for key in ("schema", "datasets", "motions")}
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    from .motion_catalog_identity import catalogue_digest as identity_digest
+    return identity_digest(catalogue)
 
 
 def build_catalogue(source, *, data_root=None):

@@ -83,8 +83,48 @@ def select_catalogue(catalogue, config):
     empty = [entry["path"] for entry, bucket in zip(entries, buckets) if not bucket]
     if empty:
         raise ValueError(f"Selected paths have no indexed motions after grouping: {empty}")
-    return {
+    selected = {
         "schema": catalogue["schema"], "root": catalogue["root"],
         "datasets": [{"name": entry["path"], "weight": entry["weight"]} for entry in entries],
         "motions": [motion for bucket in buckets for motion in bucket],
     }
+    if 'training_identity' in catalogue:
+        from .motion_catalog_identity import catalogue_digest, raw_digest
+        catalogue_digest(catalogue)  # Reject a stale identity before selection.
+        identity = catalogue['training_identity']
+        content = raw_digest(selected, storage_independent=True)
+        if content == identity['content_digest']:
+            selected['training_identity'] = dict(identity)
+        elif content in identity.get('selections', {}):
+            selected['training_identity'] = {
+                'schema': identity['schema'], 'content_digest': content,
+                'original_digest': identity['selections'][content],
+            }
+    return selected
+
+
+def register_selection_identity(catalogue, config, previous):
+    """Consolidate a verified legacy weighted index without retaining its rows.
+
+    This is an offline migration step, never a training-time second-index read.
+    Require identical current metadata, motion order and dataset weights; only
+    then carry the previous index's validated checkpoint identity into the
+    shared index as a pair of hashes. Other selections cannot use this identity.
+    """
+    from .motion_catalog_identity import catalogue_digest, preserve_training_identity, raw_digest
+
+    selected = select_catalogue(catalogue, config)
+    if raw_digest(selected) != raw_digest(previous):
+        raise ValueError('Legacy index and YAML selection differ in motions, order, sizes or weights')
+    original = catalogue_digest(previous)
+    catalogue_digest(catalogue)
+    if 'training_identity' not in catalogue:
+        preserve_training_identity(catalogue, catalogue)
+    content = raw_digest(selected, storage_independent=True)
+    identity = catalogue['training_identity']
+    existing = (identity['original_digest'] if content == identity['content_digest']
+                else identity.get('selections', {}).get(content))
+    if existing is not None and existing != original:
+        raise ValueError('Conflicting legacy identity for the same YAML selection')
+    if content != identity['content_digest']:
+        identity.setdefault('selections', {})[content] = original

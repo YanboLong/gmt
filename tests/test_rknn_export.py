@@ -230,6 +230,18 @@ class PublicationTests(unittest.TestCase):
         self.assertFalse(list(self.directory.glob(".rknn-*")))
         self.assertIn("ERROR", (self.directory / "rknn_export.log").read_text())
 
+    def test_bundled_checkpoint_publishes_latest_export_at_run_level(self):
+        checkpoint = self.root / 'run/model_200/model_200.pt'
+        checkpoint.parent.mkdir(parents=True)
+        checkpoint.touch()
+        source = self.directory / 'policy.onnx'
+        source.write_text('new')
+        with patch.object(publisher.subprocess, 'run', side_effect=self.fake_convert):
+            report = publisher.export_checkpoint_rknn({'policy.rknn': source}, checkpoint)
+        self.assertEqual(report['checkpoint'], str(checkpoint))
+        self.assertTrue((self.directory / 'rknn_manifest.json').is_file())
+        self.assertFalse((checkpoint.parent / 'exported').exists())
+
     def test_missing_dependencies_are_explicit_and_do_not_abort_checkpoint_save(self):
         self.python.unlink()
         result = publisher.export_checkpoint_rknn(

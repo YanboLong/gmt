@@ -185,7 +185,7 @@ from isaaclab.app import launch_simulation
 from isaaclab.envs import DirectMARLEnvCfg, DirectRLEnvCfg, ManagerBasedRLEnvCfg
 from isaaclab_rl.entrypoints.common import apply_video_recording, dump_train_configs, pre_launch_video_config
 from isaaclab_rl.rsl_rl import RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper
-from isaaclab_tasks.utils import get_checkpoint_path
+from whole_body_tracking.utils.checkpoint_paths import get_checkpoint_path
 from isaaclab_tasks.utils.hydra import hydra_task_config
 
 _supermimic = "supermimic_cfg_entry_point" in gym.spec(args_cli.task).kwargs
@@ -215,26 +215,8 @@ def _gmt_is_distributed_job() -> bool:
 
 
 def _gmt_get_resume_checkpoint_path(log_root_path: str, load_run: str, checkpoint: str) -> str:
-    """未指定具体 load_run 时，从最新 run 起向前找第一个含 checkpoint 的目录。"""
-    import re
-
-    if load_run not in (".*", ""):
-        return get_checkpoint_path(log_root_path, load_run, checkpoint)
-
-    runs = [
-        os.path.join(log_root_path, entry.name)
-        for entry in os.scandir(log_root_path)
-        if entry.is_dir() and re.match(load_run, entry.name)
-    ]
-    if not runs:
-        raise ValueError(f"No runs present in the directory: '{log_root_path}' match: '{load_run}'.")
-    runs.sort()
-    for run_path in reversed(runs):
-        model_checkpoints = [f for f in os.listdir(run_path) if re.match(checkpoint, f)]
-        if model_checkpoints:
-            model_checkpoints.sort(key=lambda m: f"{m:0>15}")
-            return os.path.join(run_path, model_checkpoints[-1])
-    raise ValueError(f"No checkpoints in any run directory under '{log_root_path}' match '{checkpoint}'.")
+    """Resolve both checkpoint directories and historical flat files."""
+    return get_checkpoint_path(log_root_path, load_run, checkpoint)
 
 
 def _gmt_make_synced_log_dir(log_root_path: str, run_name: str) -> str:

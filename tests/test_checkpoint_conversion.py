@@ -6,6 +6,7 @@
 参数说明：-q 精简输出；-k 表达式筛选用例；-s 显示日志。
 tmp_path 为隔离临时目录；native/marker 覆盖策略和旧完成标记组合；
 failure 选择故障类型。CLI 用例使用两个 CPU 子进程，不连接远端或读取正式数据。
+此文件直接验证旧采样编码迁移内核；新目录发布与整理见 test_checkpoint_directory.py。
 转换器保留的 2 GiB 空间预检也适用于测试目录所在文件系统。
 """
 import importlib.util
@@ -67,7 +68,7 @@ def make_checkpoint(run, step=10, *, native=True, marker=True, world=2):
 def test_exact_conversion_cleanup_and_independent_resume(tmp_path, native, marker):
     model, states = make_checkpoint(tmp_path / "run", native=native, marker=marker)
     before = model.read_bytes()
-    result = convert.convert_checkpoint(model, delete_originals=True)
+    result = convert._convert_flat_checkpoint(model, delete_originals=True)
     assert result["status"] == "converted" and result["deleted_old_bytes"] > 0
     assert model.read_bytes() == before
     manifest = transaction.validate_resume_checkpoint(model, 2)
@@ -77,8 +78,8 @@ def test_exact_conversion_cleanup_and_independent_resume(tmp_path, native, marke
     assert not list(side.glob("rank_*.pt"))
     assert len(list(side.glob("rank_*.pt.gz"))) == 2
     assert (side / codec.BASE_FILENAME).exists() == native
-    assert convert.convert_checkpoint(model, delete_originals=True)["deleted_old_bytes"] == 0
-    assert convert.convert_checkpoint(model, verify_only=True)["status"] == "verified"
+    assert convert._convert_flat_checkpoint(model, delete_originals=True)["deleted_old_bytes"] == 0
+    assert convert._convert_flat_checkpoint(model, verify_only=True)["status"] == "verified"
     selected, _ = transaction.resolve_auto_resume(model.parent.parent, "run", "", "", 2)
     assert selected == str(model)
 
@@ -86,8 +87,8 @@ def test_exact_conversion_cleanup_and_independent_resume(tmp_path, native, marke
 def test_deleted_neighbor_is_not_a_dependency(tmp_path):
     first, _ = make_checkpoint(tmp_path / "run", step=10)
     second, states = make_checkpoint(tmp_path / "run", step=20)
-    convert.convert_checkpoint(first, delete_originals=True)
-    convert.convert_checkpoint(second, delete_originals=True)
+    convert._convert_flat_checkpoint(first, delete_originals=True)
+    convert._convert_flat_checkpoint(second, delete_originals=True)
     import shutil
     shutil.rmtree(first.parent / "motion_pool_state" / first.name)
     first.unlink()
@@ -99,10 +100,10 @@ def test_deleted_neighbor_is_not_a_dependency(tmp_path):
 def test_keep_originals_then_cleanup_is_idempotent(tmp_path):
     model, _ = make_checkpoint(tmp_path / "run")
     old_files = list((model.parent / "motion_pool_state" / model.name).glob("rank_*.pt"))
-    assert convert.convert_checkpoint(model)["deleted_old_bytes"] == 0
+    assert convert._convert_flat_checkpoint(model)["deleted_old_bytes"] == 0
     assert all(p.exists() for p in old_files)
-    assert convert.convert_checkpoint(model, verify_only=True)["deleted_old_bytes"] == 0
-    result = convert.convert_checkpoint(model, delete_originals=True)
+    assert convert._convert_flat_checkpoint(model, verify_only=True)["deleted_old_bytes"] == 0
+    result = convert._convert_flat_checkpoint(model, delete_originals=True)
     assert result["status"] == "already_converted" and result["deleted_old_bytes"] > 0
     assert all(not p.exists() for p in old_files)
 
@@ -125,7 +126,7 @@ def test_invalid_source_never_publishes_or_deletes(tmp_path, failure):
         torch.save(state, bad)
     preserved = {p.name: p.read_bytes() for p in side.glob("rank_*.pt")}
     with pytest.raises(Exception):
-        convert.convert_checkpoint(model, delete_originals=True)
+        convert._convert_flat_checkpoint(model, delete_originals=True)
     assert {p.name: p.read_bytes() for p in side.glob("rank_*.pt")} == preserved
     assert not list(side.glob("*.pt.gz"))
     assert not model.with_name("." + model.name + ".complete.json").exists()
@@ -138,7 +139,7 @@ def test_bad_v1_checksum_is_not_recertified(tmp_path):
     state["steps"] += 1
     torch.save(state, p)
     with pytest.raises(ValueError, match="checksum mismatch"):
-        convert.convert_checkpoint(model, delete_originals=True)
+        convert._convert_flat_checkpoint(model, delete_originals=True)
     assert p.exists()
     assert json.loads(model.with_name("." + model.name + ".complete.json").read_text())["format"] == "gmt-checkpoint-v1"
 
@@ -155,11 +156,11 @@ def test_commit_failure_keeps_originals_and_can_retry(tmp_path, monkeypatch):
     with monkeypatch.context() as context:
         context.setattr(convert.os, "replace", fail_marker)
         with pytest.raises(OSError, match="publication"):
-            convert.convert_checkpoint(model, delete_originals=True)
+            convert._convert_flat_checkpoint(model, delete_originals=True)
     side = model.parent / "motion_pool_state" / model.name
     assert marker.read_bytes() == old_marker
     assert len(list(side.glob("rank_*.pt"))) == 2 and not list(side.glob("*.pt.gz"))
-    assert convert.convert_checkpoint(model, delete_originals=True)["status"] == "converted"
+    assert convert._convert_flat_checkpoint(model, delete_originals=True)["status"] == "converted"
 
 
 def test_failure_after_commit_is_resumable_without_data_loss(tmp_path, monkeypatch):
@@ -167,11 +168,11 @@ def test_failure_after_commit_is_resumable_without_data_loss(tmp_path, monkeypat
     with monkeypatch.context() as context:
         context.setattr(convert, "verify_new", lambda _: (_ for _ in ()).throw(OSError("injected interruption")))
         with pytest.raises(OSError, match="interruption"):
-            convert.convert_checkpoint(model, delete_originals=True)
+            convert._convert_flat_checkpoint(model, delete_originals=True)
     side = model.parent / "motion_pool_state" / model.name
     assert len(list(side.glob("rank_*.pt"))) == 2
     transaction.validate_complete(model, 2)
-    assert convert.convert_checkpoint(model, delete_originals=True)["status"] == "already_converted"
+    assert convert._convert_flat_checkpoint(model, delete_originals=True)["status"] == "already_converted"
 
 
 def test_signal_immediately_after_marker_rename_keeps_committed_files(tmp_path, monkeypatch):
@@ -185,34 +186,34 @@ def test_signal_immediately_after_marker_rename_keeps_committed_files(tmp_path, 
     with monkeypatch.context() as context:
         context.setattr(convert.os, "replace", publish_then_interrupt)
         with pytest.raises(KeyboardInterrupt):
-            convert.convert_checkpoint(model, delete_originals=True)
+            convert._convert_flat_checkpoint(model, delete_originals=True)
     transaction.validate_complete(model, 2)
-    assert convert.convert_checkpoint(model, delete_originals=True)["status"] == "already_converted"
+    assert convert._convert_flat_checkpoint(model, delete_originals=True)["status"] == "already_converted"
 
 
 def test_corrupt_new_state_blocks_cleanup(tmp_path):
     model, _ = make_checkpoint(tmp_path / "run")
-    convert.convert_checkpoint(model)
+    convert._convert_flat_checkpoint(model)
     side = model.parent / "motion_pool_state" / model.name
     (side / codec.BASE_FILENAME).write_bytes(b"bad")
     with pytest.raises(ValueError):
-        convert.convert_checkpoint(model, delete_originals=True)
+        convert._convert_flat_checkpoint(model, delete_originals=True)
     assert len(list(side.glob("rank_*.pt"))) == 2
 
 
 def test_mutated_original_blocks_all_cleanup(tmp_path):
     model, _ = make_checkpoint(tmp_path / "run")
-    convert.convert_checkpoint(model)
+    convert._convert_flat_checkpoint(model)
     side = model.parent / "motion_pool_state" / model.name
     (side / "rank_00001.pt").write_bytes(b"changed after conversion")
     with pytest.raises(RuntimeError, match="changed since validation"):
-        convert.convert_checkpoint(model, delete_originals=True)
+        convert._convert_flat_checkpoint(model, delete_originals=True)
     assert len(list(side.glob("rank_*.pt"))) == 2
 
 
 def test_changed_model_and_updated_manifest_still_fail_source_receipt(tmp_path):
     model, _ = make_checkpoint(tmp_path / "run")
-    convert.convert_checkpoint(model)
+    convert._convert_flat_checkpoint(model)
     state = torch.load(model, weights_only=True)
     state["iter"] += 1
     torch.save(state, model)
@@ -221,7 +222,7 @@ def test_changed_model_and_updated_manifest_still_fail_source_receipt(tmp_path):
     manifest["files"][model.name] = transaction.fingerprint(model)
     transaction.write_json(marker, manifest)
     with pytest.raises(ValueError, match="Root model differs"):
-        convert.convert_checkpoint(model, delete_originals=True)
+        convert._convert_flat_checkpoint(model, delete_originals=True)
     assert len(list((model.parent / "motion_pool_state" / model.name).glob("rank_*.pt"))) == 2
 
 

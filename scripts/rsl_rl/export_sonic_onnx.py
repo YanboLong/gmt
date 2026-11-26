@@ -248,8 +248,9 @@ def _resolve_checkpoint_path(
     load_run: str | None,
     checkpoint_pattern: str | None,
 ) -> str:
+    from whole_body_tracking.utils.checkpoint_paths import model_path, checkpoint_candidates
     if checkpoint:
-        path = os.path.abspath(checkpoint)
+        path = str(model_path(os.path.abspath(checkpoint)))
         if not os.path.isfile(path):
             raise FileNotFoundError(f"checkpoint 不存在: {path}")
         return path
@@ -263,11 +264,7 @@ def _resolve_checkpoint_path(
 
     pattern = checkpoint_pattern or "model_*.pt"
     regex = re.compile("^" + pattern.replace(".", r"\.").replace("*", ".*") + "$")
-    candidates = [
-        os.path.join(run_dir, f)
-        for f in os.listdir(run_dir)
-        if regex.match(f) and f.endswith(".pt")
-    ]
+    candidates = [str(p) for p in checkpoint_candidates(run_dir) if regex.match(p.name)]
     if not candidates:
         raise FileNotFoundError(f"在 {run_dir} 下未找到匹配 {pattern!r} 的 checkpoint。")
     return max(candidates, key=os.path.getmtime)
@@ -418,7 +415,7 @@ def main() -> None:
         "--checkpoint",
         type=str,
         default=None,
-        help="model_*.pt 路径（与 --experiment-name/--load-run 二选一）",
+        help="model_N 目录或 model_N.pt 路径（与 --experiment-name/--load-run 二选一）",
     )
     parser.add_argument(
         "--output-dir",
@@ -519,7 +516,8 @@ def main() -> None:
         args.load_run,
         args.checkpoint_pattern,
     )
-    out_dir = os.path.abspath(args.output_dir or os.path.join(os.path.dirname(ckpt_path), "exported"))
+    from whole_body_tracking.utils.checkpoint_paths import run_directory
+    out_dir = os.path.abspath(args.output_dir or str(run_directory(ckpt_path) / "exported"))
 
     print(f"[export] checkpoint: {ckpt_path}")
     print(f"[export] output dir:   {out_dir}")

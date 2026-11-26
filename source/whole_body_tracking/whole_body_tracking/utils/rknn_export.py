@@ -30,8 +30,9 @@ def export_checkpoint_rknn(models: dict[str, Path], checkpoint: str | Path) -> d
     this save, never a directory glob that could pick up stale checkpoints.
     On failure the checkpoint, ONNX and last validated RKNN remain available.
     """
-    checkpoint = Path(checkpoint).resolve()
-    directory = checkpoint.parent / "exported"
+    from whole_body_tracking.utils.checkpoint_paths import model_path, run_directory
+    checkpoint = model_path(checkpoint).resolve()
+    directory = run_directory(checkpoint) / "exported"
     log_path = directory / "rknn_export.log"
     started = time.monotonic()
     try:

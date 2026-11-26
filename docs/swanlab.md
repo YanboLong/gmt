@@ -21,7 +21,7 @@ python -m pip install -e 'source/whole_body_tracking[swanlab]'
 ```bash
 python scripts/train.py --task Tracking-Flat-A3U-Sonic-v1 \
   --logger swanlab --log_project_name GMT --swanlab_mode online \
-  --motion_file /path/to/a3u_all_v1v4_equal.json --viz none
+  --motion_file config/a3u/data.yaml --viz none
 ```
 
 DLC 中使用**包含本次改动的代码目录**，保留现有资源、数据与续训环境变量：

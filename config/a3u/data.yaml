@@ -12,16 +12,20 @@ index: /mnt/workspace/yanbo/src/gmt/data/a3u_all.json
 # weight 为各项的相对目标份额；要么每项都写正数，要么全部省略（按帧数）。
 datasets:
   - path: v1-1105
-    weight: 1
+    weight: 19
   - path: v2-1105
-    weight: 1
+    weight: 19
   - path: v3-1724
-    weight: 1
+    weight: 19
   - path: v4-1117
-    weight: 1
+    weight: 19
+  - path: v5-1125
+    weight: 19
+  - path: v6-1126
+    weight: 5
 
 # 可选：在某项的预算内继续分配子目录份额，最长前缀优先。
-# 例如保留 v1 的 25% 总份额，其中 bones-seed:其余 = 3:1：
+# 例如保留 v1 的 19% 总份额，其中 bones-seed:其余 = 3:1：
 # directory_weights:
 #   v1-1105:
 #     bones-seed: 3
@@ -31,5 +35,5 @@ directory_weights: {}
 # 可选：偏向含特定类别的整条动作，不限制起始帧属于哪种类别。
 # 未配置类别不额外分组；启用时需要元数据与当前 NPZ 匹配的分类清单。
 # category_weights: {walk: 2, run: 1, jump: 1, __other__: 1}
-# category_manifest: /mnt/workspace/yanbo/src/gmt/data/a3u_v1v4_categories.jsonl
+# category_manifest: /mnt/workspace/yanbo/src/gmt/data/a3u_categories.jsonl
 category_weights: null

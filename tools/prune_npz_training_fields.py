@@ -12,6 +12,7 @@ import copy
 import csv
 import fcntl
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -191,6 +192,7 @@ def rewrite(path, records, spans, comment, reserve_bytes, prepared, *, expected=
 
 def normalized_index(d):
     value = copy.deepcopy(d)
+    value.pop('training_identity', None)
     for m in value['motions']:
         m.pop('size_bytes', None)
     return value
@@ -499,6 +501,12 @@ def process(args,root,index_paths,state,db):
         updated=copy.deepcopy(d)
         for m in updated['motions']:
             m['size_bytes']=sizes[m['path']]
+        # Retained ZIP payloads were verified byte-for-byte above. Keep sampler
+        # identity while publishing accurate physical sizes for all consumers.
+        spec=importlib.util.spec_from_file_location('gmt_catalogue_identity',
+            Path(__file__).resolve().parents[1]/'source/whole_body_tracking/whole_body_tracking/utils/motion_catalog_identity.py')
+        identity=importlib.util.module_from_spec(spec);spec.loader.exec_module(identity)
+        identity.preserve_training_identity(json.loads((state/manifest['backups'][str(p)]).read_text()),updated)
         if updated!=d:
             write_json(p,updated)
         if json.loads(p.read_text())!=updated:
