@@ -7,9 +7,10 @@
 
 ## 数据与采样
 
-只维护 `config/a3u/data.yaml`：公共索引、选中的目录、版本/子目录/类别权重都由它定义。
-通过 `GMT_DATA_CONFIG` 选择另一份实验 YAML。`GMT_MOTION_INDEX` 和
-`GMT_SAMPLING_CONFIG` 已停用，残留这些变量会报错，不会静默采用旧配置。
+只维护 `config/a3u/training.yaml`。其中 `data` 包含公共索引、选中的目录及版本/子目录/类别权重，
+其他字段描述实验名称、训练规模、日志、初始化/续训和动作池。通过 `GMT_TRAINING_CONFIG`
+选择另一份实验 YAML。旧 `GMT_DATA_CONFIG`、`GMT_MOTION_INDEX`、`GMT_SAMPLING_CONFIG`
+及 `GMT_AUTO_RESUME_RUN` 已停用，残留时会报错。
 
 当前默认索引是 `/mnt/workspace/yanbo/src/gmt/data/a3u_all.json`，选中 v1-1105、
 v2-1105、v3-1724、v4-1117、v5-1125、v6-1126；v1～v5 各 19%，v6 为 5%。
@@ -36,7 +37,7 @@ v2-1105、v3-1724、v4-1117、v5-1125、v6-1126；v1～v5 各 19%，v6 为 5%。
 
 ## Checkpoint 保存与恢复
 
-默认 `agent.save_interval=500`，训练结束也尝试保存。每次恢复点为一个普通目录：
+默认 `save_interval: 500`，训练结束也尝试保存。每次恢复点为一个普通目录：
 
 ```text
 logs/rsl_rl/a3u_flat_sonic_v1/<run>/
@@ -85,70 +86,101 @@ CPFS 保持挂载 `/cpfs01/user/S0`，脚本检查并建立 `/mnt/workspace/yanb
 默认代码根是启动脚本所在仓库，`env -u GMT_CODE` 防止继承旧镜像路径。
 现有环境镜像可复用，但共享副本必须已经包含想运行的代码；本地 commit 不等于远端部署。
 
-常用环境变量：
+### test03：从已有权重初始化新实验
 
-- `GMT_NUM_ENVS=12288`：每卡环境数。
-- `GMT_POOL_INTERVAL_ITERATIONS=250`：换池间隔，单位是成功完成的 PPO 更新。
-- `GMT_NATIVE_SYNC_INTERVAL_ITERATIONS=200`：全库采样统计同步间隔。
-- `GMT_MAX_ITERATIONS=100000`：**普通模式为本次执行的更新数；自动恢复模式为累计总目标。**
-- `GMT_DATA_CONFIG`：默认 `<代码目录>/config/a3u/data.yaml`，更换配置用绝对路径。
-- `GMT_RUN_NAME=a3u_sonic_v1_nativepool`：普通模式时间戳后的名字；自动模式使用固定 run 名。
-- `GMT_LOGGER=tensorboard`：也可选 `wandb`、`swanlab`，相应 SDK 和账号配置需在运行环境可用。
-- `GMT_LOG_PROJECT_NAME`：W&B / SwanLab 项目名。
-- `GMT_LOGS`：默认 `/cpfs01/user/S0/yanbo/src/gmt/logs/rsl_rl`，会再追加实验目录和 run。
-- `GMT_DIST_TIMEOUT_SECONDS=7200`：此 shell 启动器的进程组超时；底层默认是 1800 秒。
-- `GMT_PYTHON`：默认共享 `yanbo/envs/gmt_newton/bin/python`。
-- `GMT_RKNN_PYTHON`：默认共享 `yanbo/miniconda3/envs/rknn/bin/python`，启动前检查 Toolkit 可用性。
-
-在 shell 脚本末尾追加 Hydra 参数，例如 `agent.save_interval=250`、
-`env.commands.motion.max_motions_per_rank=2048`、`env.commands.motion.max_frames_per_rank=6000000`。
-这些参数覆盖脚本默认值；新增环境变量名不会自动成为参数，必须使用脚本已有入口。
-NCCL/eRDMA 设置沿用平台环境，不硬编码网卡；torchrun 内部重启次数为 0，自动重试由 DLC 管理。
-
-### 从头训练
-
-```bash
-env -u GMT_CODE -u GMT_RESUME_RUN -u GMT_CHECKPOINT -u GMT_AUTO_RESUME_RUN \
-  GMT_AUTO_RESUME=0 \
-  GMT_NUM_ENVS=12288 \
-  GMT_POOL_INTERVAL_ITERATIONS=250 \
-  GMT_MAX_ITERATIONS=100000 \
-  GMT_RUN_NAME=a3u_v1_v1v6_fresh \
-  GMT_LOGGER=tensorboard \
-  bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt-test02-20261117-nativepool-v1/dlc_scripts/launch_a3u_sonic_v1.sh
-```
-
-日志位于 `logs/rsl_rl/a3u_flat_sonic_v1/<时间戳>_a3u_v1_v1v6_fresh/`。
-这条命令每次都是从头训练；若直接让 DLC 重试相同命令，也会从头开始。
-当前自动恢复模式不支持在没有任何 checkpoint 时自动从头初始化。
-
-### 指定 checkpoint 续训，并在之后的 DLC 重启时自动恢复
-
-以下把旧 run 的 model_79000 作为首次启动的来源，在一个新固定 run 中续训到累计 100000 轮。
-选择尚未使用的 `GMT_AUTO_RESUME_RUN` 名字，才能保证首次从指定模型开始。
+当前 `training.yaml` 已配置父模型 `model_79000`、每卡 12,288 环境、总目标 100,000 轮、
+每 500 轮保存、250 轮换池和 TensorBoard。部署到独立 test03 目录后，DLC 命令为：
 
 ```bash
 env -u GMT_CODE \
-  GMT_AUTO_RESUME=1 \
-  GMT_AUTO_RESUME_RUN=2026-11-26_gmt_v1_v1v6_resume79000 \
-  GMT_RESUME_RUN=2026-11-20_gmt_test02_storage_safe_resume26500 \
-  GMT_CHECKPOINT=model_79000 \
-  GMT_NUM_ENVS=12288 \
-  GMT_POOL_INTERVAL_ITERATIONS=250 \
-  GMT_MAX_ITERATIONS=100000 \
-  GMT_LOGGER=tensorboard \
-  bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt-test02-20261117-nativepool-v1/dlc_scripts/launch_a3u_sonic_v1.sh
+  bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt-test03-20261126-weights-init/dlc_scripts/launch_a3u_sonic_v1.sh
 ```
 
-日志写入 `logs/rsl_rl/a3u_flat_sonic_v1/2026-11-26_gmt_v1_v1v6_resume79000/`。
-优先选择这个固定目录中最新、完整且校验通过的 checkpoint，跳过损坏/未完成的新候选；
-只有该目录无可用恢复点时，才使用 `GMT_RESUME_RUN` + `GMT_CHECKPOINT`。
-因此保留来源变量不会在每次重启都回退到 79000。无可用来源时直接失败，不随机初始化模型。
-不要让两个作业同时写同一固定 run。当前六版本 YAML 与旧四版本 checkpoint 不同，会重建采样统计。
+若终端或 DLC 环境仍设置了旧 `GMT_AUTO_RESUME_RUN` 等停用变量，先移除；不要再手填固定 run 日期。
+首次启动生成北京时间 `YYYY-MM-DD_HH-MM-SS_gmt_test03_init79000`，日志位于：
 
-如果只要普通续训而不自动选择新恢复点：设 `GMT_AUTO_RESUME=0`，并提供
-`GMT_RESUME_RUN`、`GMT_CHECKPOINT`；它创建新的时间戳日志目录。
-此时 `GMT_MAX_ITERATIONS=10000` 表示从恢复位置再执行 10000 次更新，而不是训练到第 10000 轮。
+```text
+/mnt/workspace/yanbo/src/gmt/logs/rsl_rl/a3u_flat_sonic_v1/<时间戳>_gmt_test03_init79000/
+```
+
+父模型只加载 actor、critic 和配套归一化，不加载父模型优化器、学习率、训练轮数、
+采样统计、动作池或随机数状态。新学习率取当前任务配置，训练及采样调度从 0 开始。
+critic 归一化保留是为了匹配已有 critic 的输入尺度；策略噪声参数也会随权重保留。
+不额外启用学习率 warmup，也不冻结 actor 单独预热 critic。池内采样原有
+`motion_sampling_warmup_s=150`、`motion_sampling_ramp_s=1000` 从零开始，单位是仿真时间；
+24 步/轮、50 Hz 时约为 313 轮预热，再约 2083 轮渐变，和学习率 warmup 不同。
+
+`init_checkpoint` 可填其他 `.pt` 或 `model_N/`，父模型的卡数、数据无需与新实验一致，
+模型键、维度和归一化仍须兼容。目录形式会校验主模型清单摘要，不读取父模型的采样辅助文件。
+首次初始化来源、SHA256、源轮数及新学习率记录在 `initialization.json`，并写入后续 checkpoint。
+
+### 新实验、续训和自动重启
+
+按实验意图修改同一个 YAML：
+
+```yaml
+# 随机从头训练
+init_checkpoint: null
+resume_run: null
+checkpoint: latest
+```
+
+```yaml
+# 完整续训：填写日志中实际已有的 run 目录名
+init_checkpoint: null
+resume_run: 2026-11-20_gmt_test02_storage_safe_resume26500
+checkpoint: latest
+max_iterations: 100000
+```
+
+`resume_run` 与 `init_checkpoint` 互斥。续训复用原 run 的目录和曲线，`checkpoint` 也可指定
+`model_N`；若该目录已有更新的完整 checkpoint，会拒绝回退，避免覆盖未来保存点。
+`max_iterations` 始终是使用此 YAML 入口的**累计总目标**，不是本次再训练多少轮。
+需要改变数据/权重时直接修改 `data`，学习状态仍恢复，采样是否恢复按前述兼容规则判断。
+
+`auto_resume: true` 根据 DLC 任务身份把首次创建的实际 run 绑定在
+`<log_root>/<experiment>/_launches/<任务ID>.json`，使用文件锁和原子写入。
+同一个 DLC 任务自动重启时优先恢复自己的最新完整 checkpoint，不再次初始化父模型。
+新 DLC 任务即使 `run_name` 相同，也创建新的时间戳 run，不按名字猜测其他实验的最新目录。
+
+尚未成功保存 checkpoint 就重启时，可在同一 run 重做初始化，但父模型 SHA 必须一致。
+已有保存点全部损坏、绑定 JSON 损坏或绑定的 run 目录丢失会报错，不静默清零。
+存在完整子 checkpoint 后不再依赖父模型文件。完整恢复仍应保持相同分布式卡数。
+不要让两个活跃任务同时写同一个 resume_run。
+
+本地没有 DLC 身份时，`auto_resume` 不自动查找同名旧实验；可用 `resume_run` 指定恢复，
+或为同一个本地实验设置稳定的 `GMT_LAUNCH_ID`。新实验应换新的身份；设 `auto_resume: false`
+则不建立任务绑定。每次非续训启动仍加时间戳。
+
+### 修改参数与查看生效配置
+
+```bash
+# 本地只查看解析结果，不启动训练；580 默认路径需先改为本地可访问的路径。
+python scripts/train.py --config config/a3u/training.yaml --print-config
+
+# 使用另一份实验 YAML，或临时覆盖少量参数。
+GMT_TRAINING_CONFIG=/绝对路径/my_training.yaml \
+  GMT_NUM_ENVS=12288 GMT_POOL_INTERVAL_ITERATIONS=125 GMT_LOGGER=swanlab \
+  bash dlc_scripts/launch_a3u_sonic_v1.sh
+```
+
+优先级为显式 CLI > GMT 环境变量 > YAML > task 默认值。常用环境覆盖有
+`GMT_NUM_ENVS`、`GMT_MAX_ITERATIONS`、`GMT_SAVE_INTERVAL`、`GMT_SEED`、`GMT_RUN_NAME`、
+`GMT_POOL_INTERVAL_ITERATIONS`、`GMT_NATIVE_SYNC_INTERVAL_ITERATIONS`、`GMT_LOGGER`、
+`GMT_LOG_PROJECT_NAME` 和 `GMT_LOGS`。`GMT_INIT_CHECKPOINT`、`GMT_RESUME_RUN`、
+`GMT_CHECKPOINT`、`GMT_AUTO_RESUME` 也可覆盖 YAML；不要残留另一个实验的环境设置。
+正式实验推荐把选择写进 YAML，便于审查和复现。
+
+在 shell 脚本末尾可追加 CLI/Hydra 参数，例如 `--num_envs 128` 或
+`agent.algorithm.learning_rate=0.00002`。任务特有的少量差异也可写入 YAML 的 `overrides`。
+`params/experiment.json` 保存解析配置、显式 CLI 与实际 run；`params/env.*` 和 `params/agent.*`
+保存展开后的全量实际配置。修改源 YAML 不会热更新当前进程。
+
+运行环境参数仍通过环境设置：`GMT_PYTHON` 默认共享 `yanbo/envs/gmt_newton/bin/python`，
+`GMT_RKNN_PYTHON` 默认共享 `yanbo/miniconda3/envs/rknn/bin/python`，启动前检查 Toolkit。
+`GMT_DIST_TIMEOUT_SECONDS` 此启动器默认 7200 秒。NCCL/eRDMA 沿用平台环境，不硬编码网卡；
+torchrun 内部重启次数为 0，自动重试由 DLC 管理。2026-11-20 test02 的固定 run 命令属于历史入口，
+不要把它的 `GMT_AUTO_RESUME_RUN` 设置搬进新版 test03 命令。
 
 ## 日志和写盘降级
 

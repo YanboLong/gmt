@@ -353,22 +353,46 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     initialize_distributed(env_cfg.sim.device)
     from whole_body_tracking.utils.storage_safety import storage_guard
     auto_resume = os.environ.get("GMT_AUTO_RESUME", "0") == "1"
-    if auto_resume:
+    experiment = json.loads(os.environ["GMT_EXPERIMENT_CONFIG_JSON"]) if os.environ.get("GMT_EXPERIMENT_CONFIG_JSON") else None
+    initial_checkpoint = getattr(agent_cfg, "init_checkpoint", None)
+    if initial_checkpoint:
+        if _supermimic or agent_cfg.resume:
+            raise ValueError("--init_checkpoint supports fresh RSL-RL experiments; do not combine it with --resume")
+        if getattr(agent_cfg.policy, "command_encoder_checkpoint_path", ""):
+            raise ValueError("--init_checkpoint cannot be combined with a separate command encoder checkpoint")
+    if experiment is not None:
+        from whole_body_tracking.utils.distributed import require_same
+        from whole_body_tracking.utils.experiment_run import dlc_launch_id, resolve_experiment_run
+
+        require_same(experiment, "experiment configuration")
+        resume_path, log_dir = rank_zero_call(lambda: resolve_experiment_run(
+            log_root_path, agent_cfg.run_name, int(os.environ.get("WORLD_SIZE", "1")),
+            initial_checkpoint=initial_checkpoint,
+            resume_run=agent_cfg.load_run if agent_cfg.resume else None,
+            checkpoint=agent_cfg.load_checkpoint if agent_cfg.resume else "latest",
+            auto_resume=auto_resume, launch_id=dlc_launch_id()))
+        print(f"[Experiment] {'resume=' + resume_path if resume_path else 'new experiment at iteration 0'}; "
+              f"run={log_dir}", flush=True)
+    elif auto_resume:
         from whole_body_tracking.utils.checkpoint_transaction import resolve_auto_resume
         resume_path, log_dir = rank_zero_call(lambda: resolve_auto_resume(
             log_root_path, os.environ.get("GMT_AUTO_RESUME_RUN", ""),
             os.environ.get("GMT_RESUME_RUN", ""), os.environ.get("GMT_CHECKPOINT", ""),
-            int(os.environ.get("WORLD_SIZE", "1"))))
+            int(os.environ.get("WORLD_SIZE", "1")), initial_checkpoint=initial_checkpoint))
         rank_zero_call(lambda: storage_guard(log_dir).run("run directory", lambda: Path(log_dir).mkdir(
             parents=True, exist_ok=True)))
-        print(f"[Resume] automatic recovery: {resume_path}; stable run: {log_dir}", flush=True)
+        print(f"[Resume] {'automatic recovery: ' + resume_path if resume_path else 'new weights initialization'}; "
+              f"stable run: {log_dir}", flush=True)
     elif agent_cfg.resume:
         resume_path = rank_zero_call(
             lambda: _gmt_get_resume_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         )
         print(f"[INFO]: Resume checkpoint: {resume_path}", flush=True)
+    elif initial_checkpoint:
+        from whole_body_tracking.utils.checkpoint_initialization import inspect_initial_checkpoint
+        rank_zero_call(lambda: inspect_initial_checkpoint(initial_checkpoint))
     # specify directory for logging runs: {time-stamp}_{run_name}
-    if not auto_resume:
+    if experiment is None and not auto_resume:
         log_dir = _gmt_make_synced_log_dir(log_root_path, agent_cfg.run_name or "")
     print(f"[INFO] Run log directory: {log_dir}", flush=True)
 
@@ -447,12 +471,28 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         if resume_path is not None:
             print(f"[INFO]: Loading model checkpoint from: {resume_path}")
             runner.load(resume_path)
+        elif initial_checkpoint:
+            from whole_body_tracking.utils.distributed import all_rank_call, require_same
+            from whole_body_tracking.utils.checkpoint_initialization import write_initialization_receipt
+            initialization = all_rank_call(lambda: runner.initialize_from_checkpoint(initial_checkpoint))
+            require_same(initialization["sha256"], "initialization checkpoint")
+            rank_zero_call(lambda: storage_guard(log_dir).run(
+                "initialization receipt", lambda: write_initialization_receipt(log_dir, initialization)))
         elif not _supermimic:
             runner.maybe_load_external_command_encoder()
 
         # dump the configuration into log-directory（仅 rank 0 写盘，避免多进程重复建目录/写文件）
         if _gmt_torch_rank() == 0:
             storage_guard(log_dir).run("training config", lambda: dump_train_configs(log_dir, env_cfg, agent_cfg))
+        if experiment is not None:
+            def write_experiment_config():
+                from whole_body_tracking.utils.checkpoint_transaction import write_json
+                directory = Path(log_dir, "params")
+                directory.mkdir(parents=True, exist_ok=True)
+                write_json(directory / "experiment.json", dict(
+                    experiment, actual_run=Path(log_dir).name, resume_checkpoint=resume_path,
+                    effective_num_envs=env_cfg.scene.num_envs, effective_max_iterations=agent_cfg.max_iterations))
+            rank_zero_call(lambda: storage_guard(log_dir).run("experiment config", write_experiment_config))
 
         # Keep initialization/JIT startup separate from synchronized iteration timing.
         training_start = time.perf_counter()

@@ -19,21 +19,24 @@ python -m pip install -e 'source/whole_body_tracking[swanlab]'
 不要把密钥写进启动脚本、配置文件或 Git。
 
 ```bash
-python scripts/train.py --task Tracking-Flat-A3U-Sonic-v1 \
-  --logger swanlab --log_project_name GMT --swanlab_mode online \
-  --motion_file config/a3u/data.yaml --viz none
+python scripts/train.py --config config/a3u/training.yaml \
+  --logger swanlab --log_project_name GMT --swanlab_mode online --viz none
 ```
 
-DLC 中使用**包含本次改动的代码目录**，保留现有资源、数据与续训环境变量：
+DLC 中使用包含本次改动的代码目录，默认读取其中 `config/a3u/training.yaml`：
 
 ```bash
 GMT_LOGGER=swanlab GMT_LOG_PROJECT_NAME=GMT SWANLAB_MODE=online \
   bash /path/to/updated-gmt/dlc_scripts/launch_a3u_sonic_v1.sh
 ```
 
-脚本仍支持 `GMT_AUTO_RESUME`、`GMT_AUTO_RESUME_RUN`、`GMT_RESUME_RUN`、
-`GMT_CHECKPOINT` 等原有续训设置。SwanLab 实验恢复与模型 checkpoint 恢复是两件事；
-设置实验 ID 不会自动加载模型。现有远端发布目录尚不会因修改本地仓库而更新。
+也可直接在 YAML 设置 `logger: swanlab`、`log_project_name`。首次新实验自动加北京时间，
+同一 DLC 任务自动重启保留实际 run；完整续训使用 YAML 的 `resume_run` 与 `checkpoint`。
+旧 `GMT_AUTO_RESUME_RUN` 已停用。SwanLab 实验恢复与模型 checkpoint 恢复是两件事；
+设置 SwanLab 实验 ID 不会自动加载模型。修改本地仓库不会自动更新远端代码。
+
+YAML 默认从 79000 权重初始化 test03；若想改变初始化/续训方式，应同时调整相应字段，
+而不是只更换 logger。数据范围与权重位于同一文件的 `data` 字段，路径按本次运行环境配置。
 
 无账号离线验证可用 `--swanlab_mode offline` 或 `SWANLAB_MODE=offline`。
 离线数据可用 SwanLab 官方 `swanlab sync` 工具同步，训练适配器不会自动上传离线测试。

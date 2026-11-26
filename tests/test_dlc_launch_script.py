@@ -14,9 +14,12 @@ Exercise DLC argument construction without mounting CPFS or starting workers.
 
 import os
 from pathlib import Path
+import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
+
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,14 +32,23 @@ class DlcLaunchScriptTests(unittest.TestCase):
             (root / 'scripts').mkdir()
             (root / 'scripts/train_dlc.py').touch()
             arguments = root / 'args'
-            data_config = root / 'config/a3u/data.yaml'
+            data_config = root / 'config/a3u/training.yaml'
             data_config.parent.mkdir(parents=True)
-            data_config.write_text('index: shared.json\ndatasets: [{path: v1, weight: 1}]\n')
+            data_config.write_text('data: {index: shared.json, datasets: [{path: v1, weight: 1}]}\n')
+            (root / 'scripts/_training_config.py').write_bytes((ROOT / 'scripts/_training_config.py').read_bytes())
+            capture = root / 'capture.py'
+            capture.write_text('import os,sys\nfrom pathlib import Path\n'
+                               'sys.path.insert(0, str(Path(__file__).parent / "scripts"))\n'
+                               'from _training_config import expand_training_config\n'
+                               'args=sys.argv[2:]\nboundary=args.index("--")\n'
+                               'expanded,env,cfg=expand_training_config(args[boundary+1:])\n'
+                               'Path(os.environ["GMT_TEST_ARGS"]).write_text("\\n".join(args[:boundary+1]+expanded))\n')
             python = root / 'python'
             python.write_text('#!/usr/bin/env bash\n'
                               'if [[ "$1" == - ]]; then cat >/dev/null; exit 0; fi\n'
                               'if [[ "$1" == */resilient_tee.py ]]; then cat; exit 0; fi\n'
-                              'if [[ "$1" == scripts/train_dlc.py ]]; then printf "%s\\n" "$@" > "$GMT_TEST_ARGS"; fi\n')
+                              f'if [[ "$1" == */_training_config.py ]]; then exec {shlex.quote(sys.executable)} "$@"; fi\n'
+                              f'if [[ "$1" == scripts/train_dlc.py ]]; then exec {shlex.quote(sys.executable)} {shlex.quote(str(capture))} "$@"; fi\n')
             python.chmod(0o700)
             env = {key: value for key, value in os.environ.items() if not key.startswith('GMT_')}
             env.update(GMT_CODE=str(root), GMT_CPFS=str(root), GMT_PYTHON=str(python),
@@ -54,36 +66,36 @@ class DlcLaunchScriptTests(unittest.TestCase):
         self.assertEqual(args[args.index('--nproc-per-node') + 1], '8')
         self.assertEqual(args[args.index('--num_envs') + 1], '12288')
         self.assertEqual(args[args.index('--resume') + 1], 'false')
-        self.assertIn('env.commands.motion.pool_sampling_strategy=s0_native', args)
+        self.assertIn('env.commands.motion.pool_sampling_strategy="s0_native"', args)
         self.assertIn('env.commands.motion.pool_interval_iterations=250', args)
         self.assertIn('env.commands.motion.native_sync_interval_iterations=200', args)
         self.assertFalse(any(a.startswith('env.commands.motion.sampling_config=') for a in args))
         self.assertFalse(any('pool_replacement_fraction' in a or 'pool_resume_replan' in a for a in args))
 
-    def test_auto_resume_requires_stable_run_and_keeps_bootstrap(self):
-        args = self.launch({'GMT_AUTO_RESUME': '1', 'GMT_AUTO_RESUME_RUN': 'recovery-test',
+    def test_auto_resume_uses_job_identity_and_keeps_explicit_resume(self):
+        args = self.launch({'GMT_AUTO_RESUME': '1',
                             'GMT_RESUME_RUN': 'original', 'GMT_CHECKPOINT': 'model_26500.pt'})
         self.assertEqual(args[args.index('--checkpoint') + 1], 'model_26500.pt')
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.launch({'GMT_AUTO_RESUME': '1'})
+        self.launch({'GMT_AUTO_RESUME': '1'})
 
     def test_default_entry_uses_only_one_yaml(self):
         args = self.launch()
-        self.assertTrue(args[args.index('--motion_file') + 1].endswith('/config/a3u/data.yaml'))
+        self.assertTrue(args[args.index('--motion_file') + 1].endswith('/config/a3u/training.yaml'))
         self.assertFalse(any(a.startswith('env.commands.motion.sampling_config=') for a in args))
 
     def test_legacy_configuration_variables_fail_with_migration_message(self):
-        for key in ('GMT_MOTION_INDEX', 'GMT_SAMPLING_CONFIG'):
+        for key in ('GMT_MOTION_INDEX', 'GMT_SAMPLING_CONFIG', 'GMT_DATA_CONFIG', 'GMT_AUTO_RESUME_RUN'):
             with self.subTest(variable=key), self.assertRaises(subprocess.CalledProcessError) as caught:
                 self.launch({key: 'old-file'})
-            self.assertIn('GMT_DATA_CONFIG', caught.exception.stderr)
+            self.assertIn('GMT_TRAINING_CONFIG', caught.exception.stderr)
 
-    def test_explicit_data_yaml_is_forwarded(self):
+    def test_explicit_experiment_yaml_is_forwarded(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'experiment.yaml'
-            path.write_text('index: shared.json\ndatasets: [{path: v1, weight: 1}]\n')
-            args = self.launch({'GMT_DATA_CONFIG': str(path)})
+            path.write_text('data: {index: shared.json, datasets: [{path: v1, weight: 1}]}\nnum_envs: 256\n')
+            args = self.launch({'GMT_TRAINING_CONFIG': str(path)})
             self.assertEqual(args[args.index('--motion_file') + 1], str(path))
+            self.assertEqual(args[args.index('--num_envs') + 1], '256')
 
     def test_resume_and_schedule_overrides_are_forwarded(self):
         args = self.launch({'GMT_RESUME_RUN': 'previous-run', 'GMT_CHECKPOINT': 'model_500.pt',
@@ -94,6 +106,16 @@ class DlcLaunchScriptTests(unittest.TestCase):
             self.assertEqual(args[args.index(option) + 1], expected)
         self.assertIn('env.commands.motion.pool_interval_iterations=125', args)
         self.assertIn('env.commands.motion.native_sync_interval_iterations=100', args)
+
+    def test_weights_initialization_and_automatic_recovery(self):
+        args = self.launch({'GMT_INIT_CHECKPOINT': '/models/model_79000',
+                            'GMT_AUTO_RESUME': '1'})
+        self.assertEqual(args[args.index('--init_checkpoint') + 1], '/models/model_79000')
+        self.assertEqual(args[args.index('--resume') + 1], 'false')
+        self.assertNotIn('--load_run', args)
+        for conflict in ('GMT_RESUME_RUN', 'GMT_CHECKPOINT'):
+            with self.subTest(conflict=conflict), self.assertRaises(subprocess.CalledProcessError):
+                self.launch({'GMT_INIT_CHECKPOINT': '/models/parent.pt', conflict: 'old'})
 
 
 if __name__ == '__main__':

@@ -109,6 +109,23 @@ def save_checkpoint(runner, path):
     published = []
     committed = False
     published_manifest = None
+
+    def existing_target():
+        if not destination.exists() and not destination.is_symlink():
+            return None
+        try:
+            validate_complete(destination, world)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
+            return False, f'{type(error).__name__}: {error}'
+        return True, None
+
+    def repeat_or_skip(status):
+        valid, error = status
+        if not valid:
+            print(f'[Checkpoint][rank={rank}] ALL ranks skip occupied invalid target {destination}: '
+                  f'{error}; existing files preserved; retry at a later iteration', flush=True)
+        return valid
+
     try:
         def prepare():
             if not guard.ready():
@@ -116,16 +133,20 @@ def save_checkpoint(runner, path):
             if free_bytes(path.parent) < guard.reserve + int(getattr(runner, '_last_checkpoint_bytes', 2 * 1024**3)):
                 raise StorageUnavailable('insufficient space for checkpoint plus reserve')
             if rank == 0:
-                stage.mkdir(parents=True)
                 # Never overwrite an existing recovery point, including a damaged one.
-                if destination.exists():
-                    raise FileExistsError(f'Checkpoint directory already exists: {destination}')
+                existing = existing_target()
+                if existing is not None:
+                    return existing
+                stage.mkdir(parents=True)
         # A repeated final save of an already committed iteration is harmless.
-        exists = rank_zero_call(lambda: marker.is_file())
-        if exists:
-            rank_zero_call(lambda: validate_complete(destination, world))
-            return True
-        _vote(prepare)
+        # A corrupt old point can be encountered again after rollback. Preserve
+        # it for inspection, and let the runner retry saving a later iteration.
+        existing = rank_zero_call(existing_target)
+        if existing is not None:
+            return repeat_or_skip(existing)
+        prepared = _vote(prepare)
+        if prepared[0] is not None:
+            return repeat_or_skip(prepared[0])
 
         # Capture each rank exactly once. Rank 0 supplies a lossless shared base;
         # peers store their exact bit differences, never averaged counters.
@@ -174,6 +195,12 @@ def save_checkpoint(runner, path):
             nonlocal committed, published_manifest
             if rank != 0:
                 return
+            # Recheck after slow serialization. As elsewhere in this writer,
+            # publication assumes one writer per run; external concurrent
+            # filesystem mutation is not synchronized by this check.
+            existing = existing_target()
+            if existing is not None:
+                return existing
             manifest = checkpoint_manifest(path.name, runner.current_learning_iteration, world, files,
                                            motion is not None, native_base=base_name)
             manifest['layout'] = 'directory'
@@ -185,7 +212,9 @@ def save_checkpoint(runner, path):
             published.append(destination)
             committed = True
             fsync_directory(path.parent)
-        _vote(commit)
+        publication = _vote(commit)
+        if publication[0] is not None:
+            return repeat_or_skip(publication[0])
         committed = True
         runner._last_checkpoint_bytes = total
         guard.blocked = False
@@ -298,9 +327,11 @@ def read_sampling_checkpoint(path, rank, manifest=None):
     return state
 
 
-def resolve_auto_resume(log_root, run_id, bootstrap_run, checkpoint, world_size):
+def resolve_auto_resume(log_root, run_id, bootstrap_run, checkpoint, world_size, *, initial_checkpoint=None):
     if not run_id or Path(run_id).name != run_id or run_id in ('.', '..'):
         raise ValueError('GMT_AUTO_RESUME_RUN must be a single stable directory name')
+    if initial_checkpoint and (bootstrap_run or checkpoint):
+        raise ValueError('Weights initialization cannot be combined with a resume bootstrap')
     target = Path(log_root) / run_id
     candidates = []
     for p in checkpoint_candidates(target):
@@ -313,6 +344,15 @@ def resolve_auto_resume(log_root, run_id, bootstrap_run, checkpoint, world_size)
             return str(path), str(target)
         except (OSError, ValueError, KeyError, TypeError) as error:
             print(f'[Resume] Ignore incomplete/corrupt checkpoint {path}: {error}', flush=True)
+    if initial_checkpoint:
+        if candidates or any(target.glob('model_*')):
+            raise ValueError('No valid checkpoint in this run; refusing to restart weights initialization at step 0')
+        from .checkpoint_initialization import inspect_initial_checkpoint
+        parent = inspect_initial_checkpoint(initial_checkpoint)
+        receipt = target / 'initialization.json'
+        if receipt.exists() and json.loads(receipt.read_text()).get('sha256') != parent['sha256']:
+            raise ValueError('Initialization parent differs from this run; use a new GMT_AUTO_RESUME_RUN')
+        return None, str(target)
     if not bootstrap_run or not re.fullmatch(r'model_\d+(?:\.pt)?', checkpoint or ''):
         raise ValueError('No committed checkpoint: supply explicit GMT_RESUME_RUN and GMT_CHECKPOINT bootstrap')
     if Path(bootstrap_run).name != bootstrap_run:

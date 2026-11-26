@@ -465,6 +465,12 @@ class RslRlOnPolicyRunnerCfg:
     resume: bool = False
     """Whether to resume. Default is False."""
 
+    init_checkpoint: str | None = None
+    """Initialize policy/value and normalizers, with new optimizers/sampling and iteration 0."""
+
+    iterations_are_total: bool = False
+    """Treat max_iterations as the final experiment iteration, including manual resume."""
+
     load_run: str = ".*"
     """The run directory to load. Default is ".*" (all).
 

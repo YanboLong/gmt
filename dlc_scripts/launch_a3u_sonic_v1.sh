@@ -5,22 +5,16 @@ set -euo pipefail
 export GMT_CPFS="${GMT_CPFS:-/cpfs01/user/S0}"
 export GMT_CODE="${GMT_CODE:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 GMT_PYTHON="${GMT_PYTHON:-$GMT_CPFS/yanbo/envs/gmt_newton/bin/python}"
-GMT_LOGS="${GMT_LOGS:-$GMT_CPFS/yanbo/src/gmt/logs/rsl_rl}"
-# One YAML selects indexed motions and all sampling shares.
-if [[ -n "${GMT_MOTION_INDEX:-}" || -n "${GMT_SAMPLING_CONFIG:-}" ]]; then
-  echo "请移除 GMT_MOTION_INDEX/GMT_SAMPLING_CONFIG；统一在 GMT_DATA_CONFIG 指定的 YAML 中配置索引和权重" >&2
+# One YAML describes the experiment, including its indexed data and weights.
+if [[ -n "${GMT_MOTION_INDEX:-}" || -n "${GMT_SAMPLING_CONFIG:-}" || -n "${GMT_DATA_CONFIG:-}" || -n "${GMT_AUTO_RESUME_RUN:-}" ]]; then
+  echo "请移除旧配置变量；统一使用 GMT_TRAINING_CONFIG 和 training.yaml 中的 data/run_name/resume_run" >&2
   exit 1
 fi
-GMT_DATA_CONFIG="${GMT_DATA_CONFIG:-$GMT_CODE/config/a3u/data.yaml}"
+GMT_TRAINING_CONFIG="${GMT_TRAINING_CONFIG:-$GMT_CODE/config/a3u/training.yaml}"
 export GMT_RKNN_PYTHON="${GMT_RKNN_PYTHON:-$GMT_CPFS/yanbo/miniconda3/envs/rknn/bin/python}"
 
 export PYTHONUNBUFFERED=1
 export OMP_NUM_THREADS=1
-export GMT_AUTO_RESUME="${GMT_AUTO_RESUME:-0}"
-if [[ "$GMT_AUTO_RESUME" == 1 && -z "${GMT_AUTO_RESUME_RUN:-}" ]]; then
-  echo "GMT_AUTO_RESUME=1 requires a stable GMT_AUTO_RESUME_RUN directory name" >&2
-  exit 1
-fi
 export GMT_DIST_TIMEOUT_SECONDS="${GMT_DIST_TIMEOUT_SECONDS:-7200}"
 
 test -x "$GMT_PYTHON" || { echo "找不到 Python：$GMT_PYTHON"; exit 1; }
@@ -29,8 +23,8 @@ test -f "$GMT_CODE/scripts/train_dlc.py" || {
   exit 1
 }
 test -x "$GMT_RKNN_PYTHON" || { echo "找不到独立 RKNN 转换环境：$GMT_RKNN_PYTHON"; exit 1; }
-test -s "$GMT_DATA_CONFIG" || {
-  echo "找不到数据配置：$GMT_DATA_CONFIG"
+test -s "$GMT_TRAINING_CONFIG" || {
+  echo "找不到实验配置：$GMT_TRAINING_CONFIG"
   exit 1
 }
 
@@ -70,30 +64,22 @@ if marker.exists():
             temporary.unlink(missing_ok=True)
 PY
 
+# Validate configuration before starting 32 processes. This helper imports no
+# torch/simulator; environment overrides are resolved identically in workers.
+GMT_LOGS="$("$GMT_PYTHON" "$GMT_CODE/scripts/_training_config.py" --config "$GMT_TRAINING_CONFIG" --print-log-root "$@")"
+
 # 每个节点单独落盘控制台输出；TensorBoard 和模型仍由训练入口管理。
 GMT_CONSOLE_DIR="$GMT_LOGS/_dlc_console/${MASTER_ADDR:?DLC 未设置 MASTER_ADDR}"
 GMT_CONSOLE_LOG="$GMT_CONSOLE_DIR/node_${RANK:?DLC 未设置 RANK}.log"
 exec > >("$GMT_PYTHON" "$GMT_CODE/tools/resilient_tee.py" "$GMT_CONSOLE_LOG") 2>&1
 date -Iseconds
-printf 'Code: %s\nData config: %s\nConsole log: %s\n' \
-  "$GMT_CODE" "$GMT_DATA_CONFIG" "$GMT_CONSOLE_LOG"
+printf 'Code: %s\nTraining config: %s\nConsole log: %s\n' \
+  "$GMT_CODE" "$GMT_TRAINING_CONFIG" "$GMT_CONSOLE_LOG"
 cd "$GMT_CODE"
 
 # Fail early if the shared converter cannot run in this image. It never imports
 # Toolkit2 into the training environment, and never installs dependencies here.
 CUDA_VISIBLE_DEVICES="" "$GMT_RKNN_PYTHON" -I tools/convert_onnx_to_rknn.py --check-install
-
-# Resume model/optimizer/iteration with today's index and sampling config. The
-# runner restores compatible sampling statistics and rebuilds incompatible ones.
-resume_args=(--resume false)
-if [[ -n "${GMT_RESUME_RUN:-}" ]]; then
-  resume_args=(--resume true --load_run "$GMT_RESUME_RUN" --checkpoint "${GMT_CHECKPOINT:-model_.*.pt}")
-fi
-
-logger_args=()
-if [[ -n "${GMT_LOG_PROJECT_NAME:-}" ]]; then
-  logger_args+=(--log_project_name "$GMT_LOG_PROJECT_NAME")
-fi
 
 exec "$GMT_PYTHON" scripts/train_dlc.py \
   --nnodes "${WORLD_SIZE:?DLC 未设置 WORLD_SIZE}" \
@@ -103,19 +89,6 @@ exec "$GMT_PYTHON" scripts/train_dlc.py \
   --master-port "${MASTER_PORT:?DLC 未设置 MASTER_PORT}" \
   --log-root "$GMT_LOGS" \
   -- \
-  --task Tracking-Flat-A3U-Sonic-v1 \
-  --motion_file "$GMT_DATA_CONFIG" \
-  --num_envs "${GMT_NUM_ENVS:-12288}" \
-  --max_iterations "${GMT_MAX_ITERATIONS:-100000}" \
-  --run_name "${GMT_RUN_NAME:-a3u_sonic_v1_nativepool}" \
-  --logger "${GMT_LOGGER:-tensorboard}" \
-  "${logger_args[@]}" \
+  --config "$GMT_TRAINING_CONFIG" \
   --viz none \
-  "${resume_args[@]}" \
-  env.commands.motion.max_motions_per_rank=1024 \
-  env.commands.motion.max_frames_per_rank=4000000 \
-  env.commands.motion.pool_sampling_strategy=s0_native \
-  env.commands.motion.pool_interval_iterations="${GMT_POOL_INTERVAL_ITERATIONS:-250}" \
-  env.commands.motion.native_sync_interval_iterations="${GMT_NATIVE_SYNC_INTERVAL_ITERATIONS:-200}" \
-  env.commands.motion.load_stagger_seconds=2 \
   "$@"

@@ -14,7 +14,15 @@
 ## Overview
 
 GMT 的训练、部署、数据处理及实验报告统一收录在 [docs 文档目录](docs/README.md)。
-A3U 训练的数据范围与权重统一配置在 [config/a3u/data.yaml](config/a3u/data.yaml)。
+A3U 实验统一配置在 [config/a3u/training.yaml](config/a3u/training.yaml)：数据范围与权重位于 `data`，训练规模、日志、初始化和续训也由同一文件描述。
+
+```bash
+python scripts/train.py --config config/a3u/training.yaml --print-config
+python scripts/train.py --config config/a3u/training.yaml
+```
+
+默认配置为 test03：从 79000 权重初始化新实验；本地使用前请改成可访问的数据、模型和日志路径。
+首次启动自动添加北京时间，DLC 同一任务重启恢复自己的 run；完整说明见 [实验配置](config/a3u/README.md) 和 [DLC 启动](docs/sonic_v1_dlc.md)。
 
 BeyondMimic is a versatile humanoid control framework that provides highly dynamic motion tracking with the
 state-of-the-art motion quality on real-world deployment and steerable test-time control with guided diffusion-based

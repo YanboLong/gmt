@@ -11,6 +11,16 @@ _DEFAULT_TRAINER = "rsl_rl/train.py"
 
 def main(argv: list[str] | None = None) -> None:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if any(value == "--config" or value.startswith("--config=") for value in argv):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from _training_config import expand_training_config
+
+        argv, environment, resolved = expand_training_config(argv)
+        if "--print-config" in argv:
+            import json
+            print(json.dumps(resolved, ensure_ascii=False, indent=2))
+            return
+        os.environ.update(environment)
     parser = argparse.ArgumentParser(
         description=__doc__,
         add_help=False,
@@ -22,6 +32,7 @@ def main(argv: list[str] | None = None) -> None:
         ),
     )
     parser.add_argument("--task", help="Registered Gym task ID")
+    parser.add_argument("--config", help="Experiment YAML; e.g. config/a3u/training.yaml")
     parser.add_argument("-h", "--help", action="store_true", help="Show help")
     args, _ = parser.parse_known_args(argv)
     if args.help and not args.task:

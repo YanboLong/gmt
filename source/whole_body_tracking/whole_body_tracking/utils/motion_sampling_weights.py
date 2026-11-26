@@ -77,7 +77,7 @@ class SamplingWeights:
             self.config_path = self.config_path / "config.yaml"
         if self.config_path:
             config = yaml.safe_load(self.config_path.read_text()) or {}
-        if isinstance(config, dict) and "index" in config:
+        if isinstance(config, dict) and ("index" in config or "data" in config):
             from .motion_config import read_data_config, SAMPLING_KEYS
 
             indexed = read_data_config(self.config_path)

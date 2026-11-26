@@ -2,7 +2,7 @@
 
 项目文档统一放在 `docs/`；实验配置保留在 `config/`。
 
-- [训练命令](train.md)与[统一数据配置](../config/a3u/README.md)：v0/v1 共用 `config/a3u/data.yaml`。
+- [训练命令](train.md)与[统一实验配置](../config/a3u/README.md)：v0/v1 共用 `config/a3u/training.yaml`，数据及权重位于 `data`。
 - [DLC 多节点训练](sonic_v1_dlc.md)与[DSW 部署](dsw_private_runtime.md)。
 - [写盘失败恢复](storage_recovery.md)与[自包含压缩 checkpoint v2](checkpoint_v2.md)。
 - [NPZ 字段精简](npz_field_pruning.md)、[地面修复](motion_ground_repair.md)。

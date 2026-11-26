@@ -34,6 +34,8 @@ def add_rsl_rl_args(parser: argparse.ArgumentParser):
     )
     arg_group.add_argument("--load_run", type=str, default=None, help="Name of the run folder to resume from.")
     arg_group.add_argument("--checkpoint", type=str, default=None, help="Checkpoint file to resume from.")
+    arg_group.add_argument("--init_checkpoint", type=str, default=None,
+                           help="Initialize a new experiment from model weights and normalizers; reset training progress.")
     arg_group.add_argument(
         "--motion_file", type=str, default=None,
         help="Motion source: .npz/.npy file, data directory, or tracking dataset .yaml/.yml config.",
@@ -93,6 +95,8 @@ def update_rsl_rl_cfg(agent_cfg: RslRlOnPolicyRunnerCfg, args_cli: argparse.Name
         agent_cfg.load_run = args_cli.load_run
     if args_cli.checkpoint is not None:
         agent_cfg.load_checkpoint = args_cli.checkpoint
+    if getattr(args_cli, "init_checkpoint", None) is not None:
+        agent_cfg.init_checkpoint = args_cli.init_checkpoint
     if args_cli.run_name is not None:
         agent_cfg.run_name = args_cli.run_name
     if args_cli.experiment_name is not None:

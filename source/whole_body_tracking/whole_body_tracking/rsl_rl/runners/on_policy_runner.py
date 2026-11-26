@@ -475,7 +475,7 @@ class OnPolicyRunner:
 
         # Start training
         start_iter = self.current_learning_iteration
-        if os.environ.get("GMT_AUTO_RESUME", "0") == "1":
+        if self.cfg.get("iterations_are_total", False) or os.environ.get("GMT_AUTO_RESUME", "0") == "1":
             # The DLC target is a total, not another 100k updates per restart.
             num_learning_iterations = max(0, num_learning_iterations - start_iter)
         tot_iter = start_iter + num_learning_iterations
@@ -877,6 +877,8 @@ class OnPolicyRunner:
             "iter": self.current_learning_iteration,
             "infos": infos,
         }
+        if getattr(self, "_initialization", None) is not None:
+            saved_dict["initialization"] = self._initialization
         motion_pool = self._motion_pool_command()
         if motion_pool is not None:
             saved_dict["motion_pool"] = motion_pool.pool_checkpoint_state()
@@ -907,6 +909,11 @@ class OnPolicyRunner:
         if not getattr(self, "_checkpoint_staging", False):
             OnPolicyRunner._after_checkpoint(self, path)
 
+    def initialize_from_checkpoint(self, path: str):
+        """Load actor/critic and normalization, retaining new optimizer/sampler/step state."""
+        from whole_body_tracking.utils.checkpoint_initialization import initialize_weights
+        return initialize_weights(self, path)
+
     def load(self, path: str, load_optimizer: bool = True):
         from whole_body_tracking.utils.checkpoint_paths import model_path
         path = str(model_path(path))
@@ -920,6 +927,7 @@ class OnPolicyRunner:
             # Evaluation/exports remain able to load a standalone root model.
             manifest = rank_zero_call(lambda: validate_resume_checkpoint(path, world))
         loaded_dict = torch.load(path, map_location=self.device, weights_only=False)
+        self._initialization = loaded_dict.get("initialization")
         if load_optimizer and manifest is not None and bool(manifest['sampling']) != ('motion_pool' in loaded_dict):
             raise ValueError('Checkpoint manifest sampling contract differs from the root model')
         motion_pool = self._motion_pool_command()

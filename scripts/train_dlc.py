@@ -41,7 +41,7 @@ def launch_spec(argv=None, environ=None):
     training_args = args.training_args
     if training_args[:1] == ["--"]:
         training_args = training_args[1:]
-    if not any(arg == "--task" or arg.startswith("--task=") for arg in training_args):
+    if not any(arg in {"--task", "--config"} or arg.startswith(("--task=", "--config=")) for arg in training_args):
         training_args = ["--task", "Tracking-Flat-A3U-Sonic-v1", *training_args]
     if "--distributed" not in training_args:
         training_args = ["--distributed", *training_args]

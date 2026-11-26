@@ -134,7 +134,18 @@ def _worker(rank, root, rendezvous):
             transaction.model_path(next_path).write_bytes(b'partial')
             selected,log=transaction.resolve_auto_resume(root.parent,root.name,'','',2)
             assert selected==str(transaction.model_path(path))
-            (root/'result.json').write_text(json.dumps({'rank_failure_recovered':True,'commit_failure_recovered':True}))
+        torch.distributed.barrier()
+        # Rerunning after rollback reaches this occupied, corrupt iteration.
+        # All ranks skip together, then a later iteration saves successfully.
+        assert not transaction.save_checkpoint(runner,next_path)
+        assert transaction.model_path(next_path).read_bytes()==b'partial'
+        runner.current_learning_iteration=12
+        assert transaction.save_checkpoint(runner,root/'model_12.pt')
+        transaction.validate_complete(root/'model_12.pt',2)
+        torch.distributed.barrier()
+        if rank==0:
+            (root/'result.json').write_text(json.dumps({'rank_failure_recovered':True,'commit_failure_recovered':True,
+                                                      'corrupt_target_collectively_skipped':True}))
         torch.distributed.barrier()
     finally:
         torch.distributed.destroy_process_group()
@@ -152,6 +163,68 @@ def test_two_rank_failure_does_not_strand_workers_and_restart_ignores_partial(tm
             if process.is_alive():process.terminate()
         for process in context.processes:process.join(timeout=5)
     assert json.loads((root/'result.json').read_text())['commit_failure_recovered']
+    assert json.loads((root/'result.json').read_text())['corrupt_target_collectively_skipped']
+
+
+@pytest.mark.parametrize('damage', ['bad_manifest', 'bad_manifest_type', 'no_manifest', 'bad_model'])
+def test_occupied_corrupt_checkpoint_is_preserved_and_next_iteration_can_save(tmp_path, monkeypatch, capsys, damage):
+    monkeypatch.setenv('GMT_STORAGE_RESERVE_GB', '0')
+    runner=SimpleNamespace(current_learning_iteration=10, _motion_pool_command=lambda:None,
+        save=lambda p:transaction.torch_write({'iter':runner.current_learning_iteration, 'weight':torch.ones(2)},p))
+    path=tmp_path/'model_10.pt'
+    assert transaction.save_checkpoint(runner,path)
+    destination=transaction.model_path(path).parent
+    marker=destination/'complete.json'
+    if damage=='bad_manifest': marker.write_text('{partial')
+    elif damage=='bad_manifest_type': marker.write_text('null')
+    elif damage=='no_manifest': marker.unlink()
+    else: transaction.model_path(path).write_bytes(b'partial')
+    before={p.name:p.read_bytes() for p in destination.iterdir()}
+    assert not transaction.save_checkpoint(runner,path)
+    assert {p.name:p.read_bytes() for p in destination.iterdir()}==before
+    assert 'ALL ranks skip occupied invalid target' in capsys.readouterr().out
+    assert not list(tmp_path.glob('pending-*'))
+    runner.current_learning_iteration=11
+    assert transaction.save_checkpoint(runner,tmp_path/'model_11.pt')
+    transaction.validate_complete(tmp_path/'model_11.pt',1)
+    assert {p.name:p.read_bytes() for p in destination.iterdir()}==before
+
+
+def test_complete_checkpoint_duplicate_save_does_not_rewrite_or_need_free_space(tmp_path, monkeypatch):
+    monkeypatch.setenv('GMT_STORAGE_RESERVE_GB', '0')
+    runner=SimpleNamespace(current_learning_iteration=10, _motion_pool_command=lambda:None,
+        save=lambda p:transaction.torch_write({'iter':10, 'weight':torch.ones(2)},p))
+    path=tmp_path/'model_10.pt'
+    assert transaction.save_checkpoint(runner,path)
+    destination=transaction.model_path(path).parent
+    before={p.name:p.read_bytes() for p in destination.iterdir()}
+    runner.save=lambda _:pytest.fail('A complete checkpoint must not be rewritten')
+    monkeypatch.setattr(transaction,'free_bytes',lambda _:0)
+    assert transaction.save_checkpoint(runner,path)
+    assert {p.name:p.read_bytes() for p in destination.iterdir()}==before
+
+
+@pytest.mark.parametrize('phase', ['prepare', 'serialization'])
+def test_target_appearing_before_publication_is_preserved(tmp_path, monkeypatch, phase):
+    monkeypatch.setenv('GMT_STORAGE_RESERVE_GB', '0')
+    destination=tmp_path/'model_10'
+    def occupy():
+        destination.mkdir()
+        (destination/'keep.txt').write_text('external content')
+    def save(path):
+        transaction.torch_write({'iter':10, 'weight':torch.ones(2)},path)
+        if phase=='serialization': occupy()
+    if phase=='prepare':
+        original=transaction.free_bytes
+        def free_bytes(path):
+            occupy()
+            return original(path)
+        monkeypatch.setattr(transaction,'free_bytes',free_bytes)
+    runner=SimpleNamespace(current_learning_iteration=10, _motion_pool_command=lambda:None,save=save)
+    assert not transaction.save_checkpoint(runner,tmp_path/'model_10.pt')
+    assert list(destination.iterdir())==[destination/'keep.txt']
+    assert (destination/'keep.txt').read_text()=='external content'
+    assert not list(tmp_path.glob('pending-*'))
 
 
 def test_explicit_legacy_bootstrap_and_stable_run(tmp_path):

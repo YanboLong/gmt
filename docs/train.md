@@ -1,25 +1,22 @@
 # GMT 训练启动说明
 
-更新日期：2026-10-31。以当前仓库的任务注册、训练入口和 runner 实现为准。
-本文列出全部 **12 个注册任务**，并分别提供本地与 DSW 580 的命令。
-各命令应单独选择执行，不要把整份文档作为脚本运行。
-
-文档校验：12 个任务均有本地和服务器命令，33 个 Bash 代码块通过语法检查；
-5 个 SuperMimic 本地训练示例追加 `--check` 后均通过配置检查，输出确认未启动仿真。
-这不代表所有任务都已完成 GPU 训练或显存容量验证。
+更新日期：2026-11-26。A3U Sonic 当前统一入口为
+`python scripts/train.py --config config/a3u/training.yaml`，DLC 使用相同配置。
+第 2 节说明新实验配置、初始化和续训；后面的其他任务保留各自 CLI 模板。
+各命令应单独选择执行，不要把整份文档作为脚本运行。配置检查通过不代表 GPU 训练通过。
 
 ## 1. 路径、环境与保存位置
 
 - 本地仓库：`/home/yanbo/work/code/crc/gmt`。
 - 本地 Python：`/home/yanbo/miniconda3/envs/gmt_newton/bin/python`。
-- 580 运行副本：`/opt/yanbo/gmt`。
+- 580 当前 test03 副本：`/mnt/workspace/yanbo/src/gmt/test_32_gpu/gmt-test03-20261126-weights-init`。其他任务的历史示例使用 `/opt/yanbo/gmt`，执行前需确认该副本包含对应代码。
 - 580 Python：`/mnt/workspace/yanbo/envs/gmt_newton/bin/python`。
 - 统一入口：`scripts/train.py`，内部转入 `scripts/rsl_rl/train.py`，按任务选择 PPO 或 SuperMimic runner。
 - Sonic v1 的数据索引、有限动作池与 DLC 多节点启动见 [sonic_v1_dlc.md](sonic_v1_dlc.md)。
 - 本地输出：`/home/yanbo/work/code/crc/gmt/logs/rsl_rl/<experiment>/<时间戳>_<run_name>/`。
 - 580 输出：`/mnt/workspace/yanbo/src/gmt/logs/rsl_rl/<experiment>/<时间戳>_<run_name>/`。
 
-训练入口自动根据仓库位置解析日志根目录，不需要手动切换权重保存参数。
+使用 `--config` 时，日志根由 YAML 的 `log_root` 或 `GMT_LOGS` 决定；未使用实验 YAML 的其他任务沿用仓库运行环境的路径规则。
 580 的 `logs` 和 `data` 是指向 CPFS 的符号链接；启动前会检查挂载与链接。
 `--motion_file ./data` 等相对路径仍相对终端工作目录解释，所以每条命令都先 `cd` 到仓库根目录。
 使用完整 Python 路径可避免误用其他 Conda 环境；前提是相应机器已准备好 GMT/IsaacLab 依赖。
@@ -35,60 +32,64 @@ bash tools/sync_dsw.sh --verify
 
 同步脚本只更新代码及当前提交的浅 Git 历史，不同步 `data/`、日志和权重。
 正在训练时脚本会拒绝更新；先等待 checkpoint 保存并停止训练，再同步和续训。
-服务器仅保留当前提交，本地保留完整历史；日志仍保存 commit、分支、Git 状态和 diff。
-要重现未跟踪新文件的完整内容，应先在本地提交后同步，因为 Git diff 不包含未跟踪文件的正文。
+独立发布目录携带短 Git 历史，并校验实际工作区文件、Git 状态与差异；本地保留完整历史。
+正式复现实验仍建议先提交代码，日志同时记录 commit、分支、Git 状态和 diff。
 迁移和存储细节见 [DSW 私有运行副本](../docs/dsw_private_runtime.md)。
 
-## 2. 你这条 8 卡续训命令的每个参数
+## 2. A3U 单一实验配置
 
-在 580 上执行：
+`config/a3u/training.yaml` 包含任务、run_name、seed、每卡环境数、总训练轮数、保存间隔、
+logger、初始化/续训、动作池参数，以及内嵌的 `data` 索引与分层权重。完整字段见
+[实验配置说明](../config/a3u/README.md)，不再单独维护 `data.yaml`。
 
 ```bash
-cd /opt/yanbo/gmt
-GMT_VALIDATE_FINITE=1 OMP_NUM_THREADS=1 \
-/mnt/workspace/yanbo/envs/gmt_newton/bin/python -m torch.distributed.run \
-  --standalone --nnodes=1 --nproc_per_node=8 \
-  scripts/train.py --task Tracking-Flat-A3U-Sonic-v0 \
-  --num_envs 8192 --motion_file ./data --distributed --viz none \
-  --logger tensorboard --run_name a3u_gmt_8gpu \
-  --resume --load_run 2026-10-31_02-23-52_a3u_gmt_8gpu \
-  --checkpoint model_7000.pt --max_iterations 93000 \
-  agent.algorithm.optimize_input_grad=true \
-  agent.algorithm.batch_finite_checks=true \
-  agent.algorithm.prune_unused_buffers=true
+# 仅查看解析配置，不启动模拟器或读取全库 NPZ。
+python scripts/train.py --config config/a3u/training.yaml --print-config
 
+# 使用上述实验配置启动。
+python scripts/train.py --config config/a3u/training.yaml
 ```
 
-训练数据统一使用 `--motion_file config/a3u/data.yaml`，在一个 YAML 中引用公共索引并选择目录及权重。
+默认配置是 test03：从 model_79000 的 actor/critic/归一化初始化，优化器、采样状态和轮数重新开始；
+每卡 12288 环境，总目标 100000 轮，每 500 轮保存，每 250 轮换池，TensorBoard。
+配置内数据、模型和日志路径属于 580；本地运行应先改成自己的可访问路径。
 
-- `GMT_VALIDATE_FINITE=1`：GMT 自定义的 PPO 数值检查开关，检查观察、奖励、动作、损失、策略参数等是否含 NaN/Inf。它有额外开销，不是加速开关，也不会自动修复坏数据。当前 A3U Sonic 配置还设置了 `discard_nonfinite_rollouts=True`，因此即使不写这个环境变量，相关检查仍会启用；采样阶段的异常可按现有机制丢弃重采样，其他阶段仍可能报错退出。该环境变量不是所有 SuperMimic 数值检查的总开关。
-- `OMP_NUM_THREADS=1`：将 OpenMP 并行区域的最大线程数设为 1，多训练进程下可减少 CPU 线程争抢。它不是 GPU 线程数，也不意味着整个进程只能使用一个 CPU 线程；其他线程池有各自的设置，`MKL_NUM_THREADS` 对 MKL 优先。
-- `/mnt/workspace/yanbo/envs/gmt_newton/bin/python`：明确使用服务器上的 `gmt_newton` 环境。
-- `-m torch.distributed.run`：以 Python 模块方式启动 PyTorch 分布式启动器，相当于使用这个环境的 `torchrun`。
-- `--standalone`：使用单机自包含的进程会合服务，自动处理本机 rendezvous 配置，无需手工指定主节点地址和端口；不表示“只使用一张 GPU”。
-- `--nnodes=1`：只使用一台机器；这里就是 580 实例。
-- `--nproc_per_node=8`：这台机器启动 8 个训练 worker。当前代码每个 worker 使用一张 GPU，所以需要 8 张可用 GPU；不是启动 8 个互不相关的实验。
-- `scripts/train.py`：每个 worker 执行的 GMT 公共训练入口。它前面的参数由分布式启动器解析，后面的参数传给 GMT。
-- `--task Tracking-Flat-A3U-Sonic-v0`：选择 A3U 平地 Sonic/PPO 动作跟踪任务，决定机器人、环境、奖励和算法配置。
-- `--num_envs 8192`：每个 worker 的并行仿真环境数。这里每卡 8192，总计 `8192 × 8 = 65536` 个环境，不是全机总共 8192。当前该任务每轮采样 24 步，全局每轮约 `65536 × 24 = 1572864` 条环境转移。
-- `--motion_file ./data`：从当前仓库的 `data` 目录载入动作库。该入口支持文件或目录；目录会按加载器规则扫描动作文件，存在 `config.yaml` 时按其配置选取。580 上这个目录实际指向 CPFS。
-- `--distributed`：告诉 GMT 启用分布式设备与种子配置；各 worker 按 rank 使用 GPU。它和 `--nproc_per_node` 分别属于 GMT 与启动器，不能互相替代。
-- `--viz none`：不启动交互式可视化窗口，适合无桌面的服务器。它不改变任务算法，也不会关闭地形任务所需的内部感知计算。
-- `--logger tensorboard`：将训练指标写入 TensorBoard event 文件；此参数不会启动 TensorBoard 网页服务。
-- `--run_name a3u_gmt_8gpu_private_resume`：本次新运行目录的名称后缀。实际目录还会带时间戳，不是要加载的旧目录名。
-- `--resume`：进入恢复模式，加载选定 checkpoint 中的模型、优化器、归一化和迭代状态。不是只载入 Actor 权重；仿真仍会重新初始化，不保证与不中断训练逐位一致。
-- `--load_run 2026-10-31_02-23-52_a3u_gmt_8gpu`：选择 `a3u_flat_sonic` 实验目录下的旧运行目录。恢复来源与新日志目录相互独立。
-- `--checkpoint model_7000.pt`：在选定旧运行目录下加载这个文件；文件名应对应实际已保存的 checkpoint。
-- `--max_iterations 93000`：对当前 PPO runner 表示这一次再执行 93000 轮。它读取 checkpoint 内的 `iter=7000`，循环范围是 `7000 <= it < 100000`，即日志编号 7000～99999；不是把总目标设置成 93000，也不是每张 GPU 各跑一套独立轮数。
-- 行末 `\`：Bash 续行符，把多行拼成一条命令；反斜杠后面不要再加空格或注释。最前面的两个 `NAME=value` 只作用于这次命令及其子进程，不会永久设置终端环境。
+参数优先级是显式 CLI > GMT 环境变量 > YAML > task 默认值。例如：
 
-`torchrun` 参数参见 [PyTorch 2.11 分布式启动说明](https://docs.pytorch.org/docs/2.11/elastic/run.html)；
-线程变量参见 [PyTorch 2.11 线程环境变量](https://docs.pytorch.org/docs/2.11/threading_environment_variables.html)。
-GMT 参数以本仓库代码为准。
+```bash
+GMT_NUM_ENVS=128 GMT_MAX_ITERATIONS=8 \
+  python scripts/train.py --config config/a3u/training.yaml --print-config
+```
+
+`--print-config` 展示解析值，不能替代真实模型/数据/仿真检查。启动时在实际 run 内保存
+`params/experiment.json`（解析配置、CLI、实际目录）及 `params/env.*`、`params/agent.*`（完整运行配置）。
+少量任务差异可写入 `overrides`，例如 `agent.algorithm.learning_rate`。
+
+三种启动方式由 YAML 明确区分：
+
+- 随机初始化：`init_checkpoint: null` 且 `resume_run: null`。
+- 父权重初始化：填写 `init_checkpoint`，`resume_run: null`；不恢复旧优化器、学习率、采样统计或轮数，也不额外开启学习率 warmup。
+- 完整续训：`init_checkpoint: null`，`resume_run` 填已有实际 run 目录名，`checkpoint` 为 `latest` 或 `model_N`。
+
+首次非续训启动自动加北京时间 `YYYY-MM-DD_HH-MM-SS`，完整续训复用原目录。
+`max_iterations` 在此入口始终表示累计总目标。DLC 同一任务自动重启通过任务身份绑定恢复自己的 run，
+新任务同名仍产生新时间戳；本地无稳定任务身份时不自动猜旧目录。
+本地可显式设置 `GMT_LAUNCH_ID` 建立稳定绑定，或用 `resume_run` 恢复。
+
+DLC 配置 4 节点 × 8 卡、保持 CPFS 挂载不变，使用已部署的 test03：
+
+```bash
+env -u GMT_CODE \
+  bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt-test03-20261126-weights-init/dlc_scripts/launch_a3u_sonic_v1.sh
+```
+
+默认读取脚本所在代码的 `config/a3u/training.yaml`。换配置用 `GMT_TRAINING_CONFIG`；
+残留的 `GMT_AUTO_RESUME_RUN`、`GMT_DATA_CONFIG`、`GMT_MOTION_INDEX`、`GMT_SAMPLING_CONFIG` 必须移除。
+详细资源、日志、完整保存和故障恢复说明见 [DLC 训练](sonic_v1_dlc.md)。
 
 ## 3. 各任务从头训练
 
-除第 2 节和第 4 节外，下列命令均不带 `--resume`，表示从头开始。
+下面未使用实验 YAML 的其他任务模板不带 `--resume`，表示随机从头训练。A3U 的 YAML 示例则由 `init_checkpoint` / `resume_run` 决定，不能只看命令中是否出现 `--resume`。
 环境数是示例起点，不是每种任务、每张卡都已验证的最佳配置；显存不足时先减小 `--num_envs`。
 A3U Sonic 的 580 命令沿用已验证的 8 卡 × 8192 环境规模。
 全部 5 个 SuperMimic 任务当前仅支持单进程，不要加 `--distributed` 或用 8 进程 `torchrun` 启动。
@@ -99,34 +100,19 @@ G1/SMPL 的动作必须匹配相应机器人及关节、刚体布局，不能直
 
 ### 3.1. A3U 平地 Sonic/PPO
 
-任务 ID：`Tracking-Flat-A3U-Sonic-v0`。默认实验目录：`a3u_flat_sonic`。
-
-现有 A3U 8 卡训练使用的任务。普通动作跟踪，不是独立的跌倒恢复任务。
-
-本地（单卡）：
+v1 任务为 `Tracking-Flat-A3U-Sonic-v1`，默认实验目录 `a3u_flat_sonic_v1`。
+按第 2 节使用统一 YAML；要随机从头训练，把其中 `init_checkpoint` 和 `resume_run` 设为 `null`。
+单机 8 卡同样可传这一配置：
 
 ```bash
-cd /home/yanbo/work/code/crc/gmt
-GMT_VALIDATE_FINITE=1 OMP_NUM_THREADS=1 \
-/home/yanbo/miniconda3/envs/gmt_newton/bin/python scripts/train.py \
-  --task Tracking-Flat-A3U-Sonic-v0 \
-  --motion_file ./data \
-  --num_envs 4096 --max_iterations 100000 --device cuda:0 \
-  --logger tensorboard --run_name a3u_sonic_local --viz none
-```
-
-580（8 卡）：
-
-```bash
-cd /opt/yanbo/gmt
-GMT_VALIDATE_FINITE=1 OMP_NUM_THREADS=1 \
-/mnt/workspace/yanbo/envs/gmt_newton/bin/python -m torch.distributed.run \
+OMP_NUM_THREADS=1 python -m torch.distributed.run \
   --standalone --nnodes=1 --nproc_per_node=8 \
-  scripts/train.py --task Tracking-Flat-A3U-Sonic-v0 \
-  --motion_file ./data \
-  --num_envs 8192 --max_iterations 100000 --distributed \
-  --logger tensorboard --run_name a3u_sonic_580 --viz none
+  scripts/train.py --config config/a3u/training.yaml --distributed --viz none
 ```
+
+v0 任务为 `Tracking-Flat-A3U-Sonic-v0`，实验目录 `a3u_flat_sonic`，每卡全量驻留数据。
+使用同一 YAML 时修改 `task`，并在 `data.datasets` 选择能装入单卡显存的训练范围；
+`pool` 字段仅对 v1 生效。不要把当前全库规模直接当作 v0 已验证的显存容量。
 
 ### 3.2. A3U 原版 SuperMimic 平地
 
@@ -483,23 +469,23 @@ GMT_VALIDATE_FINITE=1 OMP_NUM_THREADS=1 \
 
 ## 4. 续训规则
 
-### PPO：本次追加轮数
+### A3U 实验 YAML：累计总目标
 
-A3U Sonic、G1、Humanoid 都通过当前 PPO runner 训练。给第 3 节对应命令追加：
+使用 `--config` 时，将 `init_checkpoint` 设为 `null`，填写实际 `resume_run`，
+`checkpoint: latest` 或指定 `model_N`，`max_iterations` 填最终累计目标。
+例如希望从已完成的第 79000 轮继续到 100000，总目标仍填 100000。
+恢复使用 checkpoint 内的迭代信息，不只看文件名。v1 model_79000 的下一次更新为 79001。
 
-```bash
---resume --load_run '旧运行目录名' --checkpoint model_7000.pt
-```
+续训复用原 run，不能指定比该目录已有完整最新保存点更旧的 checkpoint。
+学习状态兼容检查保留；修改数据或权重不阻止恢复模型，但不兼容的采样状态会重建。
+若想换一个新实验从旧模型出发，使用 `init_checkpoint`，不使用 `resume_run`。
 
-上面的片段是参数，不是单独执行的 shell 命令。将原命令的 `--max_iterations` 改成本次追加轮数。
-恢复从 checkpoint 内的迭代值开始，不只看文件名；例如 `iter=7000` 且追加 `93000`，
-日志到 `99999/100000` 后结束。A3U 的完整 580 命令见第 2 节。
-本地续训使用本地 Python 和单卡入口，检查点需要事先存在于本地相同实验目录下；本地不会自动访问服务器 CPFS。
+### 其他未使用实验 YAML 的 PPO CLI
 
-续训保持相同任务、机器人、动作库、网络结构和关键训练配置。
-这里的 `--load_run` 是 `<experiment>/` 下的运行子目录，不是日志根目录；
-如果从头训练时用了 `--experiment_name`，续训也要使用同一个实验名。
-`--run_name` 可以换新名字，它决定本次新的日志目录，恢复不会覆盖旧运行目录。
+G1、Humanoid 等传统 CLI 模板仍可追加 `--resume --load_run 旧运行目录名 --checkpoint model_N.pt`。
+这些不带 `--config` 的普通 PPO 命令仍把 `--max_iterations` 解释为本次追加更新数，并创建新的日志目录；
+不要把这个历史语义套用到上面的统一实验 YAML。恢复来源在对应任务实验目录下，
+本地续训需要本地可访问的 checkpoint，不会自动访问服务器 CPFS。
 
 ### SuperMimic：总目标轮数
 
@@ -536,8 +522,8 @@ cd /home/yanbo/work/code/crc/gmt
 ```
 
 配置检查通过不等于实际 GPU 训练通过，也不会完整检验全部数据数值。
-A3U Sonic、G1、Humanoid 的训练入口不支持 `--check`；它们可以用 `--help` 查看 CLI，
-或者在确实需要运行仿真时另做小规模短测。
+A3U Sonic、G1、Humanoid 的训练入口不支持 `--check`；A3U 实验 YAML 可用 `--print-config` 检查解析，
+其他 CLI 可用 `--help` 查看选项，需要验证仿真时另做小规模短测。
 
 TensorBoard 只读现有日志，不需要再次启动训练。在本地查看本地训练：
 

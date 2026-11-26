@@ -32,7 +32,7 @@ def load_motion_dataset_config(config_path, *, repository_root=None):
     cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     if not isinstance(cfg, dict):
         raise ValueError(f"Expected a mapping in {config_path}")
-    if "index" in cfg:
+    if "index" in cfg or "data" in cfg:
         from .motion_catalog import load_catalogue, pool_sources
 
         catalogue = load_catalogue(config_path)

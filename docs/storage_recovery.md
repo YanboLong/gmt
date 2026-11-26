@@ -1,31 +1,34 @@
 # Disk-full recovery for distributed PPO
 
-The v1 DLC launcher supports a stable recovery run. On first launch it verifies
-an explicit complete v2 bootstrap checkpoint and all sampling sidecars. Convert
-older pooled checkpoints first using [the offline v2 converter](checkpoint_v2.md).
-Later restarts
-prefer the highest complete checkpoint in the stable run; corrupt/incomplete
-newer checkpoints are ignored. It never silently starts from random weights.
+The current v1 launcher reads `config/a3u/training.yaml`. Its `data` field
+contains the public index and weights; `init_checkpoint`, `resume_run`,
+`checkpoint` and `auto_resume` define startup. See the
+[test03 command](sonic_v1_dlc.md#test03从已有权重初始化新实验) and
+[experiment configuration](../config/a3u/README.md).
 
-```bash
-env -u GMT_CODE \
-  GMT_AUTO_RESUME=1 \
-  GMT_AUTO_RESUME_RUN=2026-11-20_gmt_test02_storage_safe_resume26500 \
-  GMT_RESUME_RUN=2026-11-17_18-24-42_gmt_test02_32gpu_12288_native_pool \
-  GMT_CHECKPOINT=model_26500.pt \
-  GMT_NUM_ENVS=12288 \
-  GMT_POOL_INTERVAL_ITERATIONS=250 \
-  bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt-test02-20261117-nativepool-v1/dlc_scripts/launch_a3u_sonic_v1.sh
-```
+A new experiment, including weights-only initialization, gets a Beijing
+`YYYY-MM-DD_HH-MM-SS_<run_name>` directory. With `auto_resume: true`, a DLC job
+binds that actual directory to its stable job ID in
+`<log_root>/<experiment>/_launches/<job-id>.json`. The binding is locked and
+published atomically. A restart of the same job restores its latest complete
+checkpoint; a different job with the same run_name creates a different run.
+Local launches without a stable job ID do not guess which prior run to resume.
+Use explicit `resume_run` or a deliberate `GMT_LAUNCH_ID`.
 
-Use 4 DLC nodes with 8 GPUs each. Do not run two jobs using the same stable run
-at the same time. Keep the bootstrap environment variables in the command: they
-are fallback inputs, not a request to rewind on every restart. In automatic
-recovery mode `--max_iterations` is the total target, default 100000, so repeated
-restarts do not extend the target. Resume of model_26500 starts at update 26501.
-Deploy the updated code before using the command; the launcher reads its
-`config/a3u/data.yaml`, or an explicit `GMT_DATA_CONFIG`. It does not use the old
-separate index/sampling environment variables.
+For full resume, set `init_checkpoint: null`, set `resume_run` to an existing
+actual run directory name, and use `checkpoint: latest` or `model_N`. Resume
+continues in that directory. Selecting an older point than a newer complete
+checkpoint in the same run is rejected. Do not run two active jobs against the
+same run. `max_iterations` in this YAML workflow is the total target, default
+100000; restarting does not extend it. v1 model_26500 resumes at update 26501.
+Older pooled checkpoints require [offline v2 conversion](checkpoint_v2.md).
+
+The old fixed `GMT_AUTO_RESUME_RUN` workflow used by historical test02 is not
+the current entry point. Remove that variable, along with old `GMT_DATA_CONFIG`,
+`GMT_MOTION_INDEX` and `GMT_SAMPLING_CONFIG`; use `GMT_TRAINING_CONFIG` to select
+another experiment YAML. Resource selection remains 4 DLC nodes with 8 GPUs
+each. Deploy the intended code before launching; editing the local tree does
+not change running training.
 
 Checkpoints stage the model and all rank-local sampling state in a temporary
 `pending-model_.../` directory. Every rank votes after preparation, writing and commit.
@@ -59,3 +62,14 @@ Console and TensorBoard report `Storage/current_iteration`,
 `Storage/last_saved_iteration` and `Storage/checkpoint_pending`. Storage recovery
 triggers a save of the current state, not a replay of a stale captured state.
 No checkpoint retention/deletion policy is enabled implicitly.
+
+For a new experiment initialized from a parent policy, set `init_checkpoint`
+and leave `resume_run: null`. It inherits model weights and normalizers, with
+fresh optimizers, sampling and iteration 0. Restarts before the first successful
+save may repeat initialization in the same bound run only if the parent SHA
+still matches. Once a child checkpoint exists, recovery no longer needs the
+parent file. If all child checkpoints are invalid, the binding is malformed,
+or its run directory is missing, startup fails instead of silently restarting.
+A new launch cannot proceed if it cannot durably publish its recovery binding;
+this is a startup safety requirement, distinct from optional logging failure
+while training is already running.

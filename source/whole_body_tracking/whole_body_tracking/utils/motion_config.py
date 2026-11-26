@@ -14,8 +14,10 @@ SAMPLING_KEYS = {"directory_weights", "category_weights", "category_manifest"}
 def read_data_config(source):
     """Return a validated indexed YAML, or None for a legacy motion source.
 
-    Index/root/manifest paths are relative to the YAML. Dataset paths are
-    relative to the index's data root, and never require a filesystem scan.
+    Accept either the data-only mapping or an experiment YAML's ``data``
+    mapping. Training parameters outside ``data`` never affect selection or
+    sampling identities. Index/root/manifest paths remain relative to the
+    original YAML; dataset paths are relative to the index's data root.
     """
     path = Path(source)
     if path.is_dir():
@@ -25,6 +27,12 @@ def read_data_config(source):
     if path.suffix.lower() not in {".yaml", ".yml"}:
         return None
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if isinstance(config, dict) and "data" in config:
+        if "index" in config:
+            raise ValueError("Put the motion index inside data, not at both YAML levels")
+        config = config["data"]
+        if not isinstance(config, dict) or "index" not in config:
+            raise ValueError("Training data must be a mapping with index and datasets")
     if not isinstance(config, dict) or "index" not in config:
         return None
     if set(config) - {"index", "root", "datasets"} - SAMPLING_KEYS:
