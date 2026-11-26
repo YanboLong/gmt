@@ -10,7 +10,7 @@
 只维护 `config/a3u/training.yaml`。其中 `data` 包含公共索引、选中的目录及版本/子目录/类别权重，
 其他字段描述实验名称、训练规模、日志、初始化/续训和动作池。通过 `GMT_TRAINING_CONFIG`
 选择另一份实验 YAML。旧 `GMT_DATA_CONFIG`、`GMT_MOTION_INDEX`、`GMT_SAMPLING_CONFIG`
-及 `GMT_AUTO_RESUME_RUN` 已停用，残留时会报错。
+已停用，残留时会报错；DLC 脚本自动清理旧 `GMT_AUTO_RESUME_RUN`。
 
 当前默认索引是 `/mnt/workspace/yanbo/src/gmt/data/a3u_all.json`，选中 v1-1105、
 v2-1105、v3-1724、v4-1117、v5-1125、v6-1126；v1～v5 各 19%，v6 为 5%。
@@ -72,7 +72,8 @@ logs/rsl_rl/a3u_flat_sonic_v1/<run>/
 - 同配置恢复缺文件、损坏或解码错误会报错；不会用静默重置统计掩盖损坏。
 
 复制完整恢复点时复制整个 `model_N/`；只有主 `.pt` 足够评估/导出，但不够恢复各卡采样状态。
-`GMT_CHECKPOINT=model_79000` 和 `model_79000.pt` 都支持。v1 完成 model_79000 后从 79001 继续。
+YAML 的 `checkpoint: model_79000` 和 `checkpoint: model_79000.pt` 都支持。
+v1 完成 model_79000 后从 79001 继续。
 文件布局、旧格式转换及指纹详见 [checkpoint v2](checkpoint_v2.md)。
 
 ## DLC 资源与启动参数
@@ -83,7 +84,9 @@ DLC 控制台设置 4 节点 × 8 GPU；每节点执行同一条命令。入口�
 每卡 12,288 环境，总计 393,216 环境；命令本身不会申请或修改 DLC 资源。
 
 CPFS 保持挂载 `/cpfs01/user/S0`，脚本检查并建立 `/mnt/workspace/yanbo` 兼容链接。
-默认代码根是启动脚本所在仓库，`env -u GMT_CODE` 防止继承旧镜像路径。
+代码根固定为启动脚本所在仓库。脚本自动清除继承的 `GMT_CODE`、`GMT_AUTO_RESUME_RUN`、
+`GMT_RESUME_RUN`、`GMT_CHECKPOINT`、`GMT_INIT_CHECKPOINT`，不再需要手写 `env -u`。
+发现这些变量时会打印变量名提示；初始化/续训选择写入 YAML 或通过显式 CLI 参数传入。
 现有环境镜像可复用，但共享副本必须已经包含想运行的代码；本地 commit 不等于远端部署。
 
 ### test03：从已有权重初始化新实验
@@ -92,11 +95,10 @@ CPFS 保持挂载 `/cpfs01/user/S0`，脚本检查并建立 `/mnt/workspace/yanb
 每 500 轮保存、250 轮换池和 TensorBoard。部署到独立 test03 目录后，DLC 命令为：
 
 ```bash
-env -u GMT_CODE \
-  bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt-test03-20261126-weights-init/dlc_scripts/launch_a3u_sonic_v1.sh
+bash /cpfs01/user/S0/yanbo/src/gmt/test_32_gpu/gmt-test03-20261126-weights-init/dlc_scripts/launch_a3u_sonic_v1.sh
 ```
 
-若终端或 DLC 环境仍设置了旧 `GMT_AUTO_RESUME_RUN` 等停用变量，先移除；不要再手填固定 run 日期。
+不需要手填固定 run 日期。清理旧变量不会关闭 YAML 的 `auto_resume: true`。
 首次启动生成北京时间 `YYYY-MM-DD_HH-MM-SS_gmt_test03_init79000`，日志位于：
 
 ```text
@@ -167,12 +169,15 @@ GMT_TRAINING_CONFIG=/绝对路径/my_training.yaml \
 优先级为显式 CLI > GMT 环境变量 > YAML > task 默认值。常用环境覆盖有
 `GMT_NUM_ENVS`、`GMT_MAX_ITERATIONS`、`GMT_SAVE_INTERVAL`、`GMT_SEED`、`GMT_RUN_NAME`、
 `GMT_POOL_INTERVAL_ITERATIONS`、`GMT_NATIVE_SYNC_INTERVAL_ITERATIONS`、`GMT_LOGGER`、
-`GMT_LOG_PROJECT_NAME` 和 `GMT_LOGS`。`GMT_INIT_CHECKPOINT`、`GMT_RESUME_RUN`、
-`GMT_CHECKPOINT`、`GMT_AUTO_RESUME` 也可覆盖 YAML；不要残留另一个实验的环境设置。
+`GMT_LOG_PROJECT_NAME`、`GMT_LOGS` 和 `GMT_AUTO_RESUME`。
+DLC 脚本会清除 `GMT_INIT_CHECKPOINT`、`GMT_RESUME_RUN`、`GMT_CHECKPOINT`，
+这三个变量仅在直接调用 Python 训练入口时仍可覆盖 YAML。
 正式实验推荐把选择写进 YAML，便于审查和复现。
 
 在 shell 脚本末尾可追加 CLI/Hydra 参数，例如 `--num_envs 128` 或
 `agent.algorithm.learning_rate=0.00002`。任务特有的少量差异也可写入 YAML 的 `overrides`。
+例如临时完整续训可追加 `--init_checkpoint '' --load_run <已有run目录名> --checkpoint latest`，
+临时改变初始化权重可追加 `--init_checkpoint /绝对路径/model_N`。
 `params/experiment.json` 保存解析配置、显式 CLI 与实际 run；`params/env.*` 和 `params/agent.*`
 保存展开后的全量实际配置。修改源 YAML 不会热更新当前进程。
 

@@ -1,5 +1,7 @@
 r"""用途：
-Exercise DLC argument construction without mounting CPFS or starting workers.
+Exercise DLC argument construction and inherited resume-variable isolation
+without mounting CPFS or starting workers. Verify YAML/CLI initialization and
+resume choices still reach workers after the launcher clears stale variables.
 
 使用方式（仓库根目录，激活 Python 3.12 GMT 环境并安装 pytest）：
     PYTHONPATH="$PWD/source/whole_body_tracking${PYTHONPATH:+:$PYTHONPATH}" \
@@ -26,18 +28,23 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DlcLaunchScriptTests(unittest.TestCase):
-    def launch(self, overrides=None):
+    def launch(self, overrides=None, *, cli=(), config=''):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            launcher = root / 'dlc_scripts/launch_a3u_sonic_v1.sh'
+            launcher.parent.mkdir()
+            launcher.write_bytes((ROOT / 'dlc_scripts/launch_a3u_sonic_v1.sh').read_bytes())
             (root / 'scripts').mkdir()
             (root / 'scripts/train_dlc.py').touch()
             arguments = root / 'args'
             data_config = root / 'config/a3u/training.yaml'
             data_config.parent.mkdir(parents=True)
-            data_config.write_text('data: {index: shared.json, datasets: [{path: v1, weight: 1}]}\n')
+            data_config.write_text('data: {index: shared.json, datasets: [{path: v1, weight: 1}]}\n' + config)
             (root / 'scripts/_training_config.py').write_bytes((ROOT / 'scripts/_training_config.py').read_bytes())
             capture = root / 'capture.py'
             capture.write_text('import os,sys\nfrom pathlib import Path\n'
+                               'assert Path(os.environ["GMT_CODE"]) == Path(__file__).parent\n'
+                               'assert not {"GMT_AUTO_RESUME_RUN", "GMT_RESUME_RUN", "GMT_CHECKPOINT", "GMT_INIT_CHECKPOINT"}.intersection(os.environ)\n'
                                'sys.path.insert(0, str(Path(__file__).parent / "scripts"))\n'
                                'from _training_config import expand_training_config\n'
                                'args=sys.argv[2:]\nboundary=args.index("--")\n'
@@ -51,12 +58,12 @@ class DlcLaunchScriptTests(unittest.TestCase):
                               f'if [[ "$1" == scripts/train_dlc.py ]]; then exec {shlex.quote(sys.executable)} {shlex.quote(str(capture))} "$@"; fi\n')
             python.chmod(0o700)
             env = {key: value for key, value in os.environ.items() if not key.startswith('GMT_')}
-            env.update(GMT_CODE=str(root), GMT_CPFS=str(root), GMT_PYTHON=str(python),
+            env.update(GMT_CPFS=str(root), GMT_PYTHON=str(python),
                        GMT_RKNN_PYTHON=str(python), GMT_LOGS=str(root / 'logs'),
                        GMT_TEST_ARGS=str(arguments), WORLD_SIZE='4', RANK='0', NPROC_PER_NODE='8',
                        MASTER_ADDR='master', MASTER_PORT='29500')
             env.update(overrides or {})
-            subprocess.run(['bash', str(ROOT / 'dlc_scripts/launch_a3u_sonic_v1.sh')],
+            subprocess.run(['bash', str(launcher), *cli],
                            env=env, check=True, capture_output=True, text=True)
             return arguments.read_text().splitlines()
 
@@ -73,10 +80,19 @@ class DlcLaunchScriptTests(unittest.TestCase):
         self.assertFalse(any('pool_replacement_fraction' in a or 'pool_resume_replan' in a for a in args))
 
     def test_auto_resume_uses_job_identity_and_keeps_explicit_resume(self):
-        args = self.launch({'GMT_AUTO_RESUME': '1',
-                            'GMT_RESUME_RUN': 'original', 'GMT_CHECKPOINT': 'model_26500.pt'})
+        args = self.launch({'GMT_AUTO_RESUME': '1'},
+                           config='resume_run: original\ncheckpoint: model_26500.pt\n')
         self.assertEqual(args[args.index('--checkpoint') + 1], 'model_26500.pt')
         self.launch({'GMT_AUTO_RESUME': '1'})
+
+    def test_inherited_run_variables_do_not_replace_yaml_initialization(self):
+        args = self.launch({'GMT_CODE': '/missing/old-checkout', 'GMT_AUTO_RESUME_RUN': 'old-auto-run',
+                            'GMT_RESUME_RUN': 'old-run', 'GMT_CHECKPOINT': 'model_500.pt',
+                            'GMT_INIT_CHECKPOINT': '/old/model_500.pt'},
+                           config='init_checkpoint: /models/model_79000\nauto_resume: true\n')
+        self.assertEqual(args[args.index('--init_checkpoint') + 1], '/models/model_79000')
+        self.assertEqual(args[args.index('--resume') + 1], 'false')
+        self.assertNotIn('--load_run', args)
 
     def test_default_entry_uses_only_one_yaml(self):
         args = self.launch()
@@ -84,7 +100,7 @@ class DlcLaunchScriptTests(unittest.TestCase):
         self.assertFalse(any(a.startswith('env.commands.motion.sampling_config=') for a in args))
 
     def test_legacy_configuration_variables_fail_with_migration_message(self):
-        for key in ('GMT_MOTION_INDEX', 'GMT_SAMPLING_CONFIG', 'GMT_DATA_CONFIG', 'GMT_AUTO_RESUME_RUN'):
+        for key in ('GMT_MOTION_INDEX', 'GMT_SAMPLING_CONFIG', 'GMT_DATA_CONFIG'):
             with self.subTest(variable=key), self.assertRaises(subprocess.CalledProcessError) as caught:
                 self.launch({key: 'old-file'})
             self.assertIn('GMT_TRAINING_CONFIG', caught.exception.stderr)
@@ -98,9 +114,10 @@ class DlcLaunchScriptTests(unittest.TestCase):
             self.assertEqual(args[args.index('--num_envs') + 1], '256')
 
     def test_resume_and_schedule_overrides_are_forwarded(self):
-        args = self.launch({'GMT_RESUME_RUN': 'previous-run', 'GMT_CHECKPOINT': 'model_500.pt',
-                            'GMT_POOL_INTERVAL_ITERATIONS': '125', 'GMT_NATIVE_SYNC_INTERVAL_ITERATIONS': '100',
-                            'GMT_NUM_ENVS': '128', 'GMT_MAX_ITERATIONS': '8'})
+        args = self.launch({'GMT_POOL_INTERVAL_ITERATIONS': '125', 'GMT_NATIVE_SYNC_INTERVAL_ITERATIONS': '100',
+                            'GMT_NUM_ENVS': '128', 'GMT_MAX_ITERATIONS': '8'},
+                           cli=['--init_checkpoint', '', '--load_run', 'previous-run', '--checkpoint', 'model_500.pt'],
+                           config='init_checkpoint: /models/model_79000\n')
         for option, expected in (('--resume', 'true'), ('--load_run', 'previous-run'),
                                  ('--checkpoint', 'model_500.pt'), ('--num_envs', '128'), ('--max_iterations', '8')):
             self.assertEqual(args[args.index(option) + 1], expected)
@@ -108,14 +125,13 @@ class DlcLaunchScriptTests(unittest.TestCase):
         self.assertIn('env.commands.motion.native_sync_interval_iterations=100', args)
 
     def test_weights_initialization_and_automatic_recovery(self):
-        args = self.launch({'GMT_INIT_CHECKPOINT': '/models/model_79000',
-                            'GMT_AUTO_RESUME': '1'})
+        args = self.launch({'GMT_AUTO_RESUME': '1'}, cli=['--init_checkpoint', '/models/model_79000'])
         self.assertEqual(args[args.index('--init_checkpoint') + 1], '/models/model_79000')
         self.assertEqual(args[args.index('--resume') + 1], 'false')
         self.assertNotIn('--load_run', args)
-        for conflict in ('GMT_RESUME_RUN', 'GMT_CHECKPOINT'):
+        for conflict, value in (('--load_run', 'old-run'), ('--checkpoint', 'model_500.pt')):
             with self.subTest(conflict=conflict), self.assertRaises(subprocess.CalledProcessError):
-                self.launch({'GMT_INIT_CHECKPOINT': '/models/parent.pt', conflict: 'old'})
+                self.launch(cli=['--init_checkpoint', '/models/parent.pt', conflict, value])
 
 
 if __name__ == '__main__':

@@ -2,11 +2,21 @@
 # Run once per DLC node. The S0 CPFS dataset stays mounted at /cpfs01/user/S0.
 set -euo pipefail
 
+# Always launch this checkout using its YAML (or explicit CLI arguments), not
+# code/resume settings inherited from an older image or shell session. This
+# does not disable auto_resume: same-job recovery is still resolved by YAML.
+for variable in GMT_CODE GMT_AUTO_RESUME_RUN GMT_RESUME_RUN GMT_CHECKPOINT GMT_INIT_CHECKPOINT; do
+  if [[ -v "$variable" ]]; then
+    printf 'Ignoring inherited %s; use training.yaml or explicit CLI arguments.\n' "$variable" >&2
+  fi
+  unset "$variable"
+done
+
 export GMT_CPFS="${GMT_CPFS:-/cpfs01/user/S0}"
-export GMT_CODE="${GMT_CODE:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
+export GMT_CODE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 GMT_PYTHON="${GMT_PYTHON:-$GMT_CPFS/yanbo/envs/gmt_newton/bin/python}"
 # One YAML describes the experiment, including its indexed data and weights.
-if [[ -n "${GMT_MOTION_INDEX:-}" || -n "${GMT_SAMPLING_CONFIG:-}" || -n "${GMT_DATA_CONFIG:-}" || -n "${GMT_AUTO_RESUME_RUN:-}" ]]; then
+if [[ -n "${GMT_MOTION_INDEX:-}" || -n "${GMT_SAMPLING_CONFIG:-}" || -n "${GMT_DATA_CONFIG:-}" ]]; then
   echo "请移除旧配置变量；统一使用 GMT_TRAINING_CONFIG 和 training.yaml 中的 data/run_name/resume_run" >&2
   exit 1
 fi
