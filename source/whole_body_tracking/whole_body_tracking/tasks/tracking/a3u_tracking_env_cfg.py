@@ -374,9 +374,9 @@ class RewardsCfg:
         params={
             "command_name": "motion",
             "std": 0.1,
-            "body_names": HANDS + FEET + ["torso_Link"],
+            "body_names": HANDS + ["torso_Link"],
             "body_offsets": [
-                *[[0.0, 0.0, 0.0] for _ in range(4)],
+                *[[0.0, 0.0, 0.0] for _ in range(2)],
                 [0.0507937, 0.00056856, 0.55502408],
             ],
         },
