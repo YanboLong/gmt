@@ -63,7 +63,9 @@ class PooledMotionCommand(MotionCommand):
             self.sampling_weights = all_rank_call(
                 sampling_weights)
             require_same(self.sampling_weights.config_digest, "sampling weights")
-            self._sampling_draw_counts = torch.zeros(len(self.sampling_weights.bucket_names), device=self.device)
+            # Lifetime counters must retain unit increments beyond float32's 2**24 limit.
+            self._sampling_draw_counts = torch.zeros(
+                len(self.sampling_weights.bucket_names), device=self.device, dtype=torch.int64)
             self._sampling_step_counts = torch.zeros_like(self._sampling_draw_counts)
             if self.cfg.native_sync_interval_iterations <= 0:
                 raise ValueError("native_sync_interval_iterations must be positive")
@@ -148,20 +150,24 @@ class PooledMotionCommand(MotionCommand):
         self.native_sampler.update(global_ids, frames, terminated)
         self._resident_step_counts.index_add_(0, local, torch.ones_like(local, dtype=torch.float32))
         self._sampling_step_counts.index_add_(0, self.sampling_weights.bucket_ids[global_ids],
-                                              torch.ones_like(local, dtype=torch.float32))
+                                              torch.ones_like(local, dtype=torch.int64))
 
     def sampling_metrics(self):
         if not self._native_enabled:
             return {}
         buckets = self.sampling_weights.bucket_ids[self._resident_global_ids]
-        probabilities = torch.zeros_like(self._sampling_draw_counts).index_add_(
-            0, buckets, self._clip_sampling_terms()["weights"])
+        weights = self._clip_sampling_terms()["weights"]
         with torch.inference_mode(False):
-            values = torch.stack((probabilities, self._sampling_draw_counts, self._sampling_step_counts))
+            probabilities = weights.new_zeros(len(self.sampling_weights.bucket_names)).index_add_(0, buckets, weights)
+            # Keep integer sums separate from floating-point probability averages.
+            # These ordinary temporary tensors are safe for collective worker threads
+            # and must not overwrite the per-rank cumulative history.
+            counts = torch.stack((self._sampling_draw_counts, self._sampling_step_counts))
             if torch.distributed.is_initialized():
-                torch.distributed.all_reduce(values)
-                values[0] /= self.pool_world_size
-        values = values.cpu().tolist()
+                torch.distributed.all_reduce(probabilities)
+                torch.distributed.all_reduce(counts)
+                probabilities /= self.pool_world_size
+        values = (probabilities.cpu().tolist(), *counts.cpu().tolist())
         metrics = {}
         for i, name in enumerate(self.sampling_weights.bucket_names):
             for field, row in zip(("probability", "draws", "steps"), values):
@@ -353,7 +359,7 @@ class PooledMotionCommand(MotionCommand):
             if self._native_enabled and len(env_ids):
                 global_ids = self._resident_global_ids[self.motion_indices[env_ids]]
                 self._sampling_draw_counts.index_add_(0, self.sampling_weights.bucket_ids[global_ids],
-                                                      torch.ones(len(env_ids), device=self.device))
+                                                      torch.ones_like(global_ids, dtype=torch.int64))
             return result
         # Every fixed-evaluation clip has equal, stable environment coverage;
         # failing clips cannot disappear due to adaptive/time-weighted sampling.
@@ -398,6 +404,9 @@ class PooledMotionCommand(MotionCommand):
             self.native_sampler.load_state_dict(state["native"])
             self._restored_native_selection = NativePoolSelection(**state["selection"])
             self._last_sampler_sync_iteration = state["last_sync"]
+            # copy_ also accepts legacy float32 counters without changing the
+            # destination dtype or sampler contract. Previously lost increments
+            # cannot be reconstructed; subsequent increments are exact integers.
             self._sampling_draw_counts.copy_(state["draws"])
             self._sampling_step_counts.copy_(state["steps"])
         self._sampling_state_cache = {}

@@ -1,5 +1,7 @@
 r"""用途：
 Native-pool integration with the real GMT command, without a simulator.
+Includes int64 lifetime counters, legacy checkpoint loading, and two-rank
+aggregation without losing precision or modifying local sampling history.
 
 使用方式（仓库根目录，激活 Python 3.12 GMT 环境并安装 pytest）：
     PYTHONPATH="$PWD/source/whole_body_tracking${PYTHONPATH:+:$PYTHONPATH}" \
@@ -10,8 +12,10 @@ Native-pool integration with the real GMT command, without a simulator.
     --collect-only：仅列出用例，不执行。可用 文件路径::测试名 精确选择一个用例。
     PYTHONPATH：优先导入本仓库源码，避免导入其他 GMT checkout。
     tmp_path：pytest 为每个用例创建并隔离的临时目录；无需命令行传入。
+    分布式用例使用两个 CPU/Gloo 子进程，需要允许本机 socket；不启动 DLC。
 """
 
+import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -158,6 +162,101 @@ def test_sidecar_snapshot_is_independent_and_rebuild_clears_sampling_state(tmp_p
     assert command.prepare_iteration(9)
     assert command.bin_failed_counts.eq(0).all()
     assert command.motion_assigned_counts.eq(0).all()
+
+
+@pytest.mark.parametrize("baseline", [2**24, 2**31, 2**53])
+def test_lifetime_sampling_counters_keep_unit_increments(tmp_path, baseline):
+    command = native(make_catalogue(tmp_path, n=20))
+    command._sampling_draw_counts.fill_(baseline)
+    command._sampling_step_counts.fill_(baseline)
+    with torch.inference_mode():
+        command._assign_motion(torch.arange(command.num_envs))
+        command.record_sampling_step(command.sampling_step_snapshot(), torch.zeros(command.num_envs, dtype=torch.bool))
+        metrics = command.sampling_metrics()
+    expected = baseline + command.num_envs
+    for counter in (command._sampling_draw_counts, command._sampling_step_counts):
+        assert counter.dtype == torch.int64
+        assert counter.tolist() == [expected]
+    for name in (*command.sampling_weights.bucket_names, *command.sampling_weights.source_names):
+        assert metrics[f"Sampling/{name}/probability"] == pytest.approx(1.0)
+        for field in ("draws", "steps"):
+            value = metrics[f"Sampling/{name}/{field}"]
+            assert type(value) is int and value == expected
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_sampling_counter_checkpoint_preserves_int64_and_accepts_legacy_float32(tmp_path, legacy):
+    index = make_catalogue(tmp_path / "data", n=20)
+    source = native(index)
+    baseline = 2**24 if legacy else 2**53 + 1
+    source._sampling_draw_counts.fill_(baseline)
+    source._sampling_step_counts.fill_(baseline)
+    state = source.sampling_checkpoint_state()
+    for field in ("draws", "steps"):
+        assert state[field].dtype == torch.int64
+        if legacy:
+            state[field] = state[field].float()
+    path = tmp_path / "state.pt"
+    torch.save(state, path)
+    restored = native(index)
+    assert restored.validate_pool_checkpoint(state["contract"])
+    restored.restore_sampling_checkpoint(torch.load(path, weights_only=False))
+    torch.testing.assert_close(restored.native_sampler.visits, source.native_sampler.visits)
+    torch.testing.assert_close(restored.native_sampler.failures, source.native_sampler.failures)
+    assert torch.equal(restored.native_sampler.generator.get_state(), source.native_sampler.generator.get_state())
+    restored._assign_motion(torch.arange(restored.num_envs))
+    restored.record_sampling_step(restored.sampling_step_snapshot(), torch.zeros(restored.num_envs, dtype=torch.bool))
+    saved = restored.sampling_checkpoint_state()
+    for field in ("draws", "steps"):
+        assert saved[field].dtype == torch.int64
+        assert saved[field].tolist() == [baseline + restored.num_envs]
+
+
+def _sampling_metrics_worker(rank, rendezvous, index):
+    import torch.distributed as dist
+
+    dist.init_process_group("gloo", init_method=f"file://{rendezvous}", rank=rank, world_size=2,
+                            timeout=datetime.timedelta(seconds=30))
+    try:
+        command = native(index)
+        # An odd sum above 2**53 also catches accidental promotion to float64.
+        baseline = 2**53
+        command._sampling_draw_counts.fill_(baseline + rank)
+        command._sampling_step_counts.fill_(baseline + 10 + rank)
+        for repetition in range(2):
+            with torch.inference_mode():
+                metrics = command.sampling_metrics()
+            for name in (*command.sampling_weights.bucket_names, *command.sampling_weights.source_names):
+                assert metrics[f"Sampling/{name}/probability"] == pytest.approx(1.0)
+                assert metrics[f"Sampling/{name}/draws"] == baseline * 2 + 1 + repetition * 2
+                assert metrics[f"Sampling/{name}/steps"] == baseline * 2 + 21 + repetition * 2
+            assert command._sampling_draw_counts.tolist() == [baseline + rank + repetition]
+            assert command._sampling_step_counts.tolist() == [baseline + 10 + rank + repetition]
+            command._sampling_draw_counts.add_(1)
+            command._sampling_step_counts.add_(1)
+    finally:
+        dist.destroy_process_group()
+
+
+def test_two_rank_metrics_sum_integer_counts_and_average_probabilities(tmp_path):
+    import torch.multiprocessing as mp
+
+    index = make_catalogue(tmp_path / "data", n=20)
+    context = mp.get_context("spawn")
+    workers = [context.Process(target=_sampling_metrics_worker, args=(rank, tmp_path / "gloo", index))
+               for rank in range(2)]
+    try:
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=45)
+            assert not worker.is_alive(), "Sampling metrics workers deadlocked"
+            assert worker.exitcode == 0
+    finally:
+        for worker in workers:
+            if worker.is_alive():
+                worker.terminate()
+                worker.join(timeout=5)
 
 
 def test_runner_missing_native_sidecar_refuses_to_reset_sampling_history(tmp_path):
