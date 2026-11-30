@@ -1,7 +1,7 @@
 # 一个文件描述实验。参数名使用小写；GMT_* 环境变量及显式 CLI 可覆盖。
 # 网络、奖励、物理与 PPO 默认值由 task 对应的 Python 配置决定。
 task: Tracking-Flat-A3U-Sonic-v1
-run_name: gmt_test03_init79000    # 新实验自动加北京时间前缀；不用手填日期
+run_name: gmt_test04_init79000_vr5p_add_feet    # 新实验自动加北京时间前缀；不用手填日期
 seed: 42
 num_envs: 12288                 # 每张 GPU 的环境数
 max_iterations: 100000          # 实验总 PPO 更新目标；续训不会额外增加 100000 轮
