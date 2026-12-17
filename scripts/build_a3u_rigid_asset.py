@@ -309,6 +309,8 @@ def export_mjcf(path, rigid):
     root = ET.Element('mujoco',model='a3u_29dof_legacy_wrist_geometry')
     ET.SubElement(root,'compiler',angle='radian',fusestatic='false',autolimits='true')
     ET.SubElement(root,'option',timestep='.001',gravity=numbers(model.opt.gravity))
+    ET.SubElement(ET.SubElement(root,'visual'),'headlight',
+                  ambient='0.3 0.3 0.3',diffuse='0.6 0.6 0.6',specular='0 0 0')
     asset = ET.SubElement(root,'asset')
     meshes = write_collision_meshes(model,rigid/'meshes',body_names)
     for i,f in meshes.items():

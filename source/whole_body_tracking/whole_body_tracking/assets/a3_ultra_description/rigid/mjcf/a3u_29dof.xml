@@ -2,6 +2,9 @@
 <mujoco model="a3u_29dof_legacy_wrist_geometry">
   <compiler angle="radian" fusestatic="false" autolimits="true" />
   <option timestep=".001" gravity="-0 -0 -9.8100004196166992" />
+  <visual>
+    <headlight ambient="0.3 0.3 0.3" diffuse="0.6 0.6 0.6" specular="0 0 0" />
+  </visual>
   <asset>
     <mesh name="collision_0" file="../meshes/left_hip_pitch_Link_collision_000.stl" maxhullvert="-1" />
     <mesh name="collision_1" file="../meshes/left_hip_roll_Link_collision_001.stl" maxhullvert="-1" />
